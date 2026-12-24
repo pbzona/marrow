@@ -22,6 +22,7 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     e.device = true
     e.open_library(std.path.join(root,"kit-home"))
     tap(mut e,"kit",0)
+    tap(mut e,"kitNew",0)
     assert e.beat.active
     assert event(mut e,"key\tescape\t0")
     assert !e.dirty && e.p.patterns.is_empty() && e.p.next == 5
@@ -93,6 +94,16 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     draw(mut e)
     let block = control(e,"beatBlock",e.p.blocks[0].id)
     assert event(mut e,"double\t${block.x+3.0}\t${block.y+3.0}\t0") && e.beat.active
+    let song = std.json.encode(e.p)
+    tap(mut e,"row",1)
+    tap(mut e,"removePad",0)
+    assert e.p.kit.pads[1].asset == 0 && e.p.patterns[0].notes.len() == 4
+    assert e.p.assets.len() == 4 && e.beat.playback.voices.len() == 2
+    assert event(mut e,"key\tz\t2") && std.json.encode(e.p) == song
+    reset_kit(mut e)
+    assert e.beat.playback.voices.is_empty() && e.p.assets.len() == 4 && e.p.blocks.len() == 1
+    assert e.p.patterns[0].notes.len() == 4 && e.p.kit.pads.len() == 16
+    assert event(mut e,"key\tz\t2") && std.json.encode(e.p) == song
     tap(mut e,"dup",0)
     assert e.p.patterns.len() == 2 && e.beat.pattern == 1
     tap(mut e,"clear",0)

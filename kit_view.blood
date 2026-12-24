@@ -5,7 +5,8 @@ priv fn kit_header(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     let pat = e.p.patterns[d.pattern]
     box(0.0,0.0,e.w,45.0,PANEL)
     Desktop.text(14.0,11.0,42.0,18.0,SCARLET,"KIT")
-    button(mut hits,58.0,10.0,e.w-927.0,e.p.kit.name,"kitName",0,false)
+    button(mut hits,58.0,10.0,e.w-1000.0,e.p.kit.name,"kitName",0,false)
+    button(mut hits,e.w-937.0,10.0,68.0,"New kit","kitNew",0,false)
     button(mut hits,e.w-864.0,10.0,68.0,"Load kit","kitLoad",0,false)
     button(mut hits,e.w-791.0,10.0,68.0,"Save kit","kitSave",0,false)
     button(mut hits,e.w-699.0,10.0,61.0,"Click","click",0,d.click)
@@ -216,9 +217,9 @@ priv fn kit_inspector(e: Editor,mut hits: Vec<Hit>,top: f64) needs { Desktop } {
     button(mut hits,e.w-844.0,y,112.0,"Browse chops","browseChops",0,true)
     let source = "Assign selected"
     for a in e.p.assets { if a.id == e.asset { source = "Assign: ${a.label}"; break } }
-    button(mut hits,e.w-727.0,y,203.0,source,"assign",0,p.asset == 0 && e.asset != 0)
-    button(mut hits,e.w-519.0,y,65.0,"Empty","empty",0,false)
+    button(mut hits,e.w-727.0,y,149.0,source,"assign",0,p.asset == 0 && e.asset != 0)
     if p.asset != 0 {
+        button(mut hits,e.w-573.0,y,119.0,"Remove sample","removePad",0,false)
         button(mut hits,e.w-440.0,y,120.0,"In ${p.first}","first",0,false)
         button(mut hits,e.w-315.0,y,125.0,"Out ${p.end}","end",0,false)
         navigation_buttons(mut hits,e.w-176.0,y)

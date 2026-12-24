@@ -5,7 +5,7 @@
 **C** opens Chop on the selected recording or clip. Zoom, pan, move the gold dividers and play a pad. The selected pad letter appears in the top bar. Use the buttons there or right-click a pad:
 
 - **Save slice** (⌘S in Chop) keeps a standalone sample in **Chops**, separate from Songs.
-- **Add to kit** also assigns that sound to the first empty pad. Repeat across songs; you don't need a separate export or import step. If the kit is full, open it and use **Empty** on a pad.
+- **Add to kit** also assigns that sound to the first empty pad. Repeat across songs; you don't need a separate export or import step. If the kit is full, open it and select a pad and use **Remove sample**.
 - **Send to arrangement** returns to the parked playhead and creates a normal clip on the source clip's track, or the first track for library audio.
 - **Export WAV** writes the selected slice. **Export all** writes one numbered WAV per slice into a folder, choosing another filename on collisions.
 
@@ -16,6 +16,12 @@ These are 48 kHz stereo float WAVs of the individual hit, including its timing, 
 The **Chops** tab lists hits across projects, including the ones made by **Add to kit** and **Send to arrangement**. It shows lengths in milliseconds. Click **+ Kit** to fill the next empty pad, or drag a chop to a track. Use the inspector’s **Tags** field to label sounds, then filter by `tag:kick` or `tag:snare`.
 
 For a specific pad, open **Kit → Browse chops**. This stops the transport and opens the collection. Choose a pad on the left, click rows to audition them, and click **Assign to pad** to load one. This replaces the pad sound and its settings but keeps the pattern notes. ⌘Z undoes the assignment. Preview alone doesn’t add a file to your project. Esc returns to Kit. The browser and the Chops tab share a search, separate from Songs.
+
+## Start a new kit or remove a sample
+
+**New kit** next to **Load kit** resets all 16 pads. Use **Save kit** first if you want to reload the old sounds later. Click the kit name to rename it. **New** in the pattern row creates a new sequence instead.
+
+To remove one sound, click its row or pad, then **Remove sample** above the waveform. Both actions keep the pattern notes, arrangement blocks and saved audio. A cleared pad stays silent until you assign another sound. Use **⌘Z** to undo.
 
 ## Play and edit a kit
 
@@ -37,6 +43,10 @@ Click a pad to play it or select its row silently. **Assign** uses the recording
 ## Sequence or record
 
 **Space** starts or stops a repeating pattern. Click a cell to toggle it. Each page holds 16 sixteenth notes in 4/4. Choose 16, 32 or 64 steps for one, two or four bars. Shortening asks before dropping notes. **Swing** delays alternate sixteenths (50% is straight). Project BPM changes note spacing, not sample speed.
+
+**Cut a phrase short:** Drag horizontally from a note to where it should stop. The gold line shows the selected note’s length; drag its end handle to adjust. Cutoffs snap to sixteenth-note boundaries. Hold **Option** when starting the drag for finer control. To span pages, keep the note selected and use the page buttons to reach its tail. A gate never stretches the audio or changes the pad’s trim.
+
+Right-click a note to select it. **To next** sets its cutoff to the next trigger of that pad, including swing and timing offsets. It uses the current pattern, so apply it again if you move the next trigger. **Full hit** removes the gate. For live keyboard playback, use **Hold** to stop a sample when you release the key.
 
 Drag vertically on a cell to change velocity. Shift-drag left or right for timing. Shift-click or right-click selects a note without deleting it. The fields below the grid edit velocity (1–127), shift (±240 ticks) and gate (0 plays the full sound). There are 960 ticks per quarter note. A gate cuts off a hit without resampling it.
 

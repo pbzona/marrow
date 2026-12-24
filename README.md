@@ -37,9 +37,9 @@ To reuse hits in another kit, press **K → Browse chops**. Choose a pad, click 
 
 1. Select a song, press **C** for Chop, and zoom in on a drum hit. Move the gold lines around the hit and tap its pad to check the start and tail. Click **Add to kit**. This saves the audio and fills the first empty Kit pad without interrupting Chop.
 2. Press **Esc**, choose another song, and repeat. Try a kick, a snare and a hat in that order. Press **⌘K** from Chop or **K** from the arrangement to open Kit.
-3. Press **Space**. Click steps **1, 9** on row 1, **5, 13** on row 2 and the odd-numbered steps on row 3. Drag a hit up or down for velocity. Shift-drag horizontally to push it earlier or later. The project BPM changes the rhythm without stretching the hits.
+3. Press **Space**. Click steps **1, 9** on row 1, **5, 13** on row 2 and the odd-numbered steps on row 3. Drag sideways to set a hit’s cutoff, or right-click it and choose **To next** to stop at the next trigger. Drag up or down for velocity. Shift-drag horizontally to push it earlier or later. The project BPM changes the rhythm without stretching the hits.
 4. Click **Place at playhead** to put the pattern on Drums. Or press **Esc** and drag the pattern badge at the bottom to any track. Select a block and set **Repeats**. Double-click it to edit all linked copies, or use **Make independent** before changing just one.
-5. Save the project to keep the kit, patterns and arrangement. **Save kit** makes a reusable preset for other projects. See [Kit, recording and export](docs/kit.md) for controls and file locations.
+5. Save the project to keep the kit, patterns and arrangement. **Save kit** makes a reusable preset for other projects. **New kit** clears all pads, and **Remove sample** clears the selected pad. Neither removes notes or saved audio. See [Kit, recording and export](docs/kit.md) for controls and file locations.
 
 ## Sample a few seconds of a song
 
