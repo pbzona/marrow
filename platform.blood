@@ -1,0 +1,33 @@
+namespace marrow
+
+pub extern service Desktop {
+    fn open() = "mm_window"
+    fn event(mut dst: [u8]) -> u64 = "mm_event"
+    fn width() -> u64 = "mm_width"
+    fn height() -> u64 = "mm_height"
+    fn begin() = "mm_begin"
+    fn end() = "mm_end"
+    fn rect(x: f64,y: f64,w: f64,h: f64,color: u64,r: f64) = "mm_rect"
+    fn text(x: f64,y: f64,w: f64,size: f64,color: u64,s: [u8]) = "mm_text"
+    fn dialog(kind: u64,title: [u8],initial: [u8],mut dst: [u8]) -> u64 = "mm_dialog"
+    fn save(value: u64) = "mm_pref"
+    fn pref() -> u64 = "mm_getpref"
+    fn quit() = "mm_quit"
+}
+
+pub extern service Device {
+    fn start() -> i64 = "mm_start"
+    fn stop() = "mm_stop"
+    fn room() -> u64 = "mm_room"
+    fn submit(block: [f32],start: u64,left: u64,right: u64) = "mm_submit"
+    fn position() -> u64 = "mm_position"
+    fn reset(pos: u64) = "mm_reset"
+    fn underruns() -> u64 = "mm_underruns"
+    fn peak() -> u64 = "mm_peak"
+}
+
+pub fn dialog(kind: u64,title: str,initial: str) -> str needs { Desktop } {
+    let bytes = Vec.filled<u8>(65536,0)
+    let n = Desktop.dialog(kind,title,initial,mut bytes)
+    utf8(bytes,n)
+}

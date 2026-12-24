@@ -1,0 +1,132 @@
+namespace marrow
+
+priv fn signal() -> Vec<Sample> {
+    [Sample { key: "a", data: [0.1,0.1,0.25,0.25,0.5,0.5,0.75,0.75] }]
+}
+priv fn small() -> Project {
+    Project { tracks: [Track { id: 1, name: "A", color: 0 }, Track { id: 2, name: "B", color: 0 }],
+        assets: [Asset { id: 3, label: "X", hash: "a", path: "x", frames: 4, rate: 48000 }],
+        clips: [Clip { id: 4, track: 1, asset: 3, tick: 1, first: 1, end: 3 }] }
+}
+
+test "tick round trips across rates and tempos" (seed: u64, mut random: std.Tape) {
+    let t = random.pick(900000000)
+    let bpm = random.pick(300).to_f64() + 30.0
+    let rates: Vec<u64> = [44100,48000,96000]
+    for rate in rates { assert ticks(frame(t,bpm,rate),bpm,rate) == t }
+}
+
+test "overlap, trim, pan, solo, mute, seek and half-open boundaries" {
+    let p = small()
+    let b = signal()
+    let buf = Vec.filled<f32>(8,0.0)
+    let _ = render(plan(p,b,false),b,24,mut buf)
+    assert buf[0] == 0.0 && buf[2] == 0.25 && buf[4] == 0.5 && buf[6] == 0.0
+    p.clips.push(Clip { id: 5, track: 2, asset: 3, tick: 1, first: 1, end: 3 })
+    p.tracks[0].pan = 1.0
+    let _ = render(plan(p,b,false),b,26,mut buf)
+    assert buf[0] == 0.5 && buf[1] == 1.0
+    p.tracks[0].solo = true
+    p.tracks[0].gain = -6.0
+    let _ = render(plan(p,b,false),b,26,mut buf)
+    assert buf[0] == 0.0 && buf[1] > 0.25 && buf[1] < 0.251
+    p.tracks[0].mute = true
+    let _ = render(plan(p,b,false),b,26,mut buf)
+    assert buf[1] == 0.0
+}
+
+test "tempo moves placement but only fitted duration scales" {
+    let p = small()
+    let b = signal()
+    assert plan(p,b,false).length == 27
+    p.bpm = 60.0
+    assert plan(p,b,false).length == 52
+    p.clips[0].target = 2
+    assert plan(p,b,false).length == 150
+    p.bpm = 120.0
+    assert plan(p,b,false).length == 75
+}
+
+test "loop resampling independent of chunk size" (seed: u64, mut random: std.Tape) {
+    let p = small()
+    let b = signal()
+    p.clips[0].target = 5
+    let r = plan(p,b,false)
+    r.left = 25
+    r.right = 150
+    let all_pcm = Vec.filled<f32>(1000,0.0)
+    let parts = all_pcm.clone()
+    assert render(r,b,25,mut all_pcm) == 25
+    let n = random.pick(167) + 1
+    let i: u64 = 0
+    let pos: u64 = 25
+    while i < 500 {
+        let end = std.num.min(i + n,500)
+        pos = render(r,b,pos,mut parts.items.slice_mut(i*2,end*2))
+        i = end
+    }
+    assert pos == 25
+    assert parts == all_pcm
+}
+
+test "atomic render and cancelled overwrite" {
+    provide { std.sys.MemFs } {
+        let b = signal()
+        let r = plan(small(),b,false)
+        assert bounce(r,b,"/mix.wav",{ _ => true })? == ""
+        let data = std.sys.Fs.read("/mix.wav")?
+        assert data.len() == 152 && data[40] == 108 && data[145] == 32
+        assert bounce(r,b,"/mix.wav",{ _ => false })? == "Export cancelled"
+        assert std.sys.Fs.read("/mix.wav")? == data
+    }
+}
+
+test "cache invalidates only for changes affecting derived samples" {
+    let p = small()
+    let c = p.clips[0]
+    c.preserve = true
+    c.target = 960
+    let base = cache_key(p,c,p.assets[0])
+    c.gain = 6.0
+    assert cache_key(p,c,p.assets[0]) == base
+    c.pitch = -3.0
+    assert cache_key(p,c,p.assets[0]) != base
+    c.pitch = 0.0
+    c.first = 0
+    assert cache_key(p,c,p.assets[0]) != base
+    c.first = 1
+    p.bpm = 115.0
+    assert cache_key(p,c,p.assets[0]) != base
+    p.bpm = 120.0
+    p.assets[0].hash = "other"
+    assert cache_key(p,c,p.assets[0]) != base
+}
+
+test "render exact block edge and linear fade endpoints" {
+    let p = small()
+    let b = signal()
+    p.clips[0].target = 4
+    p.clips[0].fade_in = 1
+    p.clips[0].fade_out = 1
+    let r = plan(p,b,false)
+    let block = Vec.filled<f32>(50,1.0)
+    assert render(r,b,0,mut block) == 25
+    assert block == Vec.filled<f32>(50,0.0)
+    assert render(r,b,25,mut block) == 50
+    assert block[0] == 0.0 && block[48] > 0.25
+    assert render(r,b,100,mut block) == 125
+    assert block[0] > 0.4 && block[49] == 0.0
+    assert render(r,b,125,mut block) == 150
+    assert block == Vec.filled<f32>(50,0.0)
+}
+
+test "waveform levels retain impulses in either channel" {
+    let s = Sample { key: "impulse", data: Vec.filled<f32>(520,0.0) }
+    s.data[16] = -0.75
+    s.data[519] = 0.88
+    s.index()
+    assert s.levels[0].len() == 5
+    assert s.levels[0][0].low == -0.75 && s.levels[0][4].high == 0.88
+    let top = s.levels[s.levels.len()-1]
+    assert top.len() == 1 && top[0].low == -0.75 && top[0].high == 0.88
+}

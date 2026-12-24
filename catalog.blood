@@ -1,0 +1,147 @@
+namespace marrow
+
+@derive(Copy, Eq)
+priv struct CatalogKey { pitch: u64, minor: bool }
+
+// Normalize both the analyzer's "A minor" and musician shorthand "Am".
+priv fn catalog_key(text: str) -> Option<CatalogKey> {
+    let name = std.text.lower(text).replace(" ", "").replace("♭", "b").replace("♯", "#")
+    let length: u64 = 0
+    let minor = false
+    for suffix in ["minor", "major", "min", "maj", "m"] {
+        if name.ends_with(suffix) {
+            length = suffix.len()
+            minor = suffix == "minor" || suffix == "min" || suffix == "m"
+            break
+        }
+    }
+    let pitch: u64 = match name[0..name.len() - length] {
+        "c" | "b#" => 0, "c#" | "db" => 1, "d" => 2, "d#" | "eb" => 3,
+        "e" | "fb" => 4, "f" | "e#" => 5, "f#" | "gb" => 6, "g" => 7,
+        "g#" | "ab" => 8, "a" => 9, "a#" | "bb" => 10, "b" | "cb" => 11,
+        _ => return .None
+    }
+    .Some(CatalogKey { pitch, minor })
+}
+
+priv fn catalog_tags(tags: str) -> Vec<str> {
+    std.text.split_whitespace(std.text.lower(tags).replace(",", " ").replace(";", " "))
+}
+
+priv struct CatalogFilter {
+    words: Vec<str> = [], tags: Vec<str> = [], sources: Vec<str> = []
+    key: Option<CatalogKey> = .None
+    low: f64 = -1.0, high: f64 = 999.0
+}
+
+priv fn catalog_filter(query: str) -> Option<CatalogFilter> {
+    let filter = CatalogFilter {}
+    for word in std.text.split_whitespace(std.text.lower(query)) {
+        if word.starts_with("bpm:") {
+            let parts = word[4..word.len()].clone().split("-")
+            if parts.len() != 2 { return .None }
+            let low = std.num.parse_f64(parts[0]) ?? -1.0
+            let high = std.num.parse_f64(parts[1]) ?? -1.0
+            if !(low >= 0.0 && high >= low) { return .None }
+            filter.low = std.num.max(filter.low, low)
+            filter.high = std.num.min(filter.high, high)
+        } else if word.starts_with("key:") {
+            let key = catalog_key(word[4..word.len()])?
+            if filter.key is .Some(previous) && previous != key { return .None }
+            filter.key = .Some(key)
+        } else if word.starts_with("tag:") {
+            if word.len() == 4 { return .None }
+            filter.tags.push(word[4..word.len()].clone())
+        } else if word.starts_with("source:") {
+            if word.len() == 7 { return .None }
+            filter.sources.push(word[7..word.len()].clone())
+        } else {
+            filter.words.push(word.clone())
+        }
+    }
+    .Some(move filter)
+}
+
+priv fn CatalogFilter.accepts(f: CatalogFilter, a: Asset, key: Option<CatalogKey>, tags: Vec<str>) -> bool {
+    if f.low >= 0.0 && (a.tempo() <= 0.0 || a.tempo() < f.low || a.tempo() > f.high) { return false }
+    if f.key.is_some() && f.key != key { return false }
+    for tag in f.tags { if !tags.contains(tag) { return false } }
+    for source in f.sources { if !std.text.lower(a.source).contains(source) { return false } }
+    if !f.words.is_empty() {
+        let text = std.text.lower("${a.label} ${a.artist} ${a.path} ${a.tags} ${a.source} ${a.tonic()}")
+        for word in f.words { if !text.contains(word) { return false } }
+    }
+    true
+}
+
+priv struct CatalogTarget {
+    bpm: f64, key: Option<CatalogKey> = .None, tags: Vec<str> = []
+}
+
+priv fn CatalogTarget.key_penalty(target: CatalogTarget, key: Option<CatalogKey>) -> f64 {
+    let .Some(root) = target.key else { return 0.0 }
+    let .Some(other) = key else { return 6.0 }
+    if root == other { return 0.0 }
+    let distance = (other.pitch + 12 - root.pitch) % 12
+    if root.minor == other.minor {
+        if distance == 5 || distance == 7 { return 3.0 }
+    } else {
+        if distance == (if root.minor { 3 } else { 9 }) { return 1.0 }
+        if distance == 0 { return 4.0 }
+    }
+    9.0
+}
+
+priv fn CatalogTarget.cost(target: CatalogTarget, tempo: f64, key: Option<CatalogKey>, tags: Vec<str>) -> f64 {
+    let cost = target.key_penalty(key)
+    if tempo > 0.0 {
+        let delta = std.f64.abs(tempo - target.bpm)
+        let half = std.f64.abs(tempo * 0.5 - target.bpm)
+        let double = std.f64.abs(tempo * 2.0 - target.bpm)
+        cost += 100.0 * std.num.min(delta, std.num.min(half, double)) / target.bpm
+    } else {
+        cost += 100.0
+    }
+    let shared: u64 = 0
+    for tag in target.tags {
+        if tags.contains(tag) { shared += 1 }
+        if shared == 3 { break }
+    }
+    cost - shared.to_f64()
+}
+
+@derive(Copy)
+priv struct CatalogHit { index: u64, cost: f64 }
+
+/// Return indices into p.assets. The reference is an asset ID, not an index.
+pub fn catalog(p: Project, query: str, reference: u64) -> Vec<u64> {
+    let .Some(filter) = catalog_filter(query) else { return [] }
+    let target = CatalogTarget { bpm: p.bpm }
+    if reference != 0 {
+        for a in p.assets {
+            if a.id == reference {
+                if a.tempo() > 0.0 { target.bpm = a.tempo() }
+                target.key = catalog_key(a.tonic())
+                for tag in catalog_tags(a.tags) {
+                    if !target.tags.contains(tag) { target.tags.push(tag.clone()) }
+                }
+                break
+            }
+        }
+    }
+    let hits: Vec<CatalogHit> = []
+    for index in 0..p.assets.len() {
+        let a = p.assets[index]
+        let key = catalog_key(a.tonic())
+        let tags = catalog_tags(a.tags)
+        if filter.accepts(a, key, tags) {
+            hits.push(CatalogHit { index, cost: target.cost(a.tempo(), key, tags) })
+        }
+    }
+    hits.sort_by { a, b =>
+        if a.cost < b.cost { .Less } else if a.cost > b.cost { .Greater } else { a.index.cmp(b.index) }
+    }
+    let indices: Vec<u64> = []
+    for hit in hits { indices.push(hit.index) }
+    indices
+}

@@ -1,0 +1,61 @@
+namespace marrow
+
+priv fn header(n: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_str("RIFF")
+    b.push_u32_le((36 + n * 4).to_u32())
+    b.push_str("WAVEfmt ")
+    b.push_u32_le(16)
+    b.push_u16_le(1)
+    b.push_u16_le(2)
+    b.push_u32_le(48000)
+    b.push_u32_le(192000)
+    b.push_u16_le(4)
+    b.push_u16_le(16)
+    b.push_str("data")
+    b.push_u32_le((n * 4).to_u32())
+    b
+}
+
+pub fn bounce(r: Plan, bank: Vec<Sample>, path: str, progress: u64 -> bool) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !r.error.is_empty() { return r.error.clone() }
+    let end = if r.right > 0 { r.right } else { r.length }
+    let count = end - r.left
+    if count == 0 || count > 1073741814 { return "Empty mix or exceeds WAV size limit" }
+    let file = std.sys.AtomicFile.create(path,420)?
+    let ok = try { write_mix(file,r,bank,end,count,progress)? } catch { e => {
+        std.sys.AtomicFile.abort(move file)
+        fail e
+    } }
+    if !ok {
+        std.sys.AtomicFile.abort(move file)
+        return "Export cancelled"
+    }
+    std.sys.AtomicFile.commit(move file)?
+    ""
+}
+
+priv fn write_mix(file: std.sys.AtomicFile, r: Plan, bank: Vec<Sample>, end: u64, count: u64, progress: u64 -> bool) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    file.write_all(header(count))?
+    let block = Vec.filled<f32>(8192,0.0)
+    let b = std.bytes.Bytes.with_capacity(16384)
+    let pos = r.left
+    let last: u64 = 101
+    while pos < end {
+        let pct = (pos - r.left) * 100 / count
+        if pct != last && !progress(pct) {
+            return false
+        }
+        last = pct
+        let n = std.num.min(4096,end - pos)
+        let _ = render(r,bank,pos,mut block.items.slice_mut(0,n * 2))
+        b.clear()
+        for i in 0..(n * 2) {
+            let sample = std.f32.round(std.num.clamp(block[i],-1.0,1.0) * 32767.0).to_i64()
+            b.push_u16_le(((sample + 65536) % 65536).to_u16())
+        }
+        file.write_all(b)?
+        pos += n
+    }
+    true
+}

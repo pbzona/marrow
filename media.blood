@@ -1,0 +1,146 @@
+namespace marrow
+
+pub extern service Media {
+    fn load(path: [u8]) -> i64 = "mm_load"
+    fn rate() -> u64 = "mm_rate"
+    fn channels() -> u64 = "mm_channels"
+    fn release() = "mm_release"
+    fn copy(mut dst: [f32]) = "mm_copy"
+    fn hash(mut dst: [u8]) -> u64 = "mm_hash"
+    fn job(path: [u8], hash: [u8], first: u64, end: u64, target: u64, pitch: f64, kind: u64) -> u64 = "mm_job"
+    fn poll(id: u64, mut dst: [u8]) -> i64 = "mm_poll"
+    fn cancel(id: u64) = "mm_cancel"
+}
+
+pub struct Job { pub id: u64, pub kind: u64, pub asset: u64, pub key: str }
+
+pub struct Pool {
+    pub bank: Vec<Sample> = [], pub jobs: Vec<Job> = [], pub error: str = ""
+}
+
+pub fn utf8(b: Vec<u8>, n: u64) -> str { std.text.from_utf8_slice(b[0..std.num.min(b.len(),n)]) ?? "" }
+
+pub fn Pool.read(mut pool: Pool,path: str,derived: str) -> Option<Asset> needs { Media } {
+    let count = Media.load(path)
+    if count <= 0 {
+        pool.error = if count == -2 { "Audio exceeds memory limit: $path" } else { "Missing or unsupported: $path" }
+        return .None
+    }
+    defer Media.release()
+    let frames = count.to_u64()
+    let bytes = Vec.filled<u8>(128,0)
+    let n = Media.hash(mut bytes)
+    let hash = utf8(bytes,n)
+    let key = if derived == "" { hash.clone() } else { derived.clone() }
+    if find_sample(pool.bank,key) == pool.bank.len() {
+        let data = Vec.filled<f32>(frames * 2,0.0)
+        Media.copy(mut data)
+        let sample = Sample { key: move key, data: move data }
+        if derived == "" { sample.index() }
+        pool.bank.push(move sample)
+    }
+    .Some(Asset { id: 0, path: path.clone(), label: std.path.file_name(path) ?? path.clone(),
+        hash: move hash, frames, rate: Media.rate(), channels: Media.channels() })
+}
+
+pub fn Pool.insert(mut pool: Pool,mut p: Project,path: str,parent: u64) -> u64 needs { Media } {
+    let .Some(a) = pool.read(path,"") else { return 0 }
+    for old in mut p.assets {
+        if old.hash == a.hash {
+            if old.frames == a.frames && old.rate == a.rate && old.path != a.path {
+                pool.error = "Already in library • use Relink to change its path"
+            }
+            return old.id
+        }
+    }
+    let id = p.next
+    p.next += 1
+    p.assets.push(Asset { id, parent, ..a })
+    id
+}
+
+pub fn Pool.restore(mut pool: Pool,p: Project) needs { Media } {
+    for a in p.assets {
+        if pool.read(a.path,"") is .Some(actual) {
+            if actual.hash != a.hash || actual.rate != a.rate || actual.frames != a.frames {
+                pool.error = "File changed • relink ${a.label}"
+                if actual.hash == a.hash {
+                    let i = find_sample(pool.bank,a.hash)
+                    if i < pool.bank.len() { let _ = pool.bank.try_remove(i) }
+                }
+            }
+        }
+    }
+}
+
+priv fn Pool.queue(mut pool: Pool,a: Asset,key: str,kind: u64,first: u64,end: u64,target: u64,pitch: f64) needs { Media } {
+    for j in pool.jobs { if j.key == key { return } }
+    let id = Media.job(a.path,a.hash,first,end,target,pitch,kind)
+    if id == 0 { pool.error = "Worker unavailable"; return }
+    pool.jobs.push(Job { id, kind, asset: a.id, key: key.clone() })
+}
+
+pub fn Pool.prepare(mut pool: Pool,p: Project,analyze: bool) needs { Media } {
+    // No callback retains Sample references. Retire superseded derived PCM
+    // before building the replacement plan; the worker retains its disk cache.
+    let wanted: Set<str> = Set.new()
+    for c in p.clips {
+        if !transformed(c) { continue }
+        for a in p.assets { if a.id == c.asset { let _ = wanted.insert(cache_key(p,c,a)) } }
+    }
+    pool.bank.retain { s => !s.key.starts_with("stretch-") || wanted.contains(s.key) }
+    for j in pool.jobs { if j.kind == 0 && !wanted.contains(j.key) { Media.cancel(j.id) } }
+    pool.jobs.retain { j => j.kind != 0 || wanted.contains(j.key) }
+    for a in p.assets {
+        if find_sample(pool.bank,a.hash) == pool.bank.len() { continue }
+        if analyze && !a.analyzed { pool.queue(a,"analysis:${a.hash}",1,0,a.frames,0,0.0) }
+        for c in p.clips {
+            if c.asset != a.id || !transformed(c) { continue }
+            let key = cache_key(p,c,a)
+            if find_sample(pool.bank,key) == pool.bank.len() { pool.queue(a,key,0,c.first,c.end,span(p,c,a),c.pitch) }
+        }
+    }
+}
+
+pub fn Pool.stems(mut pool: Pool,a: Asset) needs { Media } { pool.queue(a,"stems:${a.hash}",2,0,a.frames,0,0.0) }
+
+pub fn Pool.cancel(mut pool: Pool) needs { Media } {
+    for j in pool.jobs { Media.cancel(j.id) }
+    pool.jobs.clear()
+    pool.error = "Jobs cancelled"
+}
+
+pub fn Pool.update(mut pool: Pool,mut p: Project) -> bool needs { Media } {
+    if pool.jobs.is_empty() { return false }
+    let bytes = Vec.filled<u8>(8192,0)
+    for i in 0..pool.jobs.len() {
+        let n = Media.poll(pool.jobs[i].id,mut bytes)
+        if n == 0 { continue }
+        let .Some(j) = pool.jobs.try_remove(i) else { return false }
+        if n > 8192 || n < -8192 { Media.cancel(j.id); pool.error = "Worker response too long"; return true }
+        if n < 0 { pool.error = "Job ${j.id} • ${utf8(bytes,(0-n).to_u64())}"; return true }
+        let text = utf8(bytes,n.to_u64())
+        if j.kind == 0 { let _ = pool.read(text,j.key) }
+        if j.kind == 1 {
+            let fields = text.split("\t")
+            for a in mut p.assets {
+                if fields.len() != 3 || j.key != "analysis:${a.hash}" { continue }
+                a.estimated = std.num.parse_f64(fields[0]) ?? 0.0
+                a.estimate_key = fields[1].clone()
+                if !a.anchored { a.origin = std.num.min(a.frames-1,std.num.parse_u64(fields[2]) ?? 0) }
+                a.analyzed = true
+            }
+        }
+        if j.kind == 2 {
+            for a in p.assets {
+                if j.key == "stems:${a.hash}" {
+                    let parent = a.id
+                    for path in text.lines() { let _ = pool.insert(mut p,path,parent) }
+                    return true
+                }
+            }
+        }
+        return true
+    }
+    false
+}

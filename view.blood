@@ -1,0 +1,285 @@
+namespace marrow
+
+priv const BG: u64 = 0x101216
+priv const PANEL: u64 = 0x1b1e24
+priv const KEY: u64 = 0x2b3039
+priv const FG: u64 = 0xe9ecf1
+priv const DIM: u64 = 0x99a3b5
+priv const MINT: u64 = 0x76e5be
+priv const AMBER: u64 = 0xffba70
+
+priv fn box(x: f64,y: f64,w: f64,h: f64,c: u64) needs { Desktop } { Desktop.rect(x,y,w,h,c,0.0) }
+priv fn label(x: f64,y: f64,w: f64,c: u64,text: str) needs { Desktop } { Desktop.text(x,y,w,12.0,c,text) }
+priv fn hit(mut hits: Vec<Hit>,x: f64,y: f64,w: f64,h: f64,action: str,id: u64) {
+    hits.push(Hit { x,y,w,h,action: action.clone(),id })
+}
+priv fn button(mut hits: Vec<Hit>,x: f64,y: f64,w: f64,text: str,action: str,id: u64,active: bool) needs { Desktop } {
+    Desktop.rect(x,y,w,25.0,if active { MINT } else { KEY },5.0)
+    label(x+7.0,y+5.0,w-10.0,if active { BG } else { FG },text)
+    hit(mut hits,x,y,w,25.0,action,id)
+}
+
+priv fn wave(s: Sample,first: u64,end: u64,x: f64,y: f64,w: f64,h: f64,left: f64,right: f64,color: u64) needs { Desktop } {
+    if s.levels.is_empty() || w < 1.0 || end <= first { return }
+    let step = (end-first).to_f64()/w
+    let level: u64 = 0
+    let stride: f64 = 64.0
+    while level+1 < s.levels.len() && stride*2.0 <= step { level += 1; stride *= 2.0 }
+    let peaks = s.levels[level]
+    let px = std.num.max(left,x)
+    while px < std.num.min(right,x+w) {
+        let i = ((first.to_f64()+(px-x)*step)/stride).to_u64()
+        if i >= peaks.len() { break }
+        let high = std.num.clamp(peaks[i].high.to_f64(),0.0,1.0)
+        let low = std.num.clamp(peaks[i].low.to_f64(),-1.0,0.0)
+        box(px,y+h*(1.0-high)*0.5,1.0,1.0+(high-low)*h*0.5,color)
+        px += 1.0
+    }
+}
+
+priv fn toolbar(e: Editor,mut hits: Vec<Hit>) needs { Desktop, Device } {
+    box(0.0,0.0,e.w,48.0,PANEL)
+    Desktop.text(14.0,13.0,92.0,15.0,MINT,"MARROW")
+    button(mut hits,103.0,11.0,44.0,"New","new",0,false)
+    button(mut hits,151.0,11.0,48.0,"Open","open",0,false)
+    button(mut hits,203.0,11.0,54.0,if e.dirty { "Save •" } else { "Save" },"save",0,false)
+    button(mut hits,272.0,11.0,48.0,"Undo","undo",0,false)
+    button(mut hits,324.0,11.0,48.0,"Redo","redo",0,false)
+    button(mut hits,389.0,11.0,65.0,if e.tr.playing { "Ⅱ Pause" } else { "▶ Play" },"play",0,e.tr.playing)
+    button(mut hits,458.0,11.0,45.0,"Stop","stop",0,false)
+    button(mut hits,507.0,11.0,47.0,"Loop","loop",0,e.p.looping)
+    button(mut hits,566.0,11.0,90.0,"${e.p.bpm} BPM","bpm",0,false)
+    let t = e.now()
+    let sec = e.tr.position/48000
+    label(668.0,16.0,169.0,FG,"4/4    ${1+t/3840}.${1+(t/960)%4}     ${sec/60}m ${sec%60}s")
+    let peak = std.num.min(e.peak,1000).to_f64()/1000.0
+    box(e.w-257.0,15.0,80.0,5.0,BG)
+    box(e.w-257.0,15.0,80.0*peak,5.0,if e.peak >= 1000 { 0xff615e } else { MINT })
+    label(e.w-257.0,22.0,86.0,DIM,if e.peak >= 1000 { "CLIP" } else { "${e.p.master} dB" })
+    hit(mut hits,e.w-257.0,8.0,80.0,34.0,"master",0)
+    button(mut hits,e.w-167.0,11.0,77.0,"Loop WAV","range",0,false)
+    button(mut hits,e.w-86.0,11.0,74.0,"Export ↗","export",0,true)
+    let sx = e.side()
+    button(mut hits,sx+7.0,54.0,27.0,if e.collapsed { "›" } else { "‹" },"side",0,false)
+    button(mut hits,sx+38.0,54.0,79.0,"＋ Track","track",0,false)
+    button(mut hits,sx+122.0,54.0,48.0,"Split","split",0,false)
+    button(mut hits,sx+174.0,54.0,76.0,"Duplicate","dup",0,false)
+    let grid = match e.grid { 3840 => "Bar", 960 => "Beat", 480 => "½ beat", 240 => "¼ beat", _ => "Off" }
+    button(mut hits,sx+255.0,54.0,98.0,"Snap: $grid","snap",0,false)
+    button(mut hits,sx+358.0,54.0,28.0,"−","out",0,false)
+    button(mut hits,sx+390.0,54.0,28.0,"+","in",0,false)
+    let name = if e.preview != 0 { "PREVIEW" } else { e.p.name.clone() }
+    label(sx+433.0,59.0,e.w-sx-670.0,if e.preview != 0 { MINT } else { DIM },name)
+    hit(mut hits,sx+433.0,54.0,e.w-sx-670.0,25.0,"name",0)
+    label(e.w-224.0,59.0,220.0,if e.device { DIM } else { AMBER },if e.device { "CoreAudio • 48 kHz   ${Device.underruns()} underruns" } else { "No device • Space to retry" })
+}
+
+priv fn library(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
+    if e.collapsed { return }
+    box(0.0,49.0,255.0,e.h-239.0,PANEL)
+    button(mut hits,9.0,55.0,62.0,"Library","tab",0,e.tab == 0)
+    button(mut hits,75.0,55.0,83.0,"Discovery","tab",1,e.tab == 1)
+    button(mut hits,162.0,55.0,83.0,"Bookmarks","tab",2,e.tab == 2)
+    let bottom = e.h-190.0
+    let y: f64 = 122.0
+    if e.tab == 0 {
+        button(mut hits,9.0,87.0,156.0,if e.query == "" { "Search / filter…" } else { e.query.clone() },"filter",0,false)
+        button(mut hits,169.0,87.0,76.0,"＋ Import","import",0,false)
+        let rows = catalog(e.p,e.query,e.asset)
+        if rows.is_empty() { label(14.0,132.0,230.0,DIM,"Drop files or import a folder") }
+        for k in std.num.min(e.skip,rows.len())..rows.len() {
+            if y+68.0 > bottom-38.0 { break }
+            let a = e.p.assets[rows[k]]
+            let slot = find_sample(e.pool.bank,a.hash)
+            Desktop.rect(8.0,y,238.0,64.0,if a.id == e.asset { 0x303f41 } else { KEY },5.0)
+            label(16.0,y+4.0,221.0,FG,"${a.label}  ${a.artist}")
+            let pending = false
+            for j in e.pool.jobs { if j.asset == a.id && j.kind == 1 { pending = true } }
+            let state = if slot == e.pool.bank.len() { "Missing" } else if pending { "Analyzing…" } else if a.analyzed || a.bpm > 0.0 { "≈${a.tempo()}  ${a.tonic()}" } else { "Not analyzed" }
+            label(16.0,y+21.0,224.0,DIM,"${a.frames/a.rate}s   $state   ${a.tags}")
+            if slot < e.pool.bank.len() { wave(e.pool.bank[slot],0,a.frames,16.0,y+40.0,219.0,18.0,16.0,236.0,MINT) }
+            hit(mut hits,8.0,y,238.0,64.0,"asset",a.id)
+            y += 69.0
+        }
+        if e.asset != 0 {
+            button(mut hits,9.0,bottom-32.0,74.0,"▶ Preview","preview",0,false)
+            button(mut hits,87.0,bottom-32.0,86.0,"+ On loop","listen",0,false)
+            button(mut hits,177.0,bottom-32.0,68.0,"Stems","stems",0,false)
+        }
+    } else {
+        if e.tab == 1 {
+            button(mut hits,9.0,87.0,174.0,if e.term == "" { "Search YouTube…" } else { e.term.clone() },"search",0,false)
+            if e.search.next != "" { button(mut hits,187.0,87.0,58.0,"Next","next",0,false) }
+            label(12.0,y,231.0,DIM,e.search.status)
+            y += 22.0
+        } else { label(12.0,91.0,232.0,DIM,"Link uses selected local asset") }
+        let rows = if e.tab == 1 { e.search.results.clone() } else { e.p.bookmarks.clone() }
+        for i in std.num.min(e.skip,rows.len())..rows.len() {
+            if y+87.0 > bottom { break }
+            let c = rows[i]
+            label(12.0,y,230.0,FG,c.title)
+            label(12.0,y+17.0,230.0,DIM,c.creator)
+            label(12.0,y+33.0,230.0,MINT,if e.tab == 1 { c.description.clone() } else if c.linked == 0 { c.notes.clone() } else { "#${c.linked} ${c.notes}" })
+            button(mut hits,10.0,y+52.0,56.0,"Open","browse",i,false)
+            if e.tab == 1 { button(mut hits,71.0,y+52.0,98.0,"Bookmark","bookmark",i,false) }
+            else {
+                button(mut hits,71.0,y+52.0,53.0,"Note","note",i,false)
+                button(mut hits,129.0,y+52.0,52.0,"Link","link",i,false)
+                button(mut hits,186.0,y+52.0,55.0,"Drop","unmark",i,false)
+            }
+            y += 87.0
+        }
+    }
+}
+
+priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
+    let x = e.origin()
+    let bottom = e.h-190.0
+    let l = e.x(e.p.left)
+    let r = e.x(e.p.right)
+    box(x,86.0,e.w-x,25.0,PANEL)
+    hit(mut hits,x,86.0,e.w-x,bottom-86.0,"seek",0)
+    let start = std.num.max(x,l)
+    box(start,86.0,std.num.min(r,e.w)-start,5.0,if e.p.looping { MINT } else { DIM })
+    for k in 0..2 {
+        let px = if k == 0 { l } else { r }
+        if px >= x && px <= e.w {
+            box(px,86.0,5.0,13.0,MINT)
+            hit(mut hits,px-4.0,84.0,12.0,20.0,"handle",k)
+        }
+    }
+    let beat = (e.offset/e.zoom).to_u64()
+    for b in beat..(beat+(e.w/e.zoom).to_u64()+2) {
+        let px = e.x(b*960)
+        if px < x { continue }
+        box(px,111.0,1.0,bottom-111.0,if b%4 == 0 { 0x3b414d } else { 0x21252c })
+        if b%4 == 0 { label(px+6.0,94.0,45.0,DIM,"${b/4+1}") }
+    }
+    let y: f64 = 112.0
+    for i in e.top..e.p.tracks.len() {
+        if y+88.0 > bottom { break }
+        let t = e.p.tracks[i]
+        let sx = e.side()+6.0
+        box(sx-5.0,y,150.0,87.0,PANEL)
+        box(sx-5.0,y,3.0,87.0,t.color)
+        button(mut hits,sx+1.0,y+4.0,81.0,t.name,"rename",t.id,false)
+        button(mut hits,sx+86.0,y+4.0,26.0,"M","mute",t.id,t.mute)
+        button(mut hits,sx+116.0,y+4.0,25.0,"S","solo",t.id,t.solo)
+        button(mut hits,sx+1.0,y+32.0,70.0,"${t.gain} dB","volume",t.id,false)
+        button(mut hits,sx+75.0,y+32.0,66.0,"P ${t.pan}","pan",t.id,false)
+        for j in 0..4 {
+            let name = match j { 0 => "↑", 1 => "↓", 2 => "Tint", _ => "×" }
+            let action = match j { 0 => "up", 1 => "down", 2 => "color", _ => "remove" }
+            label(sx+8.0+j.to_f64()*35.0,y+63.0,29.0,t.color,name)
+            hit(mut hits,sx+j.to_f64()*35.0,y+59.0,35.0,25.0,action,t.id)
+        }
+        box(x,y+87.0,e.w-x,1.0,KEY)
+        for c in e.p.clips {
+            if c.track != t.id { continue }
+            let px = e.x(c.tick)
+            let end = std.num.max(px+4.0,e.x(c.tick+e.p.duration(c)))
+            if end <= x || px >= e.w { continue }
+            let a0 = std.num.max(x,px)
+            let w = std.num.min(e.w,end)-a0
+            let color = if c.mute || t.mute { DIM } else { t.color }
+            if e.selected.contains(c.id) { Desktop.rect(a0-1.0,y+3.0,w+2.0,81.0,FG,5.0) }
+            Desktop.rect(a0,y+5.0,w,77.0,color,4.0)
+            hit(mut hits,a0,y+5.0,w,77.0,"clip",c.id)
+            for a in e.p.assets {
+                if a.id != c.asset { continue }
+                label(a0+6.0,y+9.0,w-10.0,BG,"${a.label}    ${c.gain} dB")
+                let slot = find_sample(e.pool.bank,a.hash)
+                if slot < e.pool.bank.len() { wave(e.pool.bank[slot],c.first,c.end,px,y+29.0,end-px,46.0,x,e.w,BG) }
+            }
+        }
+        y += 88.0
+    }
+    let playhead = e.x(e.now())
+    if playhead >= x { box(playhead,92.0,2.0,bottom-92.0,0xff806e) }
+    if e.drag.action == "clip" || e.drag.action == "asset" || e.drag.action == "trimL" || e.drag.action == "trimR" || e.drag.action == "handle" {
+        let dest = e.x(e.tick(e.mx-e.dx))
+        if dest >= x { box(dest,86.0,2.0,bottom-86.0,MINT) }
+    }
+}
+
+priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
+    let y = e.h-190.0
+    box(0.0,y,e.w,190.0,PANEL)
+    let id = e.focus()
+    for a in e.p.assets {
+        if a.id != e.asset { continue }
+        label(14.0,y+8.0,e.w-640.0,FG,"${a.label}   •   ${a.rate} Hz   ${a.channels}ch   ${a.frames} fr    ${a.source}   ${a.path}")
+        button(mut hits,e.w-630.0,y+3.0,109.0,"${a.tempo()} BPM","tempo",a.id,false)
+        button(mut hits,e.w-517.0,y+3.0,105.0,"Key ${a.tonic()}","key",a.id,false)
+        button(mut hits,e.w-408.0,y+3.0,76.0,"Tags","tags",a.id,false)
+        button(mut hits,e.w-328.0,y+3.0,76.0,"Artist","artist",a.id,false)
+        button(mut hits,e.w-248.0,y+3.0,75.0,"Source","source",a.id,false)
+        button(mut hits,e.w-169.0,y+3.0,76.0,"Relink","relink",a.id,false)
+        button(mut hits,e.w-89.0,y+3.0,75.0,"Retry","retry",a.id,false)
+        let w = e.w-28.0
+        box(14.0,y+35.0,w,78.0,BG)
+        let slot = find_sample(e.pool.bank,a.hash)
+        let scale = w/a.frames.to_f64()
+        if slot < e.pool.bank.len() {
+            wave(e.pool.bank[slot],0,a.frames,14.0,y+38.0,w,70.0,14.0,e.w-14.0,MINT)
+            hit(mut hits,14.0,y+35.0,w,78.0,"origin",a.id)
+            let px = 14.0+a.origin.to_f64()*scale
+            if a.tempo() > 0.0 {
+                let step = std.num.max<f64>(1.0,scale*a.rate.to_f64()*60.0/a.tempo())
+                let mark = px
+                while mark > 14.0 { mark -= step }
+                while mark < e.w-14.0 {
+                    if mark >= 14.0 { box(mark,y+35.0,1.0,12.0,DIM) }
+                    mark += step
+                }
+            }
+            box(px,y+35.0,2.0,78.0,AMBER)
+        }
+        if id == 0 { label(14.0,y+127.0,e.w-30.0,DIM,"Drag to a lane • click waveform to set downbeat • ${a.tags}   ${a.source}") }
+        for c in e.p.clips {
+            if c.id != id || c.asset != a.id { continue }
+            box(14.0+c.first.to_f64()*scale,y+35.0,2.0,78.0,FG)
+            box(14.0+c.end.to_f64()*scale-2.0,y+35.0,2.0,78.0,FG)
+            let ratio = std.f64.round(1000.0*span(e.p,c,a).to_f64()*a.rate.to_f64()/48000.0/(c.end-c.first).to_f64())/1000.0
+            let row = y+121.0
+            Desktop.rect(20.0,y+40.0,200.0,20.0,PANEL,3.0)
+            label(24.0,y+42.0,193.0,FG,"×$ratio duration   •   ${span(e.p,c,a)} fr")
+            button(mut hits,14.0,row,114.0,"In ${c.first}","first",id,false)
+            button(mut hits,132.0,row,119.0,"Out ${c.end}","end",id,false)
+            button(mut hits,255.0,row,75.0,"Fit BPM","fit",id,true)
+            let mode = if c.preserve { "Preserve" } else if c.target > 0 { "Rate" } else { "Off" }
+            button(mut hits,334.0,row,82.0,mode,"mode",id,false)
+            button(mut hits,420.0,row,109.0,"${e.p.duration(c)} ticks","target",id,false)
+            button(mut hits,533.0,row,92.0,"${c.pitch} st","pitch",id,false)
+            button(mut hits,629.0,row,95.0,"${c.gain} dB","gain",id,false)
+            button(mut hits,728.0,row,111.0,"Fade in ${c.fade_in}","attack",id,false)
+            button(mut hits,843.0,row,119.0,"Fade out ${c.fade_out}","release",id,false)
+            button(mut hits,966.0,row,55.0,"Mute","silent",id,c.mute)
+            button(mut hits,1025.0,row,61.0,"Align","align",id,false)
+        }
+    }
+    if e.p.assets.is_empty() {
+        label(16.0,y+18.0,600.0,DIM,"CLIP INSPECTOR")
+        Desktop.text(16.0,y+46.0,620.0,19.0,FG,"Drop recordings on a track to start arranging")
+        label(16.0,y+79.0,600.0,DIM,"Or import a folder, audition a sample, then drag it from the library to a lane.")
+        button(mut hits,16.0,y+110.0,144.0,"Import audio    ⌘ I","import",0,true)
+    }
+    box(0.0,e.h-34.0,e.w,34.0,BG)
+    let msg = if e.pool.error != "" { e.pool.error.clone() } else if e.r.error != "" { e.r.error.clone() } else { e.status.clone() }
+    label(14.0,e.h-25.0,e.w-253.0,if e.pool.error != "" || e.r.error != "" { AMBER } else { DIM },msg)
+    if !e.pool.jobs.is_empty() { button(mut hits,e.w-232.0,e.h-30.0,220.0,"Processing ${e.pool.jobs.len()} • Cancel all","cancel",0,false) }
+}
+
+pub fn draw(mut e: Editor) needs { Desktop, Device } {
+    e.w = Desktop.width().to_f64()
+    e.h = Desktop.height().to_f64()
+    let hits: Vec<Hit> = []
+    Desktop.begin()
+    box(0.0,0.0,e.w,e.h,BG)
+    toolbar(e,mut hits)
+    library(e,mut hits)
+    arrangement(e,mut hits)
+    inspector(e,mut hits)
+    Desktop.end()
+    e.hits = move hits
+}

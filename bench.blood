@@ -1,0 +1,22 @@
+namespace marrow
+
+pub fn benchmark() needs { std.sys.Clock, std.sys.Stdio } {
+    let p = fresh()
+    let pcm = Vec.filled<f32>(96000,0.05)
+    let bank: Vec<Sample> = [Sample { key: "bench", data: move pcm }]
+    p.assets.push(Asset { id: 5, path: "", hash: "bench", label: "", rate: 44100, frames: 48000 })
+    for i in 0..8 { p.clips.push(Clip { id: 6+i, track: 1+i%4, asset: 5, tick: 0, end: 48000 }) }
+    let r = plan(p,bank,false)
+    let block = Vec.filled<f32>(256,0.0)
+    let times = Vec.with_capacity<u64>(10000)
+    let sum: f32 = 0.0
+    for i in 0..10100 {
+        let start = std.sys.Clock.now()
+        let _ = render(r,bank,(i % 400)*128,mut block)
+        let elapsed = std.sys.Clock.now() - start
+        sum += block[i%256]
+        if i >= 100 { times.push(elapsed) }
+    }
+    times.sort()
+    std.sys.Stdio.eprintln("8 stereo voices / 128 frames / 48000 Hz • ns p50 ${times[5000]} p95 ${times[9500]} p99 ${times[9900]} max ${times[9999]} • checksum $sum")
+}

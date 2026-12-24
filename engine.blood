@@ -1,0 +1,135 @@
+namespace marrow
+
+@derive(Copy)
+pub struct Peak { pub low: f32, pub high: f32 }
+pub struct Sample {
+    pub key: str, pub data: Vec<f32>, pub levels: Vec<Vec<Peak>> = []
+}
+
+pub fn Sample.index(mut s: Sample) {
+    let peaks: Vec<Peak> = []
+    let i: u64 = 0
+    while i < s.data.len() {
+        let end = std.num.min(i + 128, s.data.len())
+        let lo: f32 = 1.0
+        let hi: f32 = -1.0
+        while i < end {
+            lo = std.num.min(lo, s.data[i])
+            hi = std.num.max(hi, s.data[i])
+            i += 1
+        }
+        peaks.push(Peak { low: lo, high: hi })
+    }
+    while peaks.len() > 0 {
+        let next: Vec<Peak> = []
+        if peaks.len() > 1 {
+            for k in 0..((peaks.len() + 1) / 2) {
+                let a = peaks[k * 2]
+                let b = peaks[std.num.min(k * 2 + 1, peaks.len() - 1)]
+                next.push(Peak { low: std.num.min(a.low,b.low), high: std.num.max(a.high,b.high) })
+            }
+        }
+        s.levels.push(move peaks)
+        peaks = move next
+    }
+}
+
+pub struct Voice {
+    pub slot: u64, pub start: u64, pub stop: u64, pub first: u64, pub end: u64
+    pub left: f32, pub right: f32, pub attack: u64, pub release: u64
+}
+
+pub struct Plan {
+    pub voices: Vec<Voice> = [], pub length: u64 = 0, pub error: str = ""
+    pub left: u64 = 0, pub right: u64 = 0
+}
+
+pub fn find_sample(bank: Vec<Sample>, key: str) -> u64 {
+    for i in 0..bank.len() { if bank[i].key == key { return i } }
+    bank.len()
+}
+
+pub fn span(p: Project, c: Clip, a: Asset) -> u64 {
+    if c.target > 0 { return frame(c.tick + c.target,p.bpm,48000) - frame(c.tick,p.bpm,48000) }
+    std.num.max(1, ((c.end - c.first) * 48000 + a.rate / 2) / a.rate)
+}
+
+pub fn transformed(c: Clip) -> bool { c.preserve && (c.target > 0 || c.pitch != 0.0) }
+
+pub fn cache_key(p: Project, c: Clip, a: Asset) -> str {
+    if !transformed(c) { return a.hash.clone() }
+    "stretch-1:${a.hash}:${c.first}:${c.end}:${span(p,c,a)}:${c.pitch}"
+}
+
+pub fn plan(p: Project, bank: Vec<Sample>, looping: bool) -> Plan {
+    let out = Plan {}
+    if looping {
+        out.left = frame(p.left,p.bpm,48000)
+        out.right = frame(p.right,p.bpm,48000)
+    }
+    let solo = false
+    for t in p.tracks { if t.solo { solo = true } }
+    for c in p.clips {
+        for a in p.assets {
+            if a.id != c.asset { continue }
+            let slot = find_sample(bank,cache_key(p,c,a))
+            if slot == bank.len() || (!transformed(c) && bank[slot].data.len() / 2 != a.frames) {
+                out.error = if transformed(c) { "Transform not ready: ${a.label}" } else { "Missing audio: ${a.label}" }
+                continue
+            }
+            let start = frame(c.tick,p.bpm,48000)
+            let stop = start + span(p,c,a)
+            out.length = std.num.max(out.length,stop)
+            for t in p.tracks {
+                if t.id != c.track || t.mute || c.mute || (solo && !t.solo) { continue }
+                let gain = std.f64.pow(10.0,(p.master + t.gain + c.gain) / 20.0)
+                out.voices.push(Voice {
+                    slot, start, stop,
+                    first: if transformed(c) { 0 } else { c.first },
+                    end: if transformed(c) { bank[slot].data.len() / 2 } else { c.end },
+                    left: (gain * std.num.min(1.0,1.0 - t.pan)).to_f32(),
+                    right: (gain * std.num.min(1.0,1.0 + t.pan)).to_f32(),
+                    attack: frame(c.fade_in,p.bpm,48000), release: frame(c.fade_out,p.bpm,48000)
+                })
+            }
+        }
+    }
+    out
+}
+
+// Each phase is derived from the absolute frame, not the previous block.
+priv fn add_voice(v: Voice, data: [f32], pos: u64, mut out: [f32]) {
+    let begin = std.num.max(v.start,pos)
+    let end = std.num.min(v.stop,pos + out.len() / 2)
+    if begin >= end { return }
+    let step = (v.end - v.first).to_f64() / (v.stop - v.start).to_f64()
+    for f in begin..end {
+        let phase = (f - v.start).to_f64() * step
+        let i = (v.first + phase.to_u64()) * 2
+        let j = std.num.min(i + 2, (v.end - 1) * 2)
+        let w = (phase - phase.to_u64().to_f64()).to_f32()
+        let k = (f - pos) * 2
+        let env: f32 = 1.0
+        if f - v.start < v.attack { env *= (f - v.start).to_f32() / v.attack.to_f32() }
+        if v.stop - f <= v.release { env *= (v.stop - f - 1).to_f32() / v.release.to_f32() }
+        out[k] += (data[i] + (data[j] - data[i]) * w) * env * v.left
+        out[k+1] += (data[i+1] + (data[j+1] - data[i+1]) * w) * env * v.right
+    }
+}
+
+pub fn render(r: Plan, bank: Vec<Sample>, start: u64, mut out: [f32]) -> u64 {
+    for sample in mut out { sample = 0.0 }
+    let pos = start
+    let i: u64 = 0
+    while i < out.len() {
+        let count = out.len() - i
+        if r.right > r.left {
+            if pos >= r.right { pos = r.left }
+            count = std.num.min(count,(r.right - pos) * 2)
+        }
+        for v in r.voices { add_voice(v,bank[v.slot].data,pos,mut out[i..i+count]) }
+        pos += count / 2
+        i += count
+    }
+    if r.right > r.left && pos >= r.right { r.left } else { pos }
+}

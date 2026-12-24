@@ -1,0 +1,136 @@
+namespace marrow
+
+@derive(Copy, Eq)
+priv enum TransportMode { Stopped, Paused, Playing }
+
+@derive(Copy, Eq)
+priv struct TransportModel {
+    mode: TransportMode = .Stopped
+    cursor: u64 = 0
+    start: u64 = 0
+    looping: bool = false
+}
+
+@derive(Copy)
+priv enum TransportAction {
+    Play, InvalidPlan, Pause, Stop, DeviceFailure, LoopOn, LoopOff,
+    Seek { frame: u64 }, Ack { frame: u64 }
+}
+
+// Five frames: pre-roll 0, loop [1,3), exact boundary 3 and overshoot 4.
+// Treat a current device acknowledgment and its wrap as one visible step.
+priv fn TransportModel.next(m: TransportModel, action: TransportAction) -> TransportModel {
+    let n = m
+    match action {
+        .Play => n.mode = .Playing,
+        .InvalidPlan | .Pause | .DeviceFailure => {
+            if m.mode is .Playing { n.mode = .Paused }
+        },
+        .Stop => {
+            n.mode = .Stopped
+            if m.mode is .Stopped { n.start = 0 }
+            n.cursor = n.start
+        },
+        .LoopOn => n.looping = true,
+        .LoopOff => n.looping = false,
+        .Seek(frame) => {
+            n.cursor = frame
+            n.start = frame
+            if m.mode is .Stopped { n.mode = .Paused }
+        },
+        .Ack(frame) => {
+            if m.mode is .Playing { n.cursor = frame }
+        }
+    }
+    if n.looping && n.mode is .Playing {
+        if n.cursor == 3 { n.cursor = 1 }
+        if n.cursor == 4 { n.cursor = 2 }
+    }
+    n
+}
+
+priv fn transport_step(mut tr: Transport, action: TransportAction, looping: bool) {
+    match action {
+        .Play => tr.play(true),
+        .InvalidPlan => tr.play(false),
+        .Pause => tr.pause(),
+        .Stop => tr.stop(),
+        .DeviceFailure => tr.fail_device(),
+        .LoopOn | .LoopOff => {},
+        .Seek(frame) => tr.seek(frame),
+        .Ack(frame) => tr.sync(frame)
+    }
+    if looping { tr.wrap(1, 3) }
+}
+
+test "transport conforms on every reachable finite state and action" {
+    let actions: Vec<TransportAction> = [
+        .Play, .InvalidPlan, .Pause, .Stop, .DeviceFailure, .LoopOn, .LoopOff
+    ]
+    for frame in 0..5 {
+        actions.push(.Seek(frame))
+        actions.push(.Ack(frame))
+    }
+    // BFS to closure, retaining one concrete witness per model state. Compare
+    // hidden stop/cue memory too, so merging histories cannot hide divergence.
+    let states: Vec<TransportModel> = [TransportModel {}]
+    let witnesses: Vec<Transport> = [Transport {}]
+    let head: u64 = 0
+    while head < states.len() {
+        let before = states[head]
+        for action in actions {
+            let next = before.next(action)
+            let tr = witnesses[head]
+            transport_step(mut tr, action, next.looping)
+            assert tr.playing == (next.mode is .Playing)
+            assert tr.position == next.cursor
+            assert tr.cue == next.start
+            assert tr.stopped == (next.mode is .Stopped)
+            if action is .Ack(_) && !(before.mode is .Playing) {
+                assert tr.position == before.cursor
+            }
+            if action is .InvalidPlan | .DeviceFailure | .Pause | .Stop {
+                assert !tr.playing
+            }
+            if next.looping && tr.playing { assert tr.position < 3 }
+            if action is .Seek(frame) { assert tr.cue == frame }
+            if !states.contains(next) {
+                states.push(next)
+                witnesses.push(tr)
+            }
+        }
+        head += 1
+    }
+    // 2 × (5 stopped + 25 paused), 25 playing + 15 playing with loop.
+    assert head == 100
+    assert actions.len() == 17
+}
+
+test "transport preserves cue across multiple wraps, pause and device loss" {
+    let tr = Transport {}
+    tr.seek(47)
+    tr.play(true)
+    tr.sync(123)
+    tr.wrap(50, 60)
+    assert tr.position == 53
+    tr.pause()
+    tr.sync(150)
+    assert tr.position == 53
+    tr.play(true)
+    tr.fail_device()
+    tr.stop()
+    assert tr.position == 47
+    tr.stop()
+    assert tr.position == 0
+}
+
+test "transport ignores malformed loops and wraps at the largest frame" {
+    let tr = Transport {}
+    tr.play(true)
+    tr.sync(std.u64.MAX)
+    tr.wrap(9, 9)
+    tr.wrap(9, 2)
+    assert tr.position == std.u64.MAX
+    tr.wrap(std.u64.MAX - 1, std.u64.MAX)
+    assert tr.position == std.u64.MAX - 1
+}

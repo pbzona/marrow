@@ -1,0 +1,80 @@
+namespace marrow
+
+priv fn cli(args: Vec<str>) -> str needs { Media, std.sys.Clock, std.sys.Stdio, std.sys.Fs } {
+    if args.len() == 1 && args[0] == "bench" { benchmark(); return "" }
+    if args.len() == 2 && args[0] == "new" {
+        if std.sys.Fs.exists(args[1]) ?? true { return "Choose a new project path" }
+        return if save_project(fresh(),args[1]) { "" } else { "Cannot create project" }
+    }
+    if (args.len() == 3 || (args.len() == 4 && args[3] == "--loop")) && args[0] == "render" {
+        let .Some(p) = load_project(args[1]) else { return "Invalid or unreadable project" }
+        if protected(p,args[2]) || same_file(args[1],args[2]) { return "Cannot overwrite input" }
+        let pool = Pool {}
+        pool.restore(p)
+        if pool.error != "" { return pool.error.clone() }
+        pool.prepare(p,false)
+        while !pool.jobs.is_empty() {
+            if !pool.update(mut p) { std.sys.Clock.sleep(std.time.millis(10)) }
+            if pool.error != "" { let message = pool.error.clone(); pool.cancel(); return message }
+        }
+        let r = plan(p,pool.bank,args.len() == 4)
+        return bounce(r,pool.bank,args[2],{ _ => true }) ?? "Cannot write WAV"
+    }
+    "Usage: marrow [bench | smoke | new PROJECT | render PROJECT OUTPUT.wav [--loop]]"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Media, Device, Desktop, Discovery } {
+        let args = std.os.args()
+        if args.is_empty() { run_editor(); return 0 }
+        if args.len() == 1 && args[0] == "smoke" { return smoke() }
+        let error = cli(args)
+        if error != "" { std.sys.Stdio.eprintln(error); return 1 }
+        0
+    }
+}
+
+priv fn run_editor() needs { Desktop, Device, Media, Discovery, std.sys.Clock, std.sys.Fs } {
+    Desktop.open()
+    let e = editor()
+    e.collapsed = Desktop.pref() == 1
+    e.device = Device.start() == 1
+    let bytes = Vec.filled<u8>(65536,0)
+    let last: u64 = 0
+    let poll: u64 = 0
+    let redraw = true
+    while true {
+        let playing = e.tr.playing
+        e.pump()
+        if playing != e.tr.playing { redraw = true }
+        let now = std.sys.Clock.now()
+        if now-poll > 60000000 {
+            poll = now
+            if poll_search(mut e.search) { redraw = true }
+            if !e.pool.jobs.is_empty() {
+                let before = e.p.clone()
+                if e.pool.update(mut e.p) {
+                    if before.assets.len() != e.p.assets.len() { e.commit(before) }
+                    else if e.preview == 0 { e.r = plan(e.p,e.pool.bank,e.p.looping) }
+                    redraw = true
+                }
+            }
+            e.recover()
+        }
+        if redraw || (e.tr.playing && now-last > 33333333) {
+            last = now
+            e.peak = Device.peak()
+            draw(mut e)
+            e.pump()
+            redraw = false
+        }
+        let n = Desktop.event(mut bytes)
+        if n > 0 {
+            if !event(mut e,utf8(bytes,n)) { break }
+            redraw = true
+        }
+    }
+    e.pool.cancel()
+    Device.stop()
+    Desktop.quit()
+}

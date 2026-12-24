@@ -1,0 +1,120 @@
+namespace marrow
+
+pub fn Editor.place(mut e: Editor,asset: u64,track: u64,tick: u64) {
+    if track == 0 { return }
+    for a in e.p.assets {
+        if a.id != asset { continue }
+        let id = e.p.next
+        e.p.next += 1
+        e.p.clips.push(Clip { id,asset,track,tick,end: a.frames })
+        e.asset = asset
+        e.selected = [id]
+        return
+    }
+}
+
+priv fn import_path(mut e: Editor,path: str,track: u64,tick: u64,depth: u64) needs { Media, std.sys.Fs } {
+    if path == "" || depth > 20 { return }
+    if (try std.sys.Fs.lstat(path)) is .Ok(info) {
+        if info.kind == .Dir {
+            let entries = std.sys.Fs.list(path) ?? []
+            for entry in entries {
+                if entry.name.starts_with(".") || entry.kind == .Symlink { continue }
+                import_path(mut e,std.path.join(path,entry.name),0,0,depth+1)
+            }
+            return
+        }
+    }
+    if depth > 0 {
+        let name = std.text.lower(path)
+        if !name.ends_with(".wav") && !name.ends_with(".aiff") && !name.ends_with(".aif") && !name.ends_with(".mp3") && !name.ends_with(".flac") && !name.ends_with(".m4a") { return }
+    }
+    let id = e.pool.insert(mut e.p,path,0)
+    if id == 0 { return }
+    e.asset = id
+    e.selected.clear()
+    e.tab = 0
+    e.skip = 0
+    e.status = "${e.p.assets.len()} local samples • drag to arrange"
+    e.place(id,track,tick)
+}
+
+pub fn import_files(mut e: Editor,paths: str,track: u64,tick: u64) needs { Media, Device, std.sys.Fs, std.sys.Clock } {
+    let before = e.p.clone()
+    e.pool.error = ""
+    for path in paths.lines() { import_path(mut e,path,track,tick,0) }
+    e.commit(before)
+}
+
+pub fn discard_ok(e: Editor) -> bool needs { Desktop } {
+    !e.dirty || dialog(4,"Discard unsaved edits?","Cancel and use Save to keep this version.") == "yes"
+}
+
+pub fn Editor.replace(mut e: Editor,move p: Project,path: str) needs { Media, Device } {
+    e.pool.cancel()
+    let next = editor()
+    next.p = move p
+    next.device = e.device
+    next.collapsed = e.collapsed
+    next.path = path.clone()
+    next.status = if path == "" { "New project" } else { "Opened $path" }
+    next.pool.restore(next.p)
+    if !next.p.assets.is_empty() { next.asset = next.p.assets[0].id }
+    e = move next
+    e.rebuild()
+}
+
+pub fn Editor.write(mut e: Editor,path: str) needs { std.sys.Fs } {
+    if path == "" { return }
+    if save_project(e.p,path) {
+        e.path = path.clone()
+        e.dirty = false
+        e.changed = 0
+        e.status = "Saved $path"
+    } else { e.status = "Save failed • check path, permissions and source files" }
+}
+
+pub fn Editor.recover(mut e: Editor) needs { std.sys.Clock, std.sys.Fs } {
+    if !e.dirty || e.changed == 0 || e.path == "" || std.sys.Clock.now()-e.changed < 1500000000 { return }
+    e.changed = 0
+    let path = "${e.path}.marrow.recovery"
+    if (std.sys.Fs.exists(path) ?? true) && load_project(path).is_none() { e.status = "Recovery path unavailable"; return }
+    if !save_project(e.p,path) { e.status = "Recovery write failed" }
+}
+
+priv fn progress(pct: u64) -> bool needs { Desktop } {
+    let b = Vec.filled<u8>(8192,0)
+    let n = Desktop.event(mut b)
+    if n > 0 && utf8(b,n).starts_with("key\tescape") { return false }
+    Desktop.begin()
+    Desktop.rect(0.0,0.0,Desktop.width().to_f64(),Desktop.height().to_f64(),0x16191f,0.0)
+    Desktop.text(50.0,60.0,600.0,18.0,0x76e5be,"Exporting stereo WAV   $pct%    •    Esc to cancel")
+    Desktop.rect(50.0,110.0,6.0*pct.to_f64(),5.0,0x76e5be,2.0)
+    Desktop.end()
+    true
+}
+
+pub fn files(mut e: Editor,cmd: str) needs { Desktop, Device, Media, std.sys.Fs, std.sys.Clock } {
+    if cmd == "new" && discard_ok(e) { e.replace(fresh(),""); return }
+    if cmd == "open" && discard_ok(e) {
+        let path = dialog(2,"Open project or recovery",e.path)
+        if path == "" { return }
+        if load_project(path) is .Some(p) { e.replace(p.clone(),path) }
+        else { e.status = "Cannot open • expected valid schema 1 project" }
+    }
+    if cmd == "import" { import_files(mut e,dialog(1,"Import recordings or folders",""),0,0) }
+    if cmd == "save" || cmd == "as" {
+        let path = if cmd == "as" || e.path == "" { dialog(3,"Save project","${e.p.name}.marrow.json") } else { e.path.clone() }
+        e.write(path)
+    }
+    if cmd == "export" || cmd == "range" {
+        e.tr.pause()
+        e.flush()
+        let path = dialog(3,"Export stereo WAV","${e.p.name}.wav")
+        if path == "" { return }
+        if protected(e.p,path) || same_file(path,e.path) { e.status = "Cannot overwrite input"; return }
+        let r = plan(e.p,e.pool.bank,cmd == "range")
+        let err = bounce(r,e.pool.bank,path,{ pct => progress(pct) }) ?? "Cannot write WAV"
+        e.status = if err == "" { "Exported $path" } else { err.clone() }
+    }
+}

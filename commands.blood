@@ -1,0 +1,171 @@
+namespace marrow
+
+priv fn number(title: str,value: f64,lo: f64,hi: f64) -> f64 needs { Desktop } {
+    let v = std.num.parse_f64(dialog(0,"$title   ($lo … $hi)","$value")) ?? value
+    if std.f64.is_finite(v) && v >= lo && v <= hi { v } else { value }
+}
+priv fn integer(title: str,value: u64,lo: u64,hi: u64) -> u64 needs { Desktop } {
+    let v = std.num.parse_u64(dialog(0,"$title   ($lo … $hi)","$value")) ?? value
+    if v >= lo && v <= hi { v } else { value }
+}
+priv fn field(title: str,old: str) -> str needs { Desktop } {
+    let s = dialog(0,title,old)
+    if s == "" { old.clone() } else if s == "-" { "" } else { s }
+}
+
+priv fn track_command(mut p: Project,cmd: str,id: u64) needs { Desktop } {
+    if cmd == "track" {
+        p.tracks.push(Track { id: p.next, name: "Track ${p.tracks.len()+1}",color: 0xeba4be })
+        p.next += 1
+    }
+    if cmd == "up" || cmd == "down" { reorder(mut p,id,cmd == "up") }
+    if cmd == "remove" && dialog(4,"Delete track and its clips?","Undo restores this track.") == "yes" { delete_track(mut p,id) }
+    for t in mut p.tracks {
+        if t.id != id { continue }
+        match cmd {
+            "mute" => t.mute = !t.mute,
+            "solo" => t.solo = !t.solo,
+            "rename" => t.name = field("Track name",t.name),
+            "volume" => t.gain = number("Track gain • dB",t.gain,-90.0,24.0),
+            "pan" => t.pan = number("Pan • left −1 / right +1",t.pan,-1.0,1.0),
+            "color" => t.color = match t.color { 0x72dfc1 => 0xa79aff, 0xa79aff => 0xf5b266, 0xf5b266 => 0x74bafe, 0x74bafe => 0xeba4be, _ => 0x72dfc1 },
+            _ => ()
+        }
+    }
+}
+
+priv fn asset_command(mut e: Editor,cmd: str,id: u64) needs { Desktop, Media } {
+    for a in mut e.p.assets {
+        if a.id != id { continue }
+        match cmd {
+            "tempo" => a.bpm = number("Source BPM • 0 uses estimate",a.tempo(),0.0,999.0),
+            "key" => a.key = field("Source key • '-' resets",a.tonic()),
+            "artist" => a.artist = field("Artist",a.artist),
+            "tags" => a.tags = field("Sample tags",a.tags),
+            "source" => a.source = field("Source / credit",a.source),
+            "stems" => e.pool.stems(a),
+            "relink" => {
+                let path = dialog(2,"Relink identical recording",a.path)
+                if path == "" { return }
+                if e.pool.read(path,"") is .Some(actual) {
+                    if relink(mut a,actual) { e.status = "Relinked" }
+                    else { e.pool.error = "Not the same recording • SHA-256 or metadata differs" }
+                }
+            },
+            _ => ()
+        }
+    }
+}
+
+priv fn clip_command(mut e: Editor,cmd: str,id: u64) needs { Desktop } {
+    let at = e.now()
+    for i in 0..e.p.clips.len() {
+        let c = e.p.clips[i]
+        if c.id != id { continue }
+        for a in e.p.assets {
+            if a.id != c.asset { continue }
+            let duration = e.p.duration(c)
+            match cmd {
+                "first" => c.first = integer("In • source frame",c.first,0,c.end-1),
+                "end" => c.end = integer("Out • exclusive source frame",c.end,c.first+1,a.frames),
+                "target" => c.target = integer("Duration in ticks • 0 natural",duration,0,1000000000),
+                "pitch" => {
+                    c.pitch = number("Pitch • semitones",c.pitch,-24.0,24.0)
+                    if c.pitch != 0.0 { c.preserve = true }
+                },
+                "gain" => c.gain = number("Clip gain • dB",c.gain,-90.0,24.0),
+                "attack" => c.fade_in = integer("Fade in • ticks",c.fade_in,0,duration),
+                "release" => c.fade_out = integer("Fade out • ticks",c.fade_out,0,duration),
+                "silent" => c.mute = !c.mute,
+                "fit" => {
+                    if a.tempo() <= 0.0 { e.status = "Set the source BPM first"; return }
+                    c.target = std.num.max(1,ticks(c.end-c.first,a.tempo(),a.rate))
+                    c.preserve = true
+                },
+                "mode" => {
+                    if c.preserve { c.preserve = false; c.pitch = 0.0; c.target = 0 }
+                    else if c.target > 0 { c.preserve = true }
+                    else { c.target = duration }
+                },
+                "align" => {
+                    if a.origin < c.first || a.origin >= c.end { e.status = "Set a downbeat inside the trim first"; return }
+                    let lead = ((a.origin-c.first).to_f64()*duration.to_f64()/(c.end-c.first).to_f64()+0.5).to_u64()
+                    let dest = snap(at,e.grid)
+                    if dest < lead { e.status = "Seek later to leave room for audio before the downbeat"; return }
+                    c.tick = dest-lead
+                },
+                _ => ()
+            }
+            e.p.clips[i] = c
+            return
+        }
+    }
+}
+
+priv fn library_command(mut e: Editor,cmd: str,id: u64) needs { Desktop, Discovery } {
+    match cmd {
+        "tab" => { e.tab = id; e.skip = 0 },
+        "filter" => { e.query = dialog(0,"Search • bpm:80-130 key:Am tag:vox source:live",e.query); e.skip = 0 },
+        "search" => { e.term = dialog(0,"YouTube • metadata only",e.term); search(mut e.search,e.term,""); e.skip = 0 },
+        "next" => { let page = e.search.next.clone(); search(mut e.search,e.term,page); e.skip = 0 },
+        "browse" => {
+            if e.tab == 1 && id < e.search.results.len() { browse(e.search.results[id]) }
+            if e.tab == 2 && id < e.p.bookmarks.len() { browse(e.p.bookmarks[id]) }
+        },
+        "bookmark" => {
+            if id >= e.search.results.len() { return }
+            for old in e.p.bookmarks { if old.source == e.search.results[id].source { e.status = "Already bookmarked"; return } }
+            e.p.bookmarks.push(e.search.results[id].clone())
+            e.status = "Bookmarked • see Bookmarks to annotate or link"
+        },
+        "unmark" => { let _ = e.p.bookmarks.try_remove(id); e.skip = 0 },
+        "note" => if id < e.p.bookmarks.len() { e.p.bookmarks[id].notes = field("Timestamp / BPM / key / notes",e.p.bookmarks[id].notes) },
+        "link" => if id < e.p.bookmarks.len() {
+            for a in mut e.p.assets {
+                if a.id == e.asset {
+                    e.p.bookmarks[id].linked = a.id
+                    if a.source == "" { a.source = "https://www.youtube.com/watch?v=${e.p.bookmarks[id].source}" }
+                    e.status = "Linked to ${a.label}"
+                    return
+                }
+            }
+            e.status = "Select a local asset first"
+        },
+        _ => ()
+    }
+}
+
+pub fn edit_command(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Media, Discovery, std.sys.Clock } {
+    let before = e.p.clone()
+    let at = e.now()
+    match cmd {
+        "bpm" => {
+            e.p.bpm = number("Project BPM",e.p.bpm,20.0,400.0)
+            e.tr.seek(frame(at,e.p.bpm,48000))
+        },
+        "name" => e.p.name = field("Project name",e.p.name),
+        "master" => e.p.master = number("Master • dB",e.p.master,-90.0,24.0),
+        "loop" => e.p.looping = !e.p.looping,
+        "split" => { for key in e.selected { let _ = split(mut e.p,key,at) } },
+        "copy" | "cut" | "dup" | "delete" => {
+            if cmd != "delete" {
+                e.clipboard.clear()
+                let last: u64 = 0
+                for c in e.p.clips {
+                    if !e.selected.contains(c.id) { continue }
+                    e.clipboard.push(c)
+                    last = std.num.max(last,c.tick+e.p.duration(c))
+                }
+                if cmd == "dup" { e.selected = paste(mut e.p,e.clipboard,last) }
+            }
+            if cmd == "delete" || cmd == "cut" { remove_clips(mut e.p,e.selected); e.selected.clear() }
+        },
+        "paste" => e.selected = paste(mut e.p,e.clipboard,snap(at,e.grid)),
+        "track" | "up" | "down" | "remove" | "mute" | "solo" | "volume" | "pan" | "rename" | "color" => track_command(mut e.p,cmd,id),
+        "artist" | "tags" | "source" | "key" | "tempo" | "stems" | "relink" => asset_command(mut e,cmd,id),
+        "tab" | "search" | "browse" | "filter" | "next" | "bookmark" | "unmark" | "link" | "note" => library_command(mut e,cmd,id),
+        _ => clip_command(mut e,cmd,id)
+    }
+    e.commit(before)
+    if cmd == "relink" { e.rebuild() }
+}

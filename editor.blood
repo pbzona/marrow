@@ -1,0 +1,109 @@
+namespace marrow
+
+pub struct Hit {
+    pub action: str = "", pub id: u64 = 0
+    pub x: f64 = 0.0, pub y: f64 = 0.0, pub w: f64 = 0.0, pub h: f64 = 0.0
+}
+
+pub struct Editor {
+    pub p: Project, pub history: History = History {}, pub pool: Pool = Pool {}
+    pub tr: Transport = Transport {}, pub parked: Transport = Transport {}, pub r: Plan = Plan {}, pub device: bool = false
+    pub block: Vec<f32>, pub cursor: u64 = 0, pub preview: u64 = 0, pub peak: u64 = 0
+    pub path: str = "", pub dirty: bool = false, pub changed: u64 = 0, pub status: str = "Drop audio here or use Import"
+    pub selected: Vec<u64> = [], pub clipboard: Vec<Clip> = [], pub asset: u64 = 0
+    pub grid: u64 = 960, pub zoom: f64 = 52.0, pub offset: f64 = 0.0, pub top: u64 = 0
+    pub tab: u64 = 0, pub query: str = "", pub search: Search = Search {}, pub term: str = "", pub skip: u64 = 0
+    pub collapsed: bool = false, pub drag: Hit = Hit {}, pub dx: f64 = 0.0, pub down_x: f64 = 0.0, pub down_y: f64 = 0.0, pub mx: f64 = 0.0, pub my: f64 = 0.0
+    pub hits: Vec<Hit> = [], pub w: f64 = 0.0, pub h: f64 = 0.0
+}
+
+pub fn editor() -> Editor { Editor { p: fresh(), block: Vec.filled<f32>(256,0.0) } }
+pub fn Editor.side(e: Editor) -> f64 { if e.collapsed { 0.0 } else { 256.0 } }
+pub fn Editor.origin(e: Editor) -> f64 { e.side() + 152.0 }
+pub fn Editor.x(e: Editor,t: u64) -> f64 { e.origin() + t.to_f64() * e.zoom / 960.0 - e.offset }
+pub fn Editor.tick(e: Editor,x: f64) -> u64 { snap((std.num.max<f64>(0.0,x-e.origin()+e.offset)*960.0/e.zoom+0.5).to_u64(),e.grid) }
+pub fn Editor.now(e: Editor) -> u64 { ticks(e.tr.position,e.p.bpm,48000) }
+pub fn Editor.lane(e: Editor,y: f64) -> u64 {
+    if y < 112.0 || y >= e.h - 190.0 { return 0 }
+    let i = e.top + ((y-112.0)/88.0).to_u64()
+    if i < e.p.tracks.len() { e.p.tracks[i].id } else { 0 }
+}
+pub fn Editor.focus(e: Editor) -> u64 { if e.selected.is_empty() { 0 } else { e.selected[0] } }
+
+pub fn Editor.flush(mut e: Editor) needs { Device } {
+    e.tr.wrap(e.r.left,e.r.right)
+    e.cursor = e.tr.position
+    Device.reset(e.cursor)
+}
+
+pub fn Editor.rebuild(mut e: Editor) needs { Device, Media } {
+    if e.preview != 0 { e.tr = e.parked; e.tr.pause() }
+    e.preview = 0
+    e.pool.prepare(e.p,true)
+    e.r = plan(e.p,e.pool.bank,e.p.looping)
+    if e.r.error != "" || e.r.length == 0 { e.tr.pause() }
+    e.flush()
+}
+
+pub fn Editor.play(mut e: Editor) needs { Device, Media } {
+    if e.tr.playing { e.tr.pause() }
+    else {
+        if !e.device { e.device = Device.start() == 1 }
+        if !e.device { e.tr.fail_device(); e.status = "Cannot open CoreAudio output"; return }
+        if e.r.length == 0 || e.r.error != "" { e.status = "Place a ready clip first"; return }
+        e.tr.play(true)
+    }
+    e.flush()
+}
+
+pub fn Editor.listen(mut e: Editor,sync: bool) needs { Device } {
+    if !e.device { e.status = "No device • Space to retry"; return }
+    for a in e.p.assets {
+        if a.id != e.asset { continue }
+        let p = if sync { e.p.clone() } else { fresh() }
+        if !sync { p.assets.push(a.clone()) }
+        let at = if sync { p.left } else { 0 }
+        let first = if sync { a.origin } else { 0 }
+        let target = if sync && a.tempo() > 0.0 { ticks(a.frames-first,a.tempo(),a.rate) } else { 0 }
+        let solo = false
+        for t in p.tracks { if t.solo { solo = true } }
+        p.tracks.push(Track { id: p.next,name: "Preview",color: 0,solo })
+        p.clips.push(Clip { id: p.next+1, asset: a.id, track: p.next, tick: at, first, end: a.frames, target })
+        if e.preview == 0 { e.parked = e.tr }
+        e.r = plan(p,e.pool.bank,sync)
+        e.preview = a.id
+        e.tr.seek(e.r.left)
+        e.tr.play(e.device && e.r.error == "" && e.r.length > 0)
+        e.flush()
+        e.status = if sync && target > 0 { "Audition • loop + rate-matched sample" }
+            else if sync { "Audition • loop + natural rate (unknown BPM)" } else { "Preview • stop to return" }
+        return
+    }
+}
+
+pub fn Editor.pump(mut e: Editor) needs { Device, Media } {
+    if !e.tr.playing { return }
+    e.tr.sync(Device.position())
+    if e.r.right == 0 && e.tr.position >= e.r.length {
+        if e.preview != 0 { e.rebuild() } else { e.tr.stop(); e.flush() }
+        return
+    }
+    for _ in 0..Device.room() {
+        let start = e.cursor
+        e.cursor = render(e.r,e.pool.bank,start,mut e.block)
+        Device.submit(e.block,start,e.r.left,e.r.right)
+    }
+}
+
+pub fn Editor.mark(mut e: Editor) needs { std.sys.Clock } {
+    e.dirty = true
+    e.changed = std.sys.Clock.now()
+}
+
+pub fn Editor.commit(mut e: Editor,before: Project) needs { Device, Media, std.sys.Clock } {
+    if std.json.encode(e.p) == std.json.encode(before) { return }
+    if !e.p.valid() { e.p = before.clone(); e.status = "Edit outside permitted range"; return }
+    e.history.record(before)
+    e.mark()
+    e.rebuild()
+}

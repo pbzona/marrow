@@ -1,0 +1,56 @@
+test "discovery receives a video page, not audio assets" {
+    let s = Search {}
+    begin_search(mut s, "breaks", 0)
+    assert s.busy && !finish_search(mut s, 0, "")
+    let body = r#"{"nextPageToken":"tok+/=","etag":"ignored","items":[{"id":{"videoId":"A12_345-xyz"},"snippet":{"title":"L&#39;été &amp; bass","channelTitle":"DJ &quot;Mix&quot;","description":"Live &amp; local"}},{"id":{"channelId":"skip"},"snippet":{"title":"channel"}}]}"#
+    assert finish_search(mut s, body.len().to_i64(), body)
+    assert !s.busy && s.next == "tok+/=" && s.results.len() == 1
+    let bookmark = s.results[0].clone()
+    assert bookmark.title == "L'été & bass" && bookmark.creator == "DJ \"Mix\""
+    assert bookmark.description == "Live & local"
+    assert bookmark.source == "A12_345-xyz" && bookmark.linked == 0 && bookmark.notes == ""
+    bookmark.linked = 72
+    bookmark.notes = "1:28, maybe 88 BPM"
+    let saved = std.json.decode<Candidate>(std.json.encode(bookmark))?
+    assert saved.notes == bookmark.notes && saved.linked == 72 && saved.source == bookmark.source
+    begin_search(mut s, "breaks", 0)
+    assert s.results.is_empty() && s.next.is_empty()
+    let empty = r#"{"items":[]}"#
+    assert finish_search(mut s, empty.len().to_i64(), empty)
+    assert !s.busy && s.next.is_empty() && s.status.contains("No videos")
+}
+
+test "discovery handles HTTP, network and malformed responses" {
+    let s = Search {}
+    let codes: Vec<i64> = [-2, -3, -4, -403, -429, -500]
+    for code in codes {
+        begin_search(mut s, "breaks", 0)
+        assert finish_search(mut s, code, "private error body")
+        assert !s.busy && !s.status.is_empty() && !s.status.contains("private")
+    }
+    for body in ["{}", "not json", r#"{"items":false}"#] {
+        begin_search(mut s, "breaks", 0)
+        assert finish_search(mut s, body.len().to_i64(), body)
+        assert !s.busy && s.status.contains("Invalid")
+    }
+    begin_search(mut s, "breaks", 0)
+    let malformed: Vec<u8> = [255]
+    assert finish_search(mut s, 1, malformed)
+    assert !s.busy && s.status.contains("Invalid")
+}
+
+test "discovery without credentials" {
+    let s = Search {}
+    begin_search(mut s, "test", -1)
+    assert !s.busy && s.status.contains("YOUTUBE_API_KEY")
+}
+
+test "discovery can cancel without credentials" {
+    provide { Discovery } {
+        let s = Search { busy: true, next: "old" }
+        search(mut s, "  ", "")
+        assert !s.busy && s.next.is_empty()
+        assert !poll_search(mut s)
+        browse(Candidate { title: "bad", creator: "", source: "bad?x=1" })
+    }
+}

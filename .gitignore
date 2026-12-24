@@ -1,0 +1,5 @@
+.blood/
+/marrow
+/build/
+.DS_Store
+*.recovery

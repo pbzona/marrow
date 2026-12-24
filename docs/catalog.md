@@ -1,0 +1,25 @@
+# Local asset catalog
+
+`catalog(p, query, reference)` returns indices into `p.assets`, best match first. Pass an asset **ID** as `reference`, or `0` to rank by project tempo. The reference itself stays in the results if it matches. Recompute indices when the project or query changes; store IDs for persistent selections. The search reads only project metadata, not files or discovery bookmarks.
+
+## Search
+
+Try `drums live bpm:90-120 key:Am tag:break source:tape`. Every whitespace-separated term must match. Matching is case-insensitive. A blank query ranks the whole library.
+
+- Plain words match substrings in the label, artist, file path, tags, source or key. Different words can match different fields.
+- `bpm:90-120` includes both endpoints. Decimal bounds are allowed. The filter uses actual BPM, not half- or double-time alternatives. Unknown tempos do not match.
+- `key:Am` matches A minor, not A major. Use `A` or `Amaj` for major. Sharps and flats can be spelled with `#`/`♯` and `b`/`♭`; equivalent spellings such as `C#` and `Db` match. Use compact spellings in the query, even when metadata says `A minor`.
+- `tag:break` matches a whole tag. Separate tags in metadata with spaces, commas or semicolons. Repeat `tag:` to require multiple tags.
+- `source:tape` matches a substring of the source field only.
+
+Malformed recognized filters return no matches. Manual tempo and key corrections override analysis estimates for both filtering and ranking.
+
+## Ranking
+
+A missing reference ID falls back to project tempo with no key or tag preference. If the reference has no tempo, its key and tags still count. Lower scores rank first, with ties in project order.
+
+1. Take the smallest absolute difference from the target tempo using the candidate's BPM, half BPM or double BPM. Express it as a percentage of the target. Unknown tempo costs 100 points.
+2. If the reference has a known key, add 0 for the same key, 1 for relative major/minor, 3 for a fourth or fifth in the same mode, 4 for parallel major/minor, 6 for unknown and 9 otherwise.
+3. Subtract one point per distinct shared tag, up to three.
+
+These are suggestions, not restrictions on playback. Run `blood test catalog_tests.blood` for the filter and ranking fixtures.

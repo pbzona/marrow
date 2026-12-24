@@ -1,0 +1,49 @@
+namespace marrow
+
+/// Sample-frame cursor. Only an explicit seek moves the return point;
+/// pause/resume, device acknowledgments and loop crossings preserve it.
+@derive(Copy)
+pub struct Transport {
+    pub playing: bool = false
+    pub position: u64 = 0
+    priv cue: u64 = 0
+    priv stopped: bool = true
+}
+
+pub fn Transport.play(mut tr: Transport, valid: bool) {
+    tr.playing = valid
+    if valid { tr.stopped = false }
+}
+
+pub fn Transport.pause(mut tr: Transport) {
+    tr.playing = false
+}
+
+pub fn Transport.stop(mut tr: Transport) {
+    if tr.stopped { tr.cue = 0 }
+    tr.position = tr.cue
+    tr.playing = false
+    tr.stopped = true
+}
+
+pub fn Transport.seek(mut tr: Transport, frame: u64) {
+    tr.position = frame
+    tr.cue = frame
+    tr.stopped = false
+}
+
+/// The device owner must discard pre-seek acknowledgments before calling sync.
+pub fn Transport.sync(mut tr: Transport, frame: u64) {
+    if tr.playing { tr.position = frame }
+}
+
+/// Apply an enabled [left, right) loop, allowing playback to lead into it.
+pub fn Transport.wrap(mut tr: Transport, left: u64, right: u64) {
+    if tr.playing && right > left && tr.position >= right {
+        tr.position = left + (tr.position - right) % (right - left)
+    }
+}
+
+pub fn Transport.fail_device(mut tr: Transport) {
+    tr.pause()
+}

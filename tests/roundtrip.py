@@ -1,0 +1,131 @@
+"""Black-box CLI checks. Run with python3 tests/roundtrip.py after building marrow."""
+
+import hashlib
+import json
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+import unittest
+import wave
+
+
+MARROW = Path(__file__).resolve().parents[1] / "marrow"
+
+
+def write_asset(path, asset_id, rate, frames):
+    channels = len(frames[0])
+    pack = struct.Struct("<" + "h" * channels).pack
+    with wave.open(str(path), "wb") as wav:
+        wav.setparams((channels, 2, rate, 0, "NONE", "not compressed"))
+        wav.writeframes(b"".join(pack(*frame) for frame in frames))
+    return dict(id=asset_id, path=str(path), label=path.name,
+                hash=hashlib.sha256(path.read_bytes()).hexdigest(),
+                rate=rate, channels=channels, frames=len(frames))
+
+
+def expected_mix():
+    # 120 BPM => 25 output frames/tick. Upsampling a linear ramp by two
+    # yields its half steps, holding the final sample at the exclusive trim.
+    for frame in range(5050):
+        mono = 0 if frame < 50 else -5000 + 2 * min(frame - 50, 4998)
+        if 500 <= frame < 4800:
+            yield mono + 3000, mono - 7000
+        else:
+            yield mono, mono
+
+
+class RoundTrip(unittest.TestCase):
+    def cli(self, *args, error=None):
+        result = subprocess.run([MARROW, *args], capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0 if error is None else 1,
+                         f"{args}: {result.stdout} {result.stderr}")
+        if error is not None:
+            self.assertIn(error, result.stderr)
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="marrow mix ")
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        self.project = root / "session.json"
+        self.output = root / "mix.wav"
+        self.mono = root / "mono.wav"
+        self.stereo = root / "stereo.wav"
+        self.cli("new", self.project)
+        self.doc = json.loads(self.project.read_bytes())
+        self.assertEqual(self.doc["schema"], 1)
+        self.assertEqual(self.doc["clips"], [])
+        self.assertEqual(self.doc["assets"], [])
+        track = self.doc["tracks"][0]["id"]
+        first = self.doc["next"]
+        # Loud guards on both sides make any out-of-range read audible.
+        ramp = [(23000,)] + [(4 * i - 5000,) for i in range(2500)] + [(-23000,)]
+        stereo = [(21000, 21000)] * 3 + [(3000, -7000)] * 4300 + [(22000, 22000)]
+        self.doc.update(bpm=120.0, left=11, right=194, looping=False, next=first + 4,
+                        assets=[write_asset(self.mono, first, 24000, ramp),
+                                write_asset(self.stereo, first + 1, 48000, stereo)],
+                        clips=[dict(id=first + 2, track=track, asset=first,
+                                    tick=2, first=1, end=2501),
+                               dict(id=first + 3, track=track, asset=first + 1,
+                                    tick=20, first=3, end=4303)])
+        self.save()
+
+    def save(self):
+        self.project.write_text(json.dumps(self.doc), encoding="utf-8")
+
+    def check_mix(self, expected, *flags):
+        self.cli("render", self.project, self.output, *flags)
+        with wave.open(str(self.output), "rb") as wav:
+            self.assertEqual(wav.getparams()[:4], (2, 2, 48000, len(expected)))
+            self.assertEqual(wav.getcomptype(), "NONE")
+            data = wav.readframes(len(expected))
+        self.assertEqual(len(data), 4 * len(expected))
+        for i, (actual, want) in enumerate(zip(struct.iter_unpack("<hh", data), expected)):
+            # Allow one PCM unit for float conversion and requantization.
+            for channel in (0, 1):
+                self.assertAlmostEqual(actual[channel], want[channel], delta=1,
+                                       msg=f"frame {i}, channel {channel}")
+
+    def test_resample_trim_and_overlap(self):
+        self.check_mix(list(expected_mix()))
+
+    def test_loop_uses_absolute_exclusive_bounds(self):
+        self.check_mix(list(expected_mix())[275:4850], "--loop")
+
+    def reject_render(self, message):
+        self.cli("render", self.project, self.output, error=message)
+        self.assertFalse(self.output.exists())
+
+    def test_missing_audio(self):
+        self.mono.unlink()
+        self.reject_render("Missing or unsupported")
+
+    def test_invalid_audio(self):
+        self.stereo.write_bytes(b"not a WAV file")
+        self.doc["assets"][1]["hash"] = hashlib.sha256(self.stereo.read_bytes()).hexdigest()
+        self.save()
+        self.reject_render("Missing or unsupported")
+
+    def test_wrong_hash(self):
+        self.doc["assets"][0]["hash"] = "0" * 64
+        self.save()
+        self.reject_render("File changed")
+
+    def test_invalid_project(self):
+        self.doc["clips"][0]["end"] = self.doc["assets"][0]["frames"] + 1
+        self.save()
+        self.reject_render("Invalid or unreadable project")
+
+    def test_cannot_overwrite_inputs(self):
+        for path in (self.project, self.mono, self.stereo):
+            with self.subTest(path=path.name):
+                before = path.read_bytes()
+                self.cli("render", self.project, path, error="Cannot overwrite input")
+                self.assertEqual(path.read_bytes(), before)
+        before = self.project.read_bytes()
+        self.cli("new", self.project, error="Choose a new project path")
+        self.assertEqual(self.project.read_bytes(), before)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

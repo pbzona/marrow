@@ -1,0 +1,108 @@
+namespace marrow
+
+// Separate integration entry. Runs on the main thread in a logged-in macOS session.
+// Only generated, silent PCM is ever sent to the device.
+pub fn smoke() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Env, Desktop, Device, Media, Discovery } {
+    let dir = std.r#test.TempDir.with_prefix("marrow-smoke") ?? { return 1 }
+    let code = smoke_in(dir.path())
+    if (try std.r#test.TempDir.close(move dir)).is_err() { return 1 }
+    code
+}
+
+priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, Desktop, Device, Media, Discovery } {
+    let a = std.path.join(root,"vocal.wav")
+    let b = std.path.join(root,"backing.wav")
+    let file = std.path.join(root,"set.json")
+    let r = Plan { length: 192000 }
+    assert (bounce(r,[],a,{ _ => true }) ?? "error") == ""
+    r.length = 384000
+    assert (bounce(r,[],b,{ _ => true }) ?? "error") == ""
+    Desktop.open()
+    defer Desktop.quit()
+    let e = editor()
+    e.device = Device.start() == 1
+    defer Device.stop()
+    draw(mut e)
+    assert event(mut e,"drop\t408\t150\t0\t$a")
+    assert event(mut e,"drop\t408\t230\t0\t$b")
+    assert e.p.clips.len() == 2 && e.p.assets.len() == 2
+    assert e.p.clips[1].track == 2
+    let original = std.json.encode(e.p)
+    dispatch(mut e,"preview",0)
+    assert e.preview != 0 && e.r.voices.len() == 1
+    dispatch(mut e,"listen",0)
+    assert e.r.voices.len() == 3 && e.r.right > e.r.left
+    dispatch(mut e,"stop",0)
+    assert e.preview == 0 && std.json.encode(e.p) == original
+    draw(mut e)
+    assert event(mut e,"down\t450\t150\t0")
+    assert event(mut e,"drag\t502\t150\t0")
+    assert event(mut e,"up\t502\t150\t0")
+    assert e.p.clips[0].tick == 960
+    draw(mut e)
+    assert event(mut e,"down\t461\t150\t0")
+    assert event(mut e,"up\t512\t150\t0")
+    assert e.p.clips[0].first == 24000
+    assert event(mut e,"down\t616\t100\t0")
+    assert event(mut e,"key\ts\t0")
+    assert e.p.clips.len() == 3
+    assert event(mut e,"key\td\t2")
+    assert e.p.clips.len() == 4
+    assert event(mut e,"key\tz\t2")
+    assert e.p.clips.len() == 3
+    assert event(mut e,"key\tz\t3")
+    assert e.p.clips.len() == 4
+    dispatch(mut e,"mute",1)
+    dispatch(mut e,"solo",2)
+    assert e.r.voices.len() == 1
+    dispatch(mut e,"mute",1)
+    dispatch(mut e,"solo",2)
+    e.p.assets[0].bpm = 100.0
+    let id = e.p.clips[0].id
+    dispatch(mut e,"fit",id)
+    assert e.p.clips[0].preserve && e.p.clips[0].target == 1600
+    e.p.clips[0].pitch = 2.0
+    e.rebuild()
+    let since = std.sys.Clock.now()
+    while !e.pool.jobs.is_empty() && std.sys.Clock.now()-since < 30000000000 {
+        let _ = e.pool.update(mut e.p)
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    if e.pool.error != "" { std.sys.Stdio.eprintln(e.pool.error); return 1 }
+    assert e.pool.jobs.is_empty()
+    e.rebuild()
+    assert e.r.error == ""
+    e.p.bookmarks.push(Candidate { title: "Fixture", creator: "Local",source: "abc12345678", linked: e.asset })
+    e.write(file)
+    let .Some(saved) = load_project(file) else { return 1 }
+    assert std.json.encode(saved) == std.json.encode(e.p)
+    let expected = std.json.encode(saved)
+    e.replace(move saved,file)
+    assert std.json.encode(e.p) == expected
+    while !e.pool.jobs.is_empty() && std.sys.Clock.now()-since < 30000000000 {
+        let _ = e.pool.update(mut e.p)
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    e.rebuild()
+    assert e.pool.error == "" && e.r.error == ""
+    e.tr.seek(96000)
+    assert (bounce(e.r,e.pool.bank,std.path.join(root,"mix.wav"),{ _ => true }) ?? "error") == ""
+    dispatch(mut e,"loop",0)
+    if !e.device { std.sys.Stdio.eprintln("Device unavailable"); return 1 }
+    assert event(mut e,"key\tspace\t0")
+    let start = std.sys.Clock.now()
+    let last = start
+    let frames: u64 = 0
+    let buf = Vec.filled<u8>(8192,0)
+    while std.sys.Clock.now()-start < 2000000000 {
+        e.pump()
+        let now = std.sys.Clock.now()
+        if now-last > 33333333 { draw(mut e); e.pump(); frames += 1; last = now }
+        let _ = Desktop.event(mut buf)
+    }
+    assert e.tr.playing && e.tr.position > 96000
+    assert event(mut e,"key\tspace\t0")
+    assert !e.tr.playing
+    std.sys.Stdio.eprintln("Native editor passed • $frames redraws / 2 s • frame ${e.tr.position} • ${Device.underruns()} underruns")
+    return 0
+}

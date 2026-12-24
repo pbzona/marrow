@@ -1,0 +1,184 @@
+namespace marrow
+
+priv fn edit_fixture() -> Project {
+    Project {
+        tracks: [Track { id: 1, name: "Beat", color: 1 }, Track { id: 2, name: "Hook", color: 2 }],
+        assets: [Asset { id: 3, path: "beat.wav", hash: "test", label: "beat", frames: 192000, rate: 48000 }],
+        clips: [Clip { id: 4, asset: 3, track: 1, tick: 400, first: 24000, end: 72000,
+            fade_in: 40, fade_out: 80, pitch: 2.5, gain: -3.0, preserve: true }]
+    }
+}
+
+test "snap to the closest representable grid line" (seed: u64, mut tape: std.Tape) {
+    let t = tape.draw<u64>()
+    let grid = tape.uint_span(1, 10000)
+    let line = snap(t, grid)
+    assert line % grid == 0
+    assert snap(line, grid) == line
+    assert snap(t, 0) == t
+    if line > t { assert line - t <= grid / 2 }
+    if line < t && line <= std.u64.MAX - grid { assert t - line < grid - (t - line) }
+    assert snap(grid, grid * 2) == grid * 2
+    assert snap(std.u64.MAX, 2) == std.u64.MAX - 1
+}
+
+test "split preserves coverage and transforms in natural and fitted modes" (seed: u64, mut tape: std.Tape) {
+    let p = edit_fixture()
+    p.bpm = tape.uint_span(65, 199).to_f64()
+    p.assets[0].rate = if tape.pick(2) == 0 { 44100 } else { 48000 }
+    p.clips[0].end = tape.uint_span(30000, 192000)
+    if tape.pick(2) == 1 { p.clips[0].target = tape.uint_span(2, 5000) }
+    let c = p.clips[0]
+    let length = p.duration(c)
+    let t = c.tick + tape.uint_span(1, length - 1)
+    assert split(mut p, c.id, t)
+    assert p.clips.len() == 2
+    let l = p.clips[0]
+    let r = p.clips[1]
+    assert l.tick == c.tick && l.tick + p.duration(l) == t
+    assert r.tick == t && r.tick + p.duration(r) == c.tick + length
+    assert l.first == c.first && l.end == r.first && r.end == c.end
+    assert l.first < l.end && r.first < r.end
+    assert l.id == c.id && r.id == 5 && p.next == 6
+    assert l.fade_out == 0 && r.fade_in == 0
+    assert l.fade_in == std.num.min(c.fade_in, p.duration(l))
+    assert r.fade_out == std.num.min(c.fade_out, p.duration(r))
+    for piece in p.clips {
+        assert piece.asset == c.asset && piece.track == c.track
+        assert piece.preserve && piece.pitch == c.pitch && piece.gain == c.gain
+        assert (piece.target == 0) == (c.target == 0)
+    }
+}
+
+test "trim keeps the other edge fixed, including extensions" {
+    let p = edit_fixture()
+    assert trim(mut p, 4, 1360, true)
+    assert p.clips[0].first == 48000 && p.clips[0].tick == 1360
+    assert p.clips[0].end == 72000 && p.clips[0].target == 0
+    assert trim(mut p, 4, 400, true)
+    assert p.clips[0].first == 24000
+    p.clips[0].target = 960
+    assert trim(mut p, 4, 640, true)
+    assert p.clips[0].first == 36000 && p.clips[0].target == 720
+    assert trim(mut p, 4, 880, false)
+    assert p.clips[0].end == 48000 && p.clips[0].target == 240
+    assert trim(mut p, 4, 1360, false)
+    assert p.clips[0].end == 72000 && p.clips[0].target == 720
+}
+
+test "fitted trim rounds to a valid source boundary or changes nothing" (seed: u64, mut tape: std.Tape) {
+    let p = edit_fixture()
+    p.clips[0].target = tape.uint_span(2, 5000)
+    p.clips[0].end = 24000 + tape.uint_span(1, 160000)
+    let c = p.clips[0]
+    let left = tape.pick(2) == 0
+    let t = c.tick + tape.uint_span(1, c.target - 1)
+    let length = if left { c.tick + c.target - t } else { t - c.tick }
+    let expected = (length.to_f64() * (c.end - c.first).to_f64() / c.target.to_f64() + 0.5).to_u64()
+    let changed = trim(mut p, 4, t, left)
+    let result = p.clips[0]
+    assert changed == (expected > 0)
+    if changed {
+        assert result.target == length && result.end - result.first == expected
+        assert c.first <= result.first && result.end <= c.end
+        assert result.fade_in <= length && result.fade_out <= length
+        if left {
+            assert result.tick == t && result.end == c.end
+        } else {
+            assert result.tick == c.tick && result.first == c.first
+        }
+    } else {
+        assert std.json.encode(result) == std.json.encode(c)
+    }
+}
+
+test "invalid edits are atomic" {
+    let p = edit_fixture()
+    let before = std.json.encode(p)
+    assert !split(mut p, 4, 400)
+    assert !split(mut p, 4, 2320)
+    assert !split(mut p, 99, 600)
+    assert !trim(mut p, 4, 2320, true)
+    assert !trim(mut p, 4, 400, false)
+    assert !trim(mut p, 4, 8000, false)
+    assert !trim(mut p, 99, 600, true)
+    assert !trim(mut p, 4, std.u64.MAX, false)
+    let clipboard = p.clips.clone()
+    assert paste(mut p, clipboard, 1000000001).is_empty()
+    remove_clips(mut p, [99])
+    reorder(mut p, 1, true)
+    reorder(mut p, 2, false)
+    delete_track(mut p, 99)
+    assert std.json.encode(p) == before
+}
+
+test "paste maintains offsets, keeps overlaps and skips dangling references" {
+    let p = edit_fixture()
+    let c = p.clips[0]
+    let clips: Vec<Clip> = [c, Clip { track: 2, tick: 100, ..c }, Clip { asset: 9, ..c }]
+    let ids = paste(mut p, clips, 400)
+    assert ids.len() == 2 && ids[0] == 5 && ids[1] == 6
+    assert p.clips[1].tick == 700 && p.clips[2].tick == 400
+    assert p.clips[2].track == 2 && p.clips[2].first == c.first
+    reorder(mut p, 2, true)
+    assert p.tracks[0].name == "Hook" && p.clips[2].track == 2
+    reorder(mut p, 2, false)
+    assert p.tracks[1].id == 2
+    delete_track(mut p, 2)
+    assert p.clips.len() == 2 && p.tracks.len() == 1
+    assert paste(mut p, clips, 200).len() == 1
+    remove_clips(mut p, [4, 5, 5])
+    assert p.clips.len() == 1 && p.clips[0].id == 7
+    delete_track(mut p, 1)
+    assert p.tracks.len() == 1
+}
+
+test "edit sequences preserve references and round trip through history" (seed: u64, mut tape: std.Tape) {
+    let p = edit_fixture()
+    let h = History {}
+    let clipboard = p.clips.clone()
+    let initial = std.json.encode(p)
+    for i in 0..20 {
+        h.record(p)
+        if p.clips.is_empty() || tape.pick(5) == 0 {
+            let _ = paste(mut p, clipboard, tape.pick(8000))
+        } else {
+            let index = tape.pick(p.clips.len())
+            let c = p.clips[index]
+            let t = c.tick + tape.pick(p.duration(c))
+            match tape.pick(4) {
+                0 => { let _ = split(mut p, c.id, t) },
+                1 => { let _ = trim(mut p, c.id, t, tape.pick(2) == 0) },
+                2 => remove_clips(mut p, [c.id]),
+                _ => { p.clips[index].tick = t }
+            }
+        }
+        let seen = Set.new<u64>()
+        for c in p.clips {
+            assert seen.insert(c.id) && c.id < p.next
+            assert c.asset == 3 && c.track == 1
+            assert c.first < c.end && c.end <= p.assets[0].frames
+        }
+    }
+    let final_state = std.json.encode(p)
+    for i in 0..20 { assert h.undo(mut p) }
+    assert !h.undo(mut p) && std.json.encode(p) == initial
+    for i in 0..20 { assert h.redo(mut p) }
+    assert !h.redo(mut p) && std.json.encode(p) == final_state
+}
+
+test "history evicts oldest snapshots and discards redo after a branch" {
+    let p = edit_fixture()
+    let h = History {}
+    for i in 0..70 {
+        h.record(p)
+        p.left += 1
+    }
+    for i in 0..64 { assert h.undo(mut p) }
+    assert p.left == 6 && !h.undo(mut p)
+    assert h.redo(mut p) && p.left == 7
+    h.record(p)
+    p.left = 100
+    assert !h.redo(mut p)
+    assert h.undo(mut p) && p.left == 7
+}

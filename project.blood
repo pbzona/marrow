@@ -1,0 +1,95 @@
+namespace marrow
+
+pub fn fresh() -> Project {
+    Project { tracks: [
+        Track { id: 1, name: "Vocal", color: 0x72dfc1 },
+        Track { id: 2, name: "Backing", color: 0xa79aff },
+        Track { id: 3, name: "Drums", color: 0xf5b266 },
+        Track { id: 4, name: "FX", color: 0x74bafe }
+    ] }
+}
+
+pub fn Asset.tempo(a: Asset) -> f64 { if a.bpm > 0.0 { a.bpm } else { a.estimated } }
+pub fn Asset.tonic(a: Asset) -> str { if a.key == "" { a.estimate_key.clone() } else { a.key.clone() } }
+
+pub fn Project.valid(p: Project) -> bool {
+    if p.schema != 1 || p.tracks.is_empty() || p.bpm < 20.0 || p.bpm > 400.0 || p.left >= p.right || p.right > 1000000000 || p.next > 1000000000 || p.master < -90.0 || p.master > 24.0 { return false }
+    let ids: Set<u64> = Set.new()
+    let tracks: Set<u64> = Set.new()
+    let sizes: Map<u64,u64> = Map.new()
+    for t in p.tracks {
+        if t.id == 0 || t.id >= p.next || !ids.insert(t.id) || t.pan < -1.0 || t.pan > 1.0 || t.gain < -90.0 || t.gain > 24.0 { return false }
+        let _ = tracks.insert(t.id)
+    }
+    for a in p.assets {
+        if a.id == 0 || a.id >= p.next || !ids.insert(a.id) || a.rate == 0 || a.rate > 768000 || a.frames == 0 || a.frames > 500000000 || a.origin >= a.frames || a.tempo() < 0.0 || a.tempo() > 999.0 { return false }
+        if a.hash.len() != 64 || !std.enc.is_lower_hex(a.hash) || a.path.is_empty() { return false }
+        sizes.insert(a.id,a.frames)
+    }
+    for a in p.assets { if a.parent != 0 && !sizes.contains(a.parent) { return false } }
+    for bookmark in p.bookmarks { if bookmark.linked != 0 && !sizes.contains(bookmark.linked) { return false } }
+    for c in p.clips {
+        if c.id == 0 || c.id >= p.next || !ids.insert(c.id) || !tracks.contains(c.track) || c.first >= c.end || c.end > (sizes.get(c.asset) ?? 0) { return false }
+        if c.tick > 1000000000 || c.target > 1000000000 || c.fade_in > 1000000000 || c.fade_out > 1000000000 || c.gain < -90.0 || c.gain > 24.0 || c.pitch < -24.0 || c.pitch > 24.0 || (!c.preserve && c.pitch != 0.0) { return false }
+    }
+    true
+}
+
+pub fn load_project(path: str) -> Option<Project> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) ?? ""
+    let result = try std.json.decode<Project>(text)
+    if move result is .Ok(p) {
+        if !p.valid() { return .None }
+        let dir = std.path.parent(path) ?? "."
+        for a in mut p.assets {
+            if !a.path.starts_with("/") { a.path = std.path.join(dir,a.path) }
+        }
+        return .Some(move p)
+    }
+    .None
+}
+
+pub fn save_project(p: Project, path: str) -> bool needs { std.sys.Fs } {
+    if !p.valid() || protected(p,path) { return false }
+    let result = try std.sys.Fs.write_atomic(path,std.json.encode(p))
+    result.is_ok()
+}
+
+test "versioned document round trip and reference validation" {
+    provide { std.sys.MemFs } {
+        let p = fresh()
+        assert save_project(p,"/set.json")
+        let .Some(q) = load_project("/set.json") else { assert false; return }
+        assert std.json.encode(q) == std.json.encode(p)
+        p.clips.push(Clip { id: 5, track: 1, asset: 9, tick: 1, end: 4 })
+        assert !p.valid()
+        assert load_project("/missing.json").is_none()
+    }
+}
+
+pub fn same_file(a: str,b: str) -> bool needs { std.sys.Fs } {
+    if std.path.normalize(a) == std.path.normalize(b) { return true }
+    let .Ok(x) = try std.sys.Fs.lstat(a) else { return false }
+    let .Ok(y) = try std.sys.Fs.lstat(b) else { return false }
+    x.file_id().is_some() && x.file_id() == y.file_id()
+}
+
+pub fn protected(p: Project,path: str) -> bool needs { std.sys.Fs } {
+    for a in p.assets { if same_file(path,a.path) { return true } }
+    false
+}
+
+pub fn relink(mut asset: Asset,replacement: Asset) -> bool {
+    if replacement.hash != asset.hash || replacement.frames != asset.frames || replacement.rate != asset.rate { return false }
+    asset.path = replacement.path.clone()
+    true
+}
+
+test "relink preserves asset identity, grid and edits, rejects replacements" {
+    let asset = Asset { id: 1, label: "drums", hash: "original", path: "/old", rate: 44100, frames: 50, origin: 2, bpm: 100.0 }
+    let incoming = Asset { id: 0, label: "copy", hash: "other", path: "/new", rate: 44100, frames: 50 }
+    assert !relink(mut asset,incoming) && asset.path == "/old"
+    incoming.hash = "original"
+    assert relink(mut asset,incoming)
+    assert asset.path == "/new" && asset.bpm == 100.0 && asset.origin == 2 && asset.id == 1
+}

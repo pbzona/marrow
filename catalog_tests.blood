@@ -1,0 +1,62 @@
+namespace marrow
+
+priv fn catalog_asset(id: u64, tempo: f64, key: str, tags: str) -> Asset {
+    Asset { id, path: "/Samples/Kit.wav", hash: "abc", label: "Turn Around",
+        rate: 48000, frames: 1000, artist: "Björk", source: "Field Tape",
+        bpm: tempo, key: key.clone(), tags: tags.clone() }
+}
+
+test "catalog combines text and structured terms using corrected metadata" {
+    let a = catalog_asset(71, 0.0, "", "Kick, Drum;ROOM")
+    a.estimated = 90.0
+    a.estimate_key = "A minor"
+    let p = Project { assets: [move a, catalog_asset(8, 120.0, "Am", "drummer")] }
+    let q = "BJÖRK  TURN\tkit.WAV bpm:90-120 KEY:am Tag:Drum tag:room SOURCE:tAP"
+    let first: Vec<u64> = [0]
+    assert catalog(p, q, 0) == first
+    assert catalog(p, "bpm:90-120 key:AM", 0).len() == 2
+    assert catalog(p, "bpm:90.1-119.9", 0).is_empty()
+    assert catalog(p, "key:A", 0).is_empty()
+    assert catalog(p, "source:kit", 0).is_empty()
+    p.assets[0].key = "Bb major"
+    p.assets[0].bpm = 134.5
+    assert catalog(p, q, 0).is_empty()
+    assert catalog(p, "key:A#maj bpm:134.5-134.5", 0) == first
+}
+
+test "catalog ranks by project or reference tempo with stable ties and literal filters" {
+    let p = Project { assets: [
+        catalog_asset(10, 0.0, "", ""), catalog_asset(55, 50.0, "", ""),
+        catalog_asset(25, 200.0, "", ""), catalog_asset(77, 120.0, "", ""),
+        catalog_asset(33, 100.0, "", "")
+    ] }
+    let project_order: Vec<u64> = [3, 1, 2, 4, 0]
+    let reference_order: Vec<u64> = [1, 2, 4, 3, 0]
+    assert catalog(p, "", 0) == project_order
+    assert catalog(p, "", 999) == project_order
+    assert catalog(p, "", 10) == project_order
+    assert catalog(p, "", 33) == reference_order
+    assert catalog(p, "bpm:95-105", 33).len() == 1
+    assert catalog(p, "bpm:0-200", 33).len() == 4
+}
+
+test "catalog ranks relative and neighboring keys and distinct shared tags" {
+    let p = Project { assets: [
+        catalog_asset(22, 100.0, "F#", ""), catalog_asset(15, 100.0, "G", ""),
+        catalog_asset(30, 100.0, "Am", "LOUD"), catalog_asset(40, 100.0, "A minor", ""),
+        catalog_asset(90, 100.0, "C major", "loud,loud;soft"), catalog_asset(12, 100.0, "unknown", "")
+    ] }
+    let order: Vec<u64> = [4, 2, 3, 1, 5, 0]
+    assert catalog(p, "", 90) == order
+    assert catalog(p, "key:c", 30).len() == 1
+    assert catalog(p, "", 40)[0] == 2
+    assert catalog(p, "", 40)[2] == 4
+}
+
+test "catalog handles empty and malformed filters" {
+    assert catalog(Project {}, "", 0).is_empty()
+    let p = Project { assets: [catalog_asset(8, 120.0, "Am", "beat")] }
+    for q in ["bpm:", "bpm:120-90", "bpm:bad-120", "bpm:100-120-130", "key:", "key:am key:a", "tag:", "source:"] {
+        assert catalog(p, q, 0).is_empty()
+    }
+}

@@ -1,0 +1,131 @@
+// Clone is implicit for non-linear structs on Blood 0.0.20.
+@derive(std.Json)
+pub struct Candidate {
+    pub title: str
+    pub creator: str
+    pub source: str
+    pub description: str = ""
+    pub notes: str = ""
+    pub linked: u64 = 0
+}
+
+pub struct Search {
+    pub results: Vec<Candidate> = []
+    pub next: str = ""
+    pub status: str = ""
+    pub busy: bool = false
+}
+
+pub extern service Discovery {
+    fn start(query: [u8], page: [u8]) -> i64 = "mm_search_start"
+    fn size() -> i64 = "mm_search_size"
+    fn take(mut dst: [u8]) = "mm_search_take"
+    fn open(video: [u8]) = "mm_search_browse"
+}
+
+@derive(std.Json)
+priv struct VideoId {
+    videoId: str = ""
+}
+
+@derive(std.Json)
+priv struct VideoSnippet {
+    title: str
+    channelTitle: str = ""
+    description: str = ""
+}
+
+@derive(std.Json)
+priv struct VideoItem {
+    id: VideoId
+    snippet: VideoSnippet
+}
+
+@derive(std.Json)
+priv struct VideoPage {
+    items: Vec<VideoItem>
+    nextPageToken: str = ""
+}
+
+priv fn valid_video(id: str) -> bool {
+    if id.len() != 11 { return false }
+    for b in std.bytes.of_str(id) {
+        if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-' || b == '_') { return false }
+    }
+    true
+}
+
+// Decode the common title entities once; leave user-authored markup as text.
+priv fn video_text(s: str) -> str {
+    s.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+}
+
+priv fn read_page(mut s: Search, body: str) fails { std.json.Bad } {
+    let page = std.json.decode<VideoPage>(body)?
+    for item in page.items {
+        if valid_video(item.id.videoId) && !item.snippet.title.trim().is_empty() {
+            s.results.push(Candidate {
+                title: video_text(item.snippet.title),
+                creator: video_text(item.snippet.channelTitle),
+                description: video_text(item.snippet.description),
+                source: item.id.videoId.clone(),
+            })
+        }
+    }
+    s.next = move page.nextPageToken
+    s.status = if s.results.is_empty() { "No videos found" } else { "${s.results.len()} YouTube results" }
+}
+
+priv fn search_error(code: i64) -> str {
+    match code {
+        -1 => "Set YOUTUBE_API_KEY and restart",
+        -2 => "YouTube unavailable. Check your connection",
+        -3 => "YouTube response too large",
+        -4 => "Invalid YouTube response",
+        -400 | -401 | -403 => "Check YouTube API key, access and quota",
+        -429 => "YouTube rate limit. Try again later",
+        _ => "YouTube request failed (HTTP ${-code})",
+    }
+}
+
+/// An empty query cancels the previous request. A new page replaces the list.
+pub fn search(mut s: Search, query: str, page: str) needs { Discovery } {
+    let q = query.trim()
+    begin_search(mut s, q, Discovery.start(q, page))
+}
+
+priv fn begin_search(mut s: Search, q: str, code: i64) {
+    s = Search {}
+    if q.is_empty() { s.status = "Enter a search term" }
+    else if code < 0 { s.status = search_error(code) }
+    else {
+        s.busy = true
+        s.status = "Searching YouTube…"
+    }
+}
+
+pub fn poll_search(mut s: Search) -> bool needs { Discovery } {
+    if !s.busy { return false }
+    let size = Discovery.size()
+    if size <= 0 { return finish_search(mut s, size, "") }
+    let bytes = std.bytes.Bytes.zeroed(size.to_u64())
+    Discovery.take(mut bytes.slice_mut(0, bytes.len()))
+    finish_search(mut s, size, bytes)
+}
+
+priv fn finish_search(mut s: Search, size: i64, body: [u8]) -> bool {
+    if size == 0 { return false }
+    s.busy = false
+    if size < 0 {
+        s.status = search_error(size)
+    } else {
+        try { read_page(mut s, std.text.from_utf8_slice(body)?)? } catch {
+            std.Malformed { .. } | std.json.Bad { .. } => { s.status = search_error(-4) }
+        }
+    }
+    true
+}
+
+pub fn browse(c: Candidate) needs { Discovery } {
+    if valid_video(c.source) { Discovery.open(c.source) }
+}

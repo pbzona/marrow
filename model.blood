@@ -1,0 +1,49 @@
+namespace marrow
+
+@derive(std.Json)
+pub struct Asset {
+    pub id: u64, pub path: str, pub hash: str, pub label: str
+    pub rate: u64, pub frames: u64, pub channels: u64 = 2
+    pub artist: str = "", pub tags: str = "", pub source: str = "", pub parent: u64 = 0
+    pub bpm: f64 = 0.0, pub key: str = "", pub origin: u64 = 0, pub anchored: bool = false
+    pub estimated: f64 = 0.0, pub estimate_key: str = "unknown", pub analyzed: bool = false
+}
+
+@derive(std.Json)
+pub struct Track {
+    pub id: u64, pub name: str, pub color: u64
+    pub gain: f64 = 0.0, pub pan: f64 = 0.0, pub mute: bool = false, pub solo: bool = false
+}
+
+@derive(Copy, std.Json)
+pub struct Clip {
+    pub id: u64, pub asset: u64, pub track: u64, pub tick: u64
+    pub first: u64 = 0, pub end: u64, pub target: u64 = 0
+    pub preserve: bool = false, pub pitch: f64 = 0.0
+    pub gain: f64 = 0.0, pub fade_in: u64 = 0, pub fade_out: u64 = 0, pub mute: bool = false
+}
+
+@derive(std.Json)
+pub struct Project {
+    pub schema: u64 = 1, pub name: str = "Untitled", pub bpm: f64 = 120.0
+    pub next: u64 = 5, pub tracks: Vec<Track> = [], pub assets: Vec<Asset> = []
+    pub clips: Vec<Clip> = [], pub left: u64 = 0, pub right: u64 = 15360, pub looping: bool = false
+    pub master: f64 = 0.0
+    pub bookmarks: Vec<Candidate> = []
+}
+
+pub fn frame(tick: u64, bpm: f64, rate: u64) -> u64 {
+    (tick.to_f64() * rate.to_f64() / (16.0 * bpm) + 0.5).to_u64()
+}
+
+pub fn ticks(n: u64, bpm: f64, rate: u64) -> u64 {
+    (n.to_f64() * 16.0 * bpm / rate.to_f64() + 0.5).to_u64()
+}
+
+pub fn Project.duration(p: Project, c: Clip) -> u64 {
+    if c.target > 0 { return c.target }
+    for a in p.assets {
+        if a.id == c.asset { return std.num.max(1, ticks(c.end - c.first, p.bpm, a.rate)) }
+    }
+    0
+}

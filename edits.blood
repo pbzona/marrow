@@ -1,0 +1,159 @@
+namespace marrow
+
+// Match Project.valid bounds on persisted ticks and the next ID.
+priv const EDIT_LIMIT: u64 = 1000000000
+
+/// Nearest representable grid line, ties up. Zero disables snapping.
+pub fn snap(t: u64, grid: u64) -> u64 {
+    if grid == 0 { return t }
+    let rem = t % grid
+    let up = grid - rem
+    if rem >= up && up <= std.u64.MAX - t { t + up } else { t - rem }
+}
+
+/// Natural clips use source rate; fitted clips map their entire source span
+/// onto the requested tick count. Round once to the nearest source frame.
+priv fn source_span(p: Project, c: Clip, n: u64, rate: u64) -> u64 {
+    if c.target == 0 { return frame(n, p.bpm, rate) }
+    (n * (c.end - c.first) + c.target / 2) / c.target
+}
+
+priv fn edit_asset(p: Project, c: Clip) -> Option<view Asset> {
+    for i in 0..p.assets.len() {
+        let a = p.assets[i]
+        if a.id == c.asset && c.first < c.end && c.end <= a.frames && a.rate > 0 {
+            return p.assets.get_view(i)
+        }
+    }
+    .None
+}
+
+pub fn split(mut p: Project, id: u64, t: u64) -> bool {
+    for i in 0..p.clips.len() {
+        let c = p.clips[i]
+        if c.id != id { continue }
+        let .Some(a) = edit_asset(p, c) else { return false }
+        let length = p.duration(c)
+        if t > EDIT_LIMIT || t <= c.tick || t - c.tick >= length || p.next >= EDIT_LIMIT { return false }
+        let l = t - c.tick
+        let r = length - l
+        let n = source_span(p, c, l, a.rate)
+        let span = c.end - c.first
+        if n == 0 || n >= span { return false }
+        if c.target == 0 {
+            // Resolve rounding at a half-tick so both pieces retain their
+            // musical lengths as well as sharing a single source boundary.
+            let tail = ticks(span - n, p.bpm, a.rate)
+            if tail > r { n += 1 }
+            if tail < r { n -= 1 }
+            if n == 0 || n >= span || ticks(n, p.bpm, a.rate) != l || ticks(span - n, p.bpm, a.rate) != r { return false }
+        }
+        let cut = c.first + n
+        p.clips[i] = Clip { end: cut, target: if c.target == 0 { 0 } else { l },
+            fade_in: std.num.min(c.fade_in, l), fade_out: 0, ..c }
+        p.clips.push(Clip { id: p.next, tick: t, first: cut, target: if c.target == 0 { 0 } else { r },
+            fade_in: 0, fade_out: std.num.min(c.fade_out, r), ..c })
+        p.next += 1
+        return true
+    }
+    false
+}
+
+/// Move one edge to an absolute arrangement tick, anchoring the opposite
+/// edge. Reject empty ranges or extensions past the available source.
+pub fn trim(mut p: Project, id: u64, t: u64, left: bool) -> bool {
+    for i in 0..p.clips.len() {
+        let c = p.clips[i]
+        if c.id != id { continue }
+        let .Some(a) = edit_asset(p, c) else { return false }
+        let length = p.duration(c)
+        if t > EDIT_LIMIT || length > std.u64.MAX - c.tick { return false }
+        let stop = c.tick + length
+        if left && (t >= stop || t == c.tick) { return false }
+        if !left && (t <= c.tick || t == stop) { return false }
+        let duration = if left { stop - t } else { t - c.tick }
+        if c.target > 0 && duration > EDIT_LIMIT { return false }
+        let available = if left { c.end } else { a.frames - c.first }
+        let n = source_span(p, c, duration, a.rate)
+        if n == 0 || n > available { return false }
+        p.clips[i] = Clip {
+            tick: if left { t } else { c.tick },
+            first: if left { c.end - n } else { c.first },
+            end: if left { c.end } else { c.first + n },
+            target: if c.target == 0 { 0 } else { duration },
+            fade_in: std.num.min(c.fade_in, duration), fade_out: std.num.min(c.fade_out, duration), ..c
+        }
+        return true
+    }
+    false
+}
+
+pub fn remove_clips(mut p: Project, ids: Vec<u64>) {
+    p.clips.retain { c => !ids.contains(c.id) }
+}
+
+priv fn edit_track_exists(p: Project, id: u64) -> bool {
+    for track in p.tracks {
+        if track.id == id { return true }
+    }
+    false
+}
+
+/// Keep relative placement and clipboard order. Stale references (e.g. a
+/// deleted track) must not produce dangling clips or consume fresh IDs.
+pub fn paste(mut p: Project, clips: Vec<Clip>, t: u64) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    let origin = std.u64.MAX
+    for c in clips { origin = std.num.min(origin, c.tick) }
+    for c in clips {
+        if !edit_track_exists(p, c.track) || edit_asset(p, c).is_none() { continue }
+        let offset = c.tick - origin
+        if t > EDIT_LIMIT || offset > EDIT_LIMIT - t || p.next >= EDIT_LIMIT { continue }
+        let tick = t + offset
+        p.clips.push(Clip { id: p.next, tick, ..c })
+        ids.push(p.next)
+        p.next += 1
+    }
+    ids
+}
+
+pub fn delete_track(mut p: Project, id: u64) {
+    if p.tracks.len() <= 1 { return }
+    p.tracks.retain { track => track.id != id }
+    p.clips.retain { c => c.track != id }
+}
+
+pub fn reorder(mut p: Project, id: u64, up: bool) {
+    for i in 0..p.tracks.len() {
+        if p.tracks[i].id != id { continue }
+        if up && i > 0 { p.tracks.swap(i, i - 1) }
+        if !up && i + 1 < p.tracks.len() { p.tracks.swap(i, i + 1) }
+        return
+    }
+}
+
+pub struct History {
+    priv past: Vec<Project> = []
+    priv future: Vec<Project> = []
+}
+
+/// Record one pre-edit snapshot per completed command, not per drag event.
+pub fn History.record(mut h: History, before: Project) {
+    h.future.clear()
+    if h.past.len() == 64 { let _ = h.past.try_remove(0) }
+    h.past.push(before.clone())
+}
+
+priv fn restore_edit(mut from_stack: Vec<Project>, mut to_stack: Vec<Project>, mut p: Project) -> bool {
+    let .Some(snapshot) = from_stack.try_pop() else { return false }
+    to_stack.push(std.mem.replace(mut p, move snapshot))
+    true
+}
+
+pub fn History.undo(mut h: History, mut p: Project) -> bool {
+    restore_edit(mut h.past, mut h.future, mut p)
+}
+
+pub fn History.redo(mut h: History, mut p: Project) -> bool {
+    restore_edit(mut h.future, mut h.past, mut p)
+}
