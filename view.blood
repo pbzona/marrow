@@ -112,10 +112,11 @@ priv fn library(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     if e.tab == 0 {
         button(mut hits,9.0,87.0,156.0,if e.query == "" { "Search / filter…" } else { e.query.clone() },"filter",0,false)
         button(mut hits,169.0,87.0,76.0,"＋ Import","import",0,false)
+        let reserve = cue_shelf(e,mut hits,bottom-38.0)
         let rows = e.listing.rows
         if rows.is_empty() { label(14.0,132.0,230.0,DIM,if e.query == "" { "Drop files or import a folder" } else { "No matches • edit the filter" }) }
         for k in std.num.min(e.skip,rows.len())..rows.len() {
-            if y+68.0 > bottom-38.0 { break }
+            if y+68.0 > bottom-38.0-reserve { break }
             let a = e.p.assets[rows[k]]
             let slot = find_sample(e.pool.bank,a.hash)
             Desktop.rect(8.0,y,238.0,64.0,if a.id == e.asset { 0x303f41 } else { KEY },5.0)
@@ -235,6 +236,7 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
 priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     let y = e.bottom()
     box(0.0,y,e.w,e.h-y,PANEL)
+    box(0.0,e.h-34.0,e.w,34.0,BG)
     let id = e.focus()
     for a in e.p.assets {
         if a.id != e.asset { continue }
@@ -265,6 +267,8 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
             if e.warping() {
                 if slot < e.pool.bank.len() { warp_lane(e,c,e.pool.bank[slot],mut hits) }
             }
+            let ratio = std.f64.round(1000.0*span(e.p,c,a).to_f64()*a.rate.to_f64()/48000.0/(c.end-c.first).to_f64())/1000.0
+            label(e.w-112.0,e.h-25.0,100.0,MINT,"×$ratio length")
             let row = e.h-69.0
             button(mut hits,14.0,row,114.0,"In ${c.first}","first",id,false)
             button(mut hits,132.0,row,119.0,"Out ${c.end}","end",id,false)
@@ -286,7 +290,6 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         label(16.0,y+79.0,600.0,DIM,"Or import a folder, audition a sample, then drag it from the library to a lane.")
         button(mut hits,16.0,y+110.0,144.0,"Import audio    ⌘ I","import",0,true)
     }
-    box(0.0,e.h-34.0,e.w,34.0,BG)
     let msg = if e.drag.action == "slip" { e.status.clone() } else if e.drag.action == "pin" {
         let c = e.warp.draft
         let m = c.markers[e.warp.index]

@@ -81,3 +81,17 @@ test "click restarts at loop edge and does not leak into the dry signal" {
     d.mix(bank,23936,mut out)
     assert out[130] == 0.0
 }
+
+
+test "Chop cue plays the entire saved trim and nothing outside it" {
+    let p = pad_project()
+    p.next = 7
+    let id = p.add_cue(5,0,48000,"Intro")
+    let _ = p.add_cue(5,12000,0,"Pickup")
+    let bank = pad_bank()
+    let d = chop_range(p,bank,5,6,id)
+    assert d.length() == 48000 && d.clip.first == 0 && d.clip.end == 48000
+    assert d.cue_cuts.len() == 3 && d.cue_cuts[1] == 12000
+    let full = chop_plan(p,bank,5,0)
+    assert full.cue_cuts[2] == 48000
+}

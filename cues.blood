@@ -102,7 +102,7 @@ pub fn draw_cues(e: Editor,a: Asset,mut hits: Vec<Hit>,y: f64) needs { Desktop }
         box(12.0+c.end.to_f64()*scale,top,2.0,60.0,FG)
         button(mut hits,14.0,row,86.0,"Save trim","cueTrim",c.id,false)
     }
-    label(14.0,y+98.0,675.0,DIM,"Click wave: downbeat    ·    ⇧ Click: add cue    ·    Drag flag: move    ·    Click chip: preview    ·    Drag chip to lane")
+    label(14.0,y+98.0,555.0,DIM,"Click: downbeat   ·   ⇧ Click: cue   ·   Drag flag: move   ·   Click chip: hear   ·   Drag chip: place")
     let n = a.cues.len()
     if n == 0 {
         label(114.0,row+5.0,w-104.0,FG,"⇧ Click the waveform to create your first cue")
@@ -113,7 +113,9 @@ pub fn draw_cues(e: Editor,a: Asset,mut hits: Vec<Hit>,y: f64) needs { Desktop }
     cue_marker(e,a,selected,mut hits,top,true)
     let c = a.cues[selected]
     let kind = if c.end == 0 { "Point" } else { "Region" }
-    label(696.0,y+98.0,e.w-710.0,c.color,"${selected+1}/$n    $kind    ${c.first} – ${a.cue_end(selected)} fr    ${c.name}")
+    label(571.0,y+98.0,100.0,MINT,"Chop cue  ↗")
+    hit(mut hits,565.0,y+95.0,110.0,23.0,"cueChop",c.id)
+    label(680.0,y+98.0,e.w-694.0,c.color,"${selected+1}/$n    $kind    ${c.first} – ${a.cue_end(selected)} fr    ${c.name}")
     let columns = cue_columns(e.w)
     let start = selected/columns*columns
     if start > 0 { button(mut hits,105.0,row,26.0,"‹","cuePage",a.cues[start-columns].id,false) }
@@ -186,6 +188,7 @@ priv fn Editor.edit_cue(mut e: Editor,action: str,id: u64,x: f64) needs { Deskto
 
 pub fn cue_event(mut e: Editor,phase: str,action: str,id: u64,x: f64,y: f64,mods: u64) needs { Desktop, Device, Media, std.sys.Clock } {
     if phase == "down" {
+        if action == "cueChop" { start_chop(mut e,id); return }
         if action == "cueTrim" {
             for c in e.p.clips {
                 if c.asset == e.asset && c.id == id && id == e.focus() {
@@ -238,4 +241,25 @@ pub fn cue_event(mut e: Editor,phase: str,action: str,id: u64,x: f64,y: f64,mods
     } else if h.action == "cueOrigin" || (h.action == "cueMove" && e.moved()) {
         e.edit_cue(h.action,h.id,x)
     }
+}
+
+// Keep the selected sample's cue chips within reach even in Warp view.
+pub fn cue_shelf(e: Editor,mut hits: Vec<Hit>,bottom: f64) -> f64 needs { Desktop } {
+    for a in e.p.assets {
+        if a.id != e.asset || a.cues.is_empty() { continue }
+        let selected = a.active_cue(e.cues.selected)
+        let page = selected/2*2
+        let y = bottom-29.0
+        if page > 0 { button(mut hits,7.0,y,22.0,"‹","cuePage",a.cues[page-2].id,false) }
+        if page+2 < a.cues.len() { button(mut hits,228.0,y,22.0,"›","cuePage",a.cues[page+2].id,false) }
+        for i in page..std.num.min(a.cues.len(),page+2) {
+            let c = a.cues[i]
+            let x = 32.0+98.0*(i-page).to_f64()
+            Desktop.rect(x,y,95.0,25.0,KEY,4.0)
+            label(x+6.0,y+5.0,83.0,c.color,c.name)
+            hit(mut hits,x,y,95.0,25.0,"cueDrag",c.id)
+        }
+        return 32.0
+    }
+    0.0
 }

@@ -74,7 +74,7 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         button(mut hits,251.0,88.0,93.0,"Use pins","divide",0,false)
     }
     if !d.cue_cuts.is_empty() { button(mut hits,350.0,88.0,86.0,"Use cues","cues",0,false) }
-    label(449.0,93.0,e.w-794.0,DIM,"Drag a gold cut to adjust • click a slice to play")
+    label(449.0,93.0,e.w-794.0,DIM,if d.too_many_cuts { "Over 16 slices • try Chop cue instead" } else { "Drag a gold cut to adjust • click a slice to play" })
     let phase = d.phase(d.now)
     let beat = d.beat(phase)
     label(e.w-335.0,93.0,130.0,FG,"${d.bpm} BPM   4/4")

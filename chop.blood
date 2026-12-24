@@ -12,7 +12,7 @@ pub struct Chop {
     pub active: bool = false, pub running: bool = false, pub backing: bool = false
     pub source: Plan = Plan {}, pub loop_mix: Plan = Plan {}
     pub click: bool = false, pub cue: Vec<f32> = [], pub bpm: f64 = 120.0, pub left: u64 = 0
-    pub cue_cuts: Vec<u64> = []
+    pub cue_cuts: Vec<u64> = [], pub too_many_cuts: bool = false
     pub cuts: Vec<u64> = [], pub grid: u64 = 0, pub dragging: u64 = 0
     pub current: Strike = Strike {}, pub queued: Strike = Strike {}
     pub now: u64 = 0, pub cursor: u64 = 0, pub scratch: Vec<f32> = []
@@ -112,15 +112,28 @@ pub fn Chop.mix(mut d: Chop,bank: Vec<Sample>,pos: u64,mut out: [f32]) {
 // Build two temporary plans once. The original clip is excluded only from
 // this backing, and a muted selection can still be played on the pads.
 pub fn chop_plan(p: Project,bank: Vec<Sample>,asset: u64,focus: u64) -> Chop {
+    chop_range(p,bank,asset,focus,0)
+}
+
+pub fn chop_range(p: Project,bank: Vec<Sample>,asset: u64,focus: u64,cue_id: u64) -> Chop {
     let d = Chop {}
     for a in p.assets {
         if a.id != asset { continue }
         d.slot = find_sample(bank,a.hash)
         d.name = a.label.clone()
         let solo = Project { bpm: p.bpm,master: p.master,assets: [a.clone()] }
-        if focus == 0 {
+        if focus == 0 || cue_id != 0 {
             solo.tracks.push(Track { id: 1,name: "Chop", color: 0 })
             d.clip = Clip { id: 1,asset,track: 1,tick: 0,end: a.frames }
+            if cue_id != 0 {
+                for i in 0..a.cues.len() {
+                    if a.cues[i].id != cue_id { continue }
+                    d.clip.first = a.cues[i].first
+                    d.clip.end = a.cue_end(i)
+                    d.name = "${a.label}  /  ${a.cues[i].name}"
+                    break
+                } else { d.source.error = "Cue unavailable"; return d }
+            }
         } else {
             for c in p.clips {
                 if c.id != focus || c.asset != asset { continue }
@@ -148,15 +161,18 @@ pub fn chop_plan(p: Project,bank: Vec<Sample>,asset: u64,focus: u64) -> Chop {
         // Translate through the selected clip's trim and warp map.
         let duration = d.length()
         for cue in a.cues {
-            if cue.first <= d.clip.first || cue.first >= d.clip.end { continue }
-            let at = if d.clip.target == 0 {
-                ((cue.first-d.clip.first)*48000+a.rate/2)/a.rate
-            } else {
-                let tick = d.clip.tick_at(cue.first,d.clip.target)
-                frame(d.clip.tick+tick,p.bpm,48000)-d.source.voices[0].start
+            // Fixed regions need both boundaries, including a region at zero.
+            for source in [cue.first,cue.end] {
+                if source <= d.clip.first || source >= d.clip.end { continue }
+                let at = if d.clip.target == 0 {
+                    ((source-d.clip.first)*48000+a.rate/2)/a.rate
+                } else {
+                    let tick = d.clip.tick_at(source,d.clip.target)
+                    frame(d.clip.tick+tick,p.bpm,48000)-d.source.voices[0].start
+                }
+                if at > 0 && at < duration && !d.cue_cuts.contains(at) { d.cue_cuts.push(at) }
             }
-            if at > 0 && at < duration && !d.cue_cuts.contains(at) { d.cue_cuts.push(at) }
-            if d.cue_cuts.len() > 15 { d.cue_cuts.clear(); break }
+            if d.cue_cuts.len() > 15 { d.too_many_cuts = true; d.cue_cuts.clear(); break }
         }
         if !d.cue_cuts.is_empty() {
             d.cue_cuts.push(0)

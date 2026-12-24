@@ -3,11 +3,13 @@ namespace marrow
 priv const PAD_KEYS: str = "asdfghjkqwertyui"
 priv const PAD_LABELS: str = "ASDFGHJKQWERTYUI"
 
-pub fn enter_chop(mut e: Editor) needs { Device, Media } {
+pub fn enter_chop(mut e: Editor) needs { Device, Media } { start_chop(mut e,0) }
+
+pub fn start_chop(mut e: Editor,cue: u64) needs { Device, Media } {
     if e.drag.action != "" || e.chop.active { return }
     if e.pending_warp { e.status = "Wait for the warp to finish before chopping"; return }
     if e.preview != 0 { e.rebuild() }
-    let d = chop_plan(e.p,e.pool.bank,e.asset,e.focus())
+    let d = if cue == 0 { chop_plan(e.p,e.pool.bank,e.asset,e.focus()) } else { chop_range(e.p,e.pool.bank,e.asset,e.focus(),cue) }
     if !d.active { e.status = d.source.error.clone(); return }
     if !e.device { e.device = Device.start() == 1 }
     if !e.device { e.status = "Chop needs an audio output"; return }
