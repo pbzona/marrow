@@ -9,7 +9,7 @@
 - **Send to arrangement** returns to the parked playhead and creates a normal clip on the source clip's track, or the first track for library audio.
 - **Export WAV** writes the selected slice. **Export all** writes one numbered WAV per slice into a folder, choosing another filename on collisions.
 
-These are 48 kHz stereo float WAVs of the individual hit, including its timing, gain and edge ramps, without the backing or metronome. Managed copies go in `~/Library/Application Support/Marrow/Samples/`. Identical audio can reuse an existing library entry. Undo changes the project, not the files. Leaving Chop discards only the temporary cut layout.
+These are 48 kHz stereo float WAVs of the individual hit, including its timing, gain and edge ramps, without the backing or metronome. Managed copies go in `~/Library/Application Support/Marrow/Samples/`. Identical audio can reuse an existing library entry. Undo changes the project, not the files. Going back with Esc, C or Open kit keeps your cuts and view for this input while the project is open. Reopen a cue with **Chop cue**. **Reset cuts…** asks before restoring the full view and eight equal slices. It does not remove saved audio.
 
 ## Reuse saved chops
 

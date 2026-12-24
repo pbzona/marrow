@@ -8,7 +8,14 @@ pub struct Strike {
     pub pad: u64 = 0, pub at: u64 = 0, pub first: u64 = 0, pub end: u64 = 0
 }
 
+// Keep only editing state between visits. Plans and bank indices must be
+// resolved again after imports, undo, and completed background transforms.
+pub struct ChopLayout {
+    pub view: Viewport, pub cuts: Vec<u64>, pub selected: u64, pub grid: u64, pub click: bool
+}
+
 pub struct Chop {
+    pub layout_key: str = ""
     pub view: Viewport = Viewport {}
     pub active: bool = false, pub running: bool = false, pub backing: bool = false
     pub source: Plan = Plan {}, pub loop_mix: Plan = Plan {}
@@ -26,6 +33,24 @@ pub struct Chop {
 }
 
 pub fn Chop.length(d: Chop) -> u64 { d.source.length-d.source.voices[0].start }
+
+pub fn Chop.layout(d: Chop) -> ChopLayout {
+    ChopLayout { view: d.view,cuts: d.cuts.clone(),selected: d.selected,grid: d.grid,click: d.click }
+}
+
+pub fn Chop.restore_layout(mut d: Chop,saved: ChopLayout) {
+    d.view = saved.view
+    d.cuts = saved.cuts.clone()
+    d.selected = saved.selected
+    d.grid = saved.grid
+    d.click = saved.click
+}
+
+pub fn Chop.reset_cuts(mut d: Chop) {
+    if d.dragging != 0 { return }
+    d.view = Viewport {}
+    d.divide(8)
+}
 
 pub fn Chop.silence(mut d: Chop) {
     d.current = Strike {}
@@ -200,7 +225,11 @@ pub fn chop_range(p: Project,bank: Vec<Sample>,asset: u64,focus: u64,cue_id: u64
             d.cue_cuts.push(duration)
             d.cue_cuts.sort()
         }
-        d.divide(8)
+        // A cue can be opened with or without a selected backing clip.
+        // Never apply old frame offsets to a different trim or time map.
+        let clip_id = if cue_id == 0 { focus } else { 0 }
+        d.layout_key = "${a.hash}:$clip_id:$cue_id:${d.clip.first}:${d.clip.end}:$duration:${std.json.encode(d.clip.markers)}"
+        d.reset_cuts()
         d.active = true
         return d
     }

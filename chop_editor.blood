@@ -13,6 +13,7 @@ pub fn start_chop(mut e: Editor,cue: u64) needs { Device, Media } {
     if !d.active { e.status = d.source.error.clone(); return }
     if !e.device { e.device = Device.start() == 1 }
     if !e.device { e.status = "Chop needs an audio output"; return }
+    if e.chop_layouts.get_view(d.layout_key) is .Some(saved) { d.restore_layout(saved) }
     e.tr.sync(Device.position())
     d.backing = e.tr.playing && d.loop_mix.error == ""
     d.running = d.backing
@@ -22,11 +23,12 @@ pub fn start_chop(mut e: Editor,cue: u64) needs { Device, Media } {
 }
 
 priv fn leave_chop(mut e: Editor) needs { Device, Media } {
+    e.chop_layouts.insert(e.chop.layout_key.clone(),e.chop.layout())
     let changed = e.chop.changed
     e.chop = Chop {}
     e.hits.clear()
     if changed { e.rebuild() } else { e.flush() }
-    e.status = "Back in arrangement • temporary slices discarded"
+    e.status = "Back in arrangement • Chop layout kept"
 }
 
 pub fn Editor.pump_chop(mut e: Editor) needs { Device } {
@@ -172,6 +174,14 @@ pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Desktop, Device, Media,
             return
         }
         if h.action == "cut" { e.chop.begin_cut(h.id,x,e.w) }
+        else if h.action == "resetCuts" && e.chop.dragging == 0 {
+            if e.chop.running { e.chop.cursor = Device.recue() }
+            if dialog(4,"Reset cuts and zoom?","Replace this layout with eight equal slices of the full input. Saved chops, kit pads and other layouts stay untouched.") == "yes" {
+                e.chop.reset_cuts()
+                e.hits.clear()
+            }
+            e.pump_chop()
+        }
         else if h.action == "openKit" { leave_chop(mut e); enter_kit(mut e) }
         else if h.action.starts_with("slice") && h.action != "sliceView" { slice_action(mut e,h.action) }
         else if h.action != "" && h.action != "navigate" { chop_action(mut e,h.action,h.id) }

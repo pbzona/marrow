@@ -11,6 +11,7 @@ pub struct Editor {
     pub cues: CueView = CueView {}
     pub beat: BeatSession = BeatSession {}
     pub chop: Chop = Chop {}
+    pub chop_layouts: Map<str,ChopLayout> = Map.new()
     pub p: Project, pub history: History = History {}, pub pool: Pool = Pool {}
     pub tr: Transport = Transport {}, pub parked: Transport = Transport {}, pub r: Plan = Plan {}, pub device: bool = false
     pub block: Vec<f32>, pub cursor: u64 = 0, pub preview: u64 = 0, pub peak: u64 = 0

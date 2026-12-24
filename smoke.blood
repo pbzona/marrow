@@ -356,6 +356,13 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     let dest = center+(e.w-64.0)/16.0
     assert event(mut e,"up\t$dest\t151\t0")
     assert e.chop.cuts[4] == 21250
+    let cuts = e.chop.cuts.clone()
+    assert event(mut e,"key\tescape\t0") && !e.chop.active
+    assert event(mut e,"key\tc\t0") && e.chop.active
+    assert e.chop.cuts == cuts && e.chop.selected == 4
+    assert e.chop.view.zoom == 2.0 && e.chop.view.pan == 0.25 && !e.chop.running
+    draw(mut e)
+    assert (e.hits.any { h => h.action == "resetCuts" })
     assert event(mut e,"down\t525\t98\t0")
     assert e.chop.view.zoom == 1.0 && e.chop.cuts[4] == 21250
     assert event(mut e,"down\t170\t98\t0")

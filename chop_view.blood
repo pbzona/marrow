@@ -72,7 +72,7 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     Desktop.text(119.0,23.0,e.w-846.0,16.0,FG,d.name)
     label(e.w-713.0,27.0,80.0,FG,"Slice ${pad_name(d.selected)}")
     slice_buttons(mut hits,e.w-653.0,22.0,false)
-    button(mut hits,e.w-148.0,22.0,116.0,"Exit    Esc","exit",0,false)
+    button(mut hits,e.w-148.0,22.0,116.0,"Back    Esc","exit",0,false)
     label(32.0,93.0,70.0,DIM,"DIVIDE")
     button(mut hits,100.0,88.0,45.0,"4","divide",4,n == 4)
     button(mut hits,150.0,88.0,45.0,"8","divide",8,n == 8)
@@ -104,6 +104,7 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         let title = match i { 0 => "1   Free", 1 => "2   1/4", 2 => "3   1/8", _ => "4   1/16" }
         button(mut hits,112.0+80.0*i.to_f64(),row,74.0,title,"grid",step,d.grid == step)
     }
+    button(mut hits,440.0,row,99.0,"Reset cuts…","resetCuts",0,false)
     button(mut hits,e.w-456.0,row,106.0,"Click    M","click",0,d.click)
     if d.loop_mix.error == "" { button(mut hits,e.w-342.0,row,184.0,"Backing loop    Space","backing",0,d.backing) }
     button(mut hits,e.w-150.0,row,118.0,"Stop    Return","stop",0,false)

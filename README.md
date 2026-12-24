@@ -106,7 +106,7 @@ Select a library recording or an arrangement clip and press **C** (or click **Ch
 - Tap **1** for immediate hits (default), **2** for quarter notes, **3** for eighths or **4** for sixteenths. The last key pressed before the next grid line wins. Amber means queued; crimson means playing.
 - Press **Space** to start the ruler loop from its left handle or stop it. The selected arrangement clip is left out of the backing, so you can replace its rhythm by hand. If the arrangement was already playing, the loop starts when you enter. **M** toggles a click at the project BPM. With no backing or click, the first pad starts the clock. **Return** stops all sound and resets the clock.
 - Right-click a pad or use the toolbar for **Save slice** (⌘S), **Add to kit**, **Send to arrangement**, **Export WAV** or **Export all**. **⌘K** jumps to Kit. The last played pad stays selected.
-- **Esc** or **C** returns to the parked arrangement and discards temporary cut positions. Saved samples, pad assignments and placed clips remain. Chop itself does not record performances; use **Record** in Kit.
+- **Esc** or **C** goes back without clearing the layout. Reopen the same song, clip or cue to resume its cuts, zoom, pan, pad selection, launch grid and click setting. **Reset cuts…** restores the full view and eight equal slices for that input only. Layouts last while this project is open; use **Save slice** to keep audio across sessions. Chop itself does not record performances; use **Record** in Kit.
 
 ## Make a first mix
 

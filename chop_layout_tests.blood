@@ -1,0 +1,68 @@
+namespace marrow
+
+test "back keeps each Chop input separate and restores only the layout" {
+    provide { Device, Media } {
+        let e = editor()
+        e.device = true
+        e.p = pad_project()
+        e.p.next = 7
+        let cue = e.p.add_cue(5,0,96000,"Whole")
+        e.asset = 5
+        e.pool.bank = pad_bank()
+        let original = std.json.encode(e.p)
+        enter_chop(mut e)
+        e.chop.view = Viewport { zoom: 8.0,pan: 0.5 }
+        e.chop.divide(4)
+        e.chop.cut(1,50000)
+        e.chop.selected = 2
+        e.chop.grid = 240
+        e.chop.click = true
+        e.chop.queued = Strike { pad: 1,first: 50000,end: 54000,at: 8000 }
+        e.chop.current = Strike { pad: 2,first: 54000,end: 57000 }
+        let cuts = e.chop.cuts.clone()
+        leave_chop(mut e)
+        e.selected = [6]
+        enter_chop(mut e)
+        assert e.chop.cuts.len() == 9 && e.chop.view.zoom == 1.0
+        e.chop.divide(16)
+        leave_chop(mut e)
+        start_chop(mut e,cue)
+        assert e.chop.cuts.len() == 9
+        e.chop.cut(0,1234)
+        leave_chop(mut e)
+        e.selected.clear()
+        start_chop(mut e,cue)
+        assert e.chop.cuts[0] == 1234
+        leave_chop(mut e)
+        enter_chop(mut e)
+        assert e.chop.cuts == cuts && e.chop.selected == 2
+        assert e.chop.grid == 240 && e.chop.click
+        assert e.chop.view.pan == 0.5 && e.chop.view.zoom == 8.0
+        assert !e.chop.running && e.chop.queued.end == 0 && e.chop.current.end == 0
+        e.chop.reset_cuts()
+        leave_chop(mut e)
+        enter_chop(mut e)
+        assert e.chop.view.pan == 0.0 && e.chop.view.zoom == 1.0
+        assert e.chop.cuts.len() == 9 && e.chop.cuts[1] == 12000 && e.chop.selected == 0
+        leave_chop(mut e)
+        e.selected = [6]
+        enter_chop(mut e)
+        assert e.chop.cuts.len() == 17 && std.json.encode(e.p) == original && !e.dirty
+    }
+}
+
+test "trim and timing changes do not reuse stale rendered cut offsets" {
+    let p = pad_project()
+    let bank = pad_bank()
+    let original = chop_plan(p,bank,5,6)
+    p.clips[0].tick += 960
+    assert chop_plan(p,bank,5,6).layout_key == original.layout_key
+    p.clips[0].first = 24000
+    let shorter = chop_plan(p,bank,5,6)
+    assert shorter.layout_key != original.layout_key
+    p.clips[0].target = 1920
+    let fitted = chop_plan(p,bank,5,6)
+    assert fitted.layout_key != shorter.layout_key
+    p.clips[0].markers = [Marker { tick: 480,source: 36000 }]
+    assert chop_plan(p,bank,5,6).layout_key != fitted.layout_key
+}
