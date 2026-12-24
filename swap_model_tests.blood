@@ -89,3 +89,16 @@ test "A/B exchanges only the selected voice at the same position in the backing"
         assert e.block[0] == 0.5 && std.json.encode(e.p) == before
     }
 }
+
+test "exclude short measured phrases rather than slowing them to fill the slot" {
+    let p = swap_fixture()
+    p.assets[1].bpm = 120.0
+    let old = p.clips[0].clone()
+    let _ = p.add_cue(6,0,0,"intro")
+    let _ = p.add_cue(6,0,50000,"long enough")
+    let _ = p.add_cue(6,12000,22000,"too short")
+    let b: Vec<Sample> = [Sample { key: "new", data: [] }]
+    let options = swap_choices(p,b,"",old)
+    assert options.len() == 2 && options[1].cue == 2
+    assert replacement(p,old,p.assets[1],0,12000,false,false).is_none()
+}

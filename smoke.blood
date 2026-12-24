@@ -139,6 +139,7 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     }
     assert e.swap.ready && e.tr.playing && std.json.encode(e.p) == before_swap
     draw(mut e)
+    assert event(mut e,"key\ttab\t0") && e.swap.original
     assert event(mut e,"key\treturn\t0")
     assert !e.swap.active && !e.tr.playing && e.p.clips[0].pitch == 2.0 && e.p.clips[0].target == 6720
     assert e.p.clips[0].asset == e.p.assets[1].id && e.r.error == ""

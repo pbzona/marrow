@@ -44,7 +44,7 @@ pub fn draw_swap(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     button(mut hits,e.w-651.0,21.0,90.0,if e.tr.playing { "Ⅱ  Pause" } else { "▶  Play" },"play",0,false)
     if d.ready { button(mut hits,e.w-553.0,21.0,126.0,if playing_a { "Hear B     Tab" } else { "Hear A     Tab" },"compare",0,true) }
     button(mut hits,e.w-264.0,21.0,108.0,"Cancel    Esc","cancel",0,false)
-    if !playing_a { button(mut hits,e.w-149.0,21.0,123.0,"Keep B    Return","keep",0,true) }
+    if d.ready { button(mut hits,e.w-149.0,21.0,123.0,"Keep B    Return","keep",0,true) }
     label(24.0,87.0,322.0,DIM,if e.query == "" { "LIBRARY    /    COMPATIBILITY" } else { "FILTER    /    ${e.query}" })
     let stop = std.num.min(d.rows.len(),d.top+swap_count(e.h))
     for i in d.top..stop {
@@ -64,7 +64,7 @@ pub fn draw_swap(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     button(mut hits,183.0,e.h-69.0,165.0,"Next  →","next",0,false)
     button(mut hits,370.0,82.0,126.0,"Preserve    P","preserve",0,d.preserve)
     button(mut hits,504.0,82.0,130.0,"Match key    K","tune",0,d.tune)
-    let note = if d.message != "" { d.message.clone() } else if d.tune && swap_pitch(e.p,old,candidate).is_none() { "Unknown key • no shift" } else if d.preserve { "Pitch preserved" } else { "Rate match • pitch follows speed" }
+    let note = if d.message != "" { d.message.clone() } else if d.tune && swap_pitch(e.p,old,candidate).is_none() { "Unknown key • no shift" } else if candidate.tempo() == 0.0 { "Unknown BPM • fit by duration" } else if d.preserve { "Pitch preserved" } else { "Rate match • pitch follows speed" }
     label(649.0,87.0,e.w-680.0,if d.message == "" { DIM } else { AMBER },note)
     let height = (e.h-220.0)/2.0
     for a in e.p.assets {
@@ -72,5 +72,5 @@ pub fn draw_swap(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     }
     if d.draft.id != 0 { compare_wave(e,d.draft,"B    /    ${swap_label(candidate,choice)}",134.0+height,height,!playing_a) }
     label(370.0,e.h-68.0,e.w-400.0,FG,"Arrows browse    •    Tab compares    •    Space pauses    •    Return keeps B    •    Esc restores A")
-    label(370.0,e.h-42.0,e.w-400.0,DIM,"Placement, length, gain and fades stay fixed. Source-specific warp pins are removed on replacement.")
+    label(370.0,e.h-42.0,e.w-400.0,DIM,"Placement, musical length, gain and fades stay fixed. Source-specific warp pins are removed on replacement.")
 }

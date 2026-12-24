@@ -24,6 +24,15 @@ priv fn swap_tempo(bpm: f64, tempo: f64) -> f64 {
     best
 }
 
+// A measured four-beat slot cannot be tempo matched from a one-beat
+// source. Allow a small analysis/rounding tolerance, not an arbitrary slowdown.
+priv fn covers_slot(p: Project,duration: u64,a: Asset,available: u64) -> bool {
+    if a.tempo() == 0.0 { return true }
+    let bpm = swap_tempo(p.bpm,a.tempo())
+    let required = duration.to_f64()*a.rate.to_f64()/(16.0*bpm)
+    available.to_f64()+1.0 >= required*0.99
+}
+
 /// Fit the candidate's native frames in [first, end) to the same timeline slot.
 priv fn replacement(p: Project, original: Clip, candidate: Asset, first: u64, end: u64, preserve: bool, match_key: bool) -> Option<Clip> {
     if first >= end || end > candidate.frames || candidate.frames > 500000000 { return .None }
@@ -41,6 +50,7 @@ priv fn replacement(p: Project, original: Clip, candidate: Asset, first: u64, en
     let bpm = swap_tempo(p.bpm, candidate.tempo())
     // Clamp before converting to integer frames, even for tiny BPM estimates.
     let available = end - first
+    if !covers_slot(p,target,candidate,available) { return .None }
     let frames = target.to_f64() * candidate.rate.to_f64() / (16.0 * bpm)
     let count = std.num.min(available.to_f64(), frames + 0.5).to_u64()
     let c = original.clone()

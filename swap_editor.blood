@@ -12,14 +12,28 @@ pub struct Swap {
     pub ready: bool = false, pub job: u64 = 0, pub key: str = "", pub message: str = ""
 }
 
-pub fn swap_choices(p: Project,bank: Vec<Sample>,query: str,reference: u64) -> Vec<Choice> {
+pub fn swap_choices(p: Project,bank: Vec<Sample>,query: str,original: Clip) -> Vec<Choice> {
+    let reference = original.asset
+    let duration = p.duration(original)
     let rows: Vec<Choice> = []
     for i in catalog(p,query,reference) {
         let a = p.assets[i]
         if find_sample(bank,a.hash) == bank.len() { continue }
-        if a.id != reference { rows.push(Choice { index: i,first: a.origin,end: a.frames }) }
+        if a.id != reference && covers_slot(p,duration,a,a.frames-a.origin) { rows.push(Choice { index: i,first: a.origin,end: a.frames }) }
+        if a.cues.is_empty() { continue }
+        let starts: Vec<u64> = []
+        for cue in a.cues { starts.push(cue.first) }
+        starts.sort()
+        let ends: Map<u64,u64> = Map.new()
+        for j in 0..starts.len() {
+            // Later equal starts replace the same key with the next distinct one.
+            ends.insert(starts[j],if j+1 == starts.len() { a.frames } else { starts[j+1] })
+        }
         for j in 0..a.cues.len() {
-            rows.push(Choice { index: i,first: a.cues[j].first,end: a.cue_end(j),cue: j+1 })
+            let cue = a.cues[j]
+            let end = if cue.end == 0 { ends.get(cue.first) ?? a.frames } else { cue.end }
+            if !covers_slot(p,duration,a,end-cue.first) { continue }
+            rows.push(Choice { index: i,first: cue.first,end, cue: j+1 })
         }
     }
     rows
@@ -106,8 +120,8 @@ pub fn enter_swap(mut e: Editor) needs { Device, Media } {
         return
     }
     let c = e.p.clips[d.clip]
-    d.rows = swap_choices(e.p,e.pool.bank,e.query,c.asset)
-    if d.rows.is_empty() { e.status = "No replacements • import another sample, add cues or clear the library filter"; return }
+    d.rows = swap_choices(e.p,e.pool.bank,e.query,c)
+    if d.rows.is_empty() { e.status = "No fitting samples • shorten the slot, add recordings or clear the library filter"; return }
     if !e.device { e.device = Device.start() == 1 }
     if !e.device { e.status = "Cannot open CoreAudio output"; return }
     e.tr.sync(Device.position())
@@ -123,7 +137,7 @@ pub fn enter_swap(mut e: Editor) needs { Device, Media } {
 }
 
 pub fn leave_swap(mut e: Editor,accept: bool) needs { Device, Media, std.sys.Clock } {
-    if accept && (!e.swap.ready || e.swap.original) { return }
+    if accept && !e.swap.ready { return }
     if e.swap.job != 0 { Media.cancel(e.swap.job) }
     let d = std.mem.replace(mut e.swap,Swap {})
     e.tr = e.parked
