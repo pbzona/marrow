@@ -62,6 +62,10 @@ static void key(NSEvent *event) {
 - (void)mouseDown:(NSEvent *)e { pointer(@"down", e.locationInWindow, e.modifierFlags, @""); }
 - (void)mouseDragged:(NSEvent *)e { pointer(@"drag", e.locationInWindow, e.modifierFlags, @""); }
 - (void)mouseUp:(NSEvent *)e { pointer(@"up", e.locationInWindow, e.modifierFlags, @""); }
+- (void)magnifyWithEvent:(NSEvent *)e {
+    pointer(@"pinch", e.locationInWindow, e.modifierFlags,
+            [NSString stringWithFormat:@"\t%.8f", e.magnification]);
+}
 - (void)scrollWheel:(NSEvent *)e {
     double scale = e.hasPreciseScrollingDeltas ? 1 : 10;
     NSString *delta = [NSString stringWithFormat:@"\t%ld\t%ld", lround(e.scrollingDeltaX * scale),

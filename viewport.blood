@@ -1,0 +1,77 @@
+namespace marrow
+
+// Pan is the left edge as a fraction of the entire recording. Keep it
+// independent of window size, sample rate and the audio playback cursor.
+@derive(Copy)
+pub struct Viewport {
+    pub zoom: f64 = 1.0, pub pan: f64 = 0.0
+}
+
+pub fn Viewport.scroll(mut v: Viewport,at: f64,scale: f64,delta: f64) {
+    let fixed = v.pan+at/v.zoom
+    v.zoom = std.num.clamp(v.zoom*scale,1.0,131072.0)
+    v.pan = std.num.clamp(fixed-(at+delta)/v.zoom,0.0,1.0-1.0/v.zoom)
+}
+
+pub fn Viewport.position(v: Viewport,fraction: f64,length: u64) -> u64 {
+    let at = std.num.clamp(v.pan+fraction/v.zoom,0.0,1.0)
+    (at*length.to_f64()+0.5).to_u64()
+}
+
+pub fn Viewport.start(v: Viewport,left: f64,width: f64) -> f64 { left-v.pan*width*v.zoom }
+
+priv fn navigation_buttons(mut hits: Vec<Hit>,x: f64,y: f64) needs { Desktop } {
+    button(mut hits,x,y,26.0,"‹","navigate",1,false)
+    button(mut hits,x+30.0,y,26.0,"−","navigate",2,false)
+    button(mut hits,x+60.0,y,42.0,"All","navigate",3,false)
+    button(mut hits,x+106.0,y,26.0,"+","navigate",4,false)
+    button(mut hits,x+136.0,y,26.0,"›","navigate",5,false)
+}
+
+priv fn navigate(mut v: Viewport,id: u64,at: f64,scale: f64,dx: f64) {
+    match id {
+        1 => v.scroll(0.5,1.0,0.5),
+        2 => v.scroll(0.5,0.5,0.0),
+        3 => v = Viewport {},
+        4 => v.scroll(0.5,2.0,0.0),
+        5 => v.scroll(0.5,1.0,-0.5),
+        _ => v.scroll(at,scale,dx)
+    }
+}
+
+// Route gestures before modal handlers so they never retrigger a pad,
+// scroll the candidate list or change the arrangement behind the inspector.
+priv fn navigation(mut e: Editor,parts: Vec<str>) -> bool {
+    let wheel = parts.len() == 6 && parts[0] == "scroll"
+    let pinch = parts.len() == 5 && parts[0] == "pinch"
+    if !wheel && !pinch && !(parts.len() == 4 && parts[0] == "down") { return false }
+    let x = std.num.parse_f64(parts[1]) ?? 0.0
+    let y = std.num.parse_f64(parts[2]) ?? 0.0
+    let dx: f64 = 0.0
+    let scale: f64 = 1.0
+    if wheel {
+        dx = std.num.parse_f64(parts[4]) ?? 0.0
+        let dy = std.num.parse_f64(parts[5]) ?? 0.0
+        let mods = std.num.parse_u64(parts[3]) ?? 0
+        if mods & 1 != 0 { if dx == 0.0 { dx = dy } }
+        else if std.f64.abs(dy) > std.f64.abs(dx) {
+            dx = 0.0
+            scale = std.f64.pow(2.0,std.num.clamp(dy/120.0,-1.0,1.0))
+        }
+    } else if pinch { scale = std.num.clamp(1.0+(std.num.parse_f64(parts[4]) ?? 0.0),0.5,2.0) }
+    for h in e.hits {
+        if h.action != "navigate" || (h.id == 0) != (wheel || pinch) { continue }
+        if x < h.x || x >= h.x+h.w || y < h.y || y >= h.y+h.h { continue }
+        if e.drag.action != "" || e.chop.dragging != 0 { return true }
+        let at = (x-h.x)/h.w
+        let id = h.id
+        let delta = dx/h.w
+        if e.chop.active { navigate(mut e.chop.view,id,at,scale,delta) }
+        else if e.swap.active { navigate(mut e.swap.view,id,at,scale,delta) }
+        else if e.warping() { navigate(mut e.warp.view,id,at,scale,delta) }
+        else { navigate(mut e.cues.view,id,at,scale,delta) }
+        return true
+    }
+    if pinch && !e.chop.active && !e.swap.active && e.drag.action == "" && x >= e.origin() && y >= 86.0 && y < e.bottom() { e.magnify(x,scale) }
+    pinch
+}

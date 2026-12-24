@@ -29,9 +29,6 @@ pub fn dispatch(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Discove
         "swap" => enter_swap(mut e),
         "chop" => enter_chop(mut e),
         "warp" => if e.focus() != 0 { e.warp.source = !e.warp.source },
-        "overview" => { let focus = e.focus(); e.warp.fit(focus) },
-        "closer" => e.warp.scroll(0.5,2.0,0.0),
-        "wider" => e.warp.scroll(0.5,0.5,0.0),
         "play" => e.play(),
         "stop" => { if e.preview != 0 { e.rebuild(); e.status = "Returned to arrangement" } else { e.tr.stop(); if e.pending_warp { e.publish() }; e.flush() } },
         "preview" | "listen" => e.listen(cmd == "listen"),
@@ -162,11 +159,7 @@ priv fn pointer_up(mut e: Editor,x: f64,y: f64) needs { Media, Device, std.sys.C
 }
 
 priv fn scroll(mut e: Editor,x: f64,y: f64,dx: f64,dy: f64,mods: u64) {
-    if e.warping() && y >= e.bottom()+35.0 && y < e.h-77.0 {
-        let at = std.num.clamp((x-14.0)/(e.w-28.0),0.0,1.0)
-        let scale = std.f64.pow(2.0,std.num.clamp(dy/120.0,-1.0,1.0))
-        e.warp.scroll(at,scale,dx/(e.w-28.0))
-    } else if x < e.side() {
+    if x < e.side() {
         let n = if e.tab == 0 { e.listing.rows.len() } else if e.tab == 1 { e.search.results.len() } else { e.p.bookmarks.len() }
         if dy < 0.0 && e.skip+1 < n { e.skip += 1 }
         if dy > 0.0 && e.skip > 0 { e.skip -= 1 }
@@ -183,6 +176,7 @@ priv fn scroll(mut e: Editor,x: f64,y: f64,dx: f64,dy: f64,mods: u64) {
 
 pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
     let parts = text.split("\t")
+    if navigation(mut e,parts) { return true }
     if e.swap.active {
         if text == "close" { leave_swap(mut e,false) }
         else { swap_event(mut e,parts); return true }

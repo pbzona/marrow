@@ -5,7 +5,7 @@ namespace marrow
 pub struct WarpView {
     pub source: bool = false
     pub slip_due: u64 = 0, pub preparing: bool = false, pub auditioned: bool = false
-    pub owner: u64 = 0, pub zoom: f64 = 1.0, pub pan: f64 = 0.0
+    pub owner: u64 = 0, pub view: Viewport = Viewport {}
     pub draft: Clip = Clip { id: 0, asset: 0, track: 0, tick: 0, end: 1 }
     pub index: u64 = 0, pub offset: f64 = 0.0, pub moved: bool = false
 }
@@ -16,23 +16,15 @@ pub fn WarpView.show(w: WarpView,c: Clip) -> view Clip {
 
 pub fn WarpView.fit(mut w: WarpView,id: u64) {
     w.owner = id
-    w.zoom = 1.0
-    w.pan = 0.0
-}
-
-pub fn WarpView.scroll(mut w: WarpView,at: f64,scale: f64,delta: f64) {
-    let fixed = w.pan + at/w.zoom
-    w.zoom = std.num.clamp(w.zoom*scale,1.0,256.0)
-    w.pan = std.num.clamp(fixed-(at+delta)/w.zoom,0.0,1.0-1.0/w.zoom)
+    w.view = Viewport {}
 }
 
 pub fn WarpView.local(w: WarpView,x: f64,width: f64,duration: u64) -> u64 {
-    let fraction = std.num.clamp(w.pan+(x-14.0)/((width-28.0)*w.zoom),0.0,1.0)
-    (fraction*duration.to_f64()+0.5).to_u64()
+    w.view.position((x-14.0)/(width-28.0),duration)
 }
 
 pub fn WarpView.x(w: WarpView,tick: u64,width: f64,duration: u64) -> f64 {
-    14.0+(tick.to_f64()/duration.to_f64()-w.pan)*(width-28.0)*w.zoom
+    14.0+(tick.to_f64()/duration.to_f64()-w.view.pan)*(width-28.0)*w.view.zoom
 }
 
 priv fn closest(w: WarpView,c: Clip,x: f64,width: f64,duration: u64) -> u64 {
@@ -111,7 +103,7 @@ pub fn move_pin(mut e: Editor,x: f64,mods: u64) {
     // Only attract the pointer to a grid line within ten screen points.
     let at = e.warp.draft.tick+t
     let line = snap(at,e.grid)
-    let distance = std.f64.abs(line.to_f64()-at.to_f64())*(e.w-28.0)*e.warp.zoom/e.warp.draft.target.to_f64()
+    let distance = std.f64.abs(line.to_f64()-at.to_f64())*(e.w-28.0)*e.warp.view.zoom/e.warp.draft.target.to_f64()
     let grid = if mods & 1 == 0 && distance <= 10.0 { e.grid } else { 0 }
     e.warp.draft.slide(e.warp.index,t,grid)
     audition_pin(mut e,false)

@@ -64,6 +64,7 @@ priv fn chop_action(mut e: Editor,action: str,id: u64) needs { Device } {
         e.chop.advance(now)
         match action {
             "pad" => { e.chop.running = true; e.chop.trigger(e.p,id,now) },
+            "sliceView" => e.chop.slice_view(),
             "divide" => e.chop.divide(id),
             "cues" => { e.chop.silence(); e.chop.cuts = e.chop.cue_cuts.clone() },
             "grid" => { e.chop.grid = id; e.chop.queued = Strike {} },
@@ -109,11 +110,10 @@ pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Device } {
         for t in e.hits {
             if x >= t.x && x < t.x+t.w && y >= t.y && y < t.y+t.h { h = t.clone() }
         }
-        if h.action != "" { chop_action(mut e,h.action,h.id) }
+        if h.action != "" && h.action != "navigate" { chop_action(mut e,h.action,h.id) }
     }
     if e.chop.dragging != 0 && (parts[0] == "drag" || parts[0] == "up") {
-        let ratio = std.num.clamp((x-32.0)/(e.w-64.0),0.0,1.0)
-        let frame = (ratio*e.chop.length().to_f64()+0.5).to_u64()
+        let frame = e.chop.view.position((x-32.0)/(e.w-64.0),e.chop.length())
         let index = e.chop.dragging
         e.chop.cut(index,frame)
         if parts[0] == "up" { e.chop.dragging = 0 }

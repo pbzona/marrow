@@ -47,10 +47,10 @@ pub fn Asset.move_cue(mut a: Asset,id: u64,at: u64) {
 }
 
 @derive(Copy)
-pub struct CueView { pub selected: u64 = 0 }
+pub struct CueView { pub selected: u64 = 0, pub owner: u64 = 0, pub view: Viewport = Viewport {} }
 
-priv fn cue_at(w: f64,frames: u64,x: f64) -> u64 {
-    std.num.min(frames-1,(std.num.clamp((x-14.0)/(w-28.0),0.0,1.0)*frames.to_f64()).to_u64())
+priv fn cue_at(v: Viewport,w: f64,frames: u64,x: f64) -> u64 {
+    std.num.min(frames-1,v.position((x-14.0)/(w-28.0),frames))
 }
 
 pub fn Asset.delete_cue(mut a: Asset,id: u64) { a.cues.retain { q => q.id != id } }
@@ -59,16 +59,18 @@ priv fn cue_columns(w: f64) -> u64 { std.num.max<u64>(1,(std.num.max<f64>(0.0,w-
 
 priv fn cue_marker(e: Editor,a: Asset,i: u64,mut hits: Vec<Hit>,y: f64,active: bool) needs { Desktop } {
     let c = a.cues[i]
-    let scale = (e.w-28.0)/a.frames.to_f64()
+    let scale = (e.w-28.0)*e.cues.view.zoom/a.frames.to_f64()
     let moving = e.drag.action == "cueMove" && e.drag.id == c.id && e.moved()
-    let start = if moving { c.clamp_start(a.frames,cue_at(e.w,a.frames,e.mx)) } else { c.first }
-    let x = 14.0+start.to_f64()*scale
+    let start = if moving { c.clamp_start(a.frames,cue_at(e.cues.view,e.w,a.frames,e.mx)) } else { c.first }
+    let x = e.cues.view.start(14.0,e.w-28.0)+start.to_f64()*scale
     let grip = std.num.clamp(x-6.0,14.0,e.w-26.0)
-    box(x,y,if active { 2.0 } else { 1.0 },60.0,c.color)
     if active {
         let end = if c.end != 0 { start+(c.end-c.first) } else { a.cue_end(i) }
-        if end > start { box(x,y,(end-start).to_f64()*scale,3.0,c.color) }
+        let left = std.num.max(x,14.0)
+        if end > start { box(left,y,std.num.max(0.0,std.num.min(e.w-14.0,x+(end-start).to_f64()*scale)-left),3.0,c.color) }
     }
+    if x < 14.0 || x > e.w-14.0 { return }
+    box(x,y,if active { 2.0 } else { 1.0 },60.0,c.color)
     Desktop.rect(grip,y+47.0,12.0,13.0,c.color,2.0)
     if active { box(grip+5.0,y+50.0,2.0,7.0,BG) }
     hit(mut hits,grip-2.0,y+44.0,16.0,16.0,"cueMove",c.id)
@@ -76,33 +78,49 @@ priv fn cue_marker(e: Editor,a: Asset,i: u64,mut hits: Vec<Hit>,y: f64,active: b
 
 pub fn draw_cues(e: Editor,a: Asset,mut hits: Vec<Hit>,y: f64) needs { Desktop } {
     let w = e.w-28.0
-    let scale = w/a.frames.to_f64()
+    let width = w*e.cues.view.zoom
+    let left = e.cues.view.start(14.0,w)
+    let scale = width/a.frames.to_f64()
     let top = y+35.0
     let row = y+120.0
     box(14.0,top,w,60.0,BG)
     let slot = find_sample(e.pool.bank,a.hash)
     if slot < e.pool.bank.len() {
-        wave(e.pool.bank[slot],0,a.frames,14.0,top+3.0,w,54.0,14.0,e.w-14.0,MINT)
+        wave(e.pool.bank[slot],0,a.frames,left,top+3.0,width,54.0,14.0,e.w-14.0,MINT)
     }
+    hit(mut hits,14.0,top,w,60.0,"navigate",0)
     hit(mut hits,14.0,top,w,60.0,"cueOrigin",a.id)
-    let origin = 14.0+a.origin.to_f64()*scale
+    let origin = left+a.origin.to_f64()*scale
     if a.tempo() > 0.0 {
         let step = std.num.max<f64>(1.0,scale*a.rate.to_f64()*60.0/a.tempo())
-        let mark = origin
-        while mark > 14.0 { mark -= step }
+        let mark = origin+std.f64.ceil((14.0-origin)/step)*step
         while mark < e.w-14.0 {
             if mark >= 14.0 { box(mark,top,1.0,10.0,DIM) }
             mark += step
         }
     }
-    box(origin,top,2.0,60.0,AMBER)
+    if origin >= 14.0 && origin < e.w-14.0 { box(origin,top,2.0,60.0,AMBER) }
     for c in e.p.clips {
         if c.id != e.focus() || c.asset != a.id { continue }
-        box(14.0+c.first.to_f64()*scale,top,2.0,60.0,FG)
-        box(12.0+c.end.to_f64()*scale,top,2.0,60.0,FG)
+        let begin = left+c.first.to_f64()*scale
+        let end = left+c.end.to_f64()*scale
+        if begin >= 14.0 && begin < e.w-14.0 { box(begin,top,2.0,60.0,FG) }
+        if end > 14.0 && end <= e.w-14.0 { box(end-2.0,top,2.0,60.0,FG) }
         button(mut hits,14.0,row,86.0,"Save trim","cueTrim",c.id,false)
     }
-    label(14.0,y+98.0,555.0,DIM,"Click: downbeat   ·   ⇧ Click: cue   ·   Drag flag: move   ·   Click chip: hear   ·   Drag chip: place")
+    if e.drag.action == "cueAdd" && e.moved() {
+        let x = std.num.clamp(e.mx,14.0,e.w-14.0)
+        let from = std.num.min(x,e.down_x)
+        let to = std.num.max(x,e.down_x)
+        box(from,top,to-from,3.0,MINT)
+        box(from,top,1.0,60.0,MINT)
+        box(to,top,1.0,60.0,MINT)
+        let begin = e.cues.view.position((from-14.0)/w,a.frames)
+        let end = e.cues.view.position((to-14.0)/w,a.frames)
+        label(14.0,y+98.0,550.0,MINT,"Region   $begin – $end fr    ·    ${end-begin} frames    ·    Esc cancels")
+    } else {
+        label(14.0,y+98.0,550.0,DIM,"Click: downbeat   ·   ⇧ Click: cue   ·   ⇧ Drag: region   ·   Drag flag: move   ·   Drag chip: place")
+    }
     let n = a.cues.len()
     if n == 0 {
         label(114.0,row+5.0,w-104.0,FG,"⇧ Click the waveform to create your first cue")
@@ -155,7 +173,7 @@ priv fn Editor.edit_cue(mut e: Editor,action: str,id: u64,x: f64) needs { Deskto
     let before = e.p.clone()
     for a in mut e.p.assets {
         if a.id != e.asset { continue }
-        let at = cue_at(e.w,a.frames,x)
+        let at = cue_at(e.cues.view,e.w,a.frames,x)
         if action == "cueOrigin" && id == a.id { a.origin = at; a.anchored = true; break }
         let i = a.active_cue(id)
         if i >= a.cues.len() || a.cues[i].id != id { return }
@@ -216,8 +234,13 @@ pub fn cue_event(mut e: Editor,phase: str,action: str,id: u64,x: f64,y: f64,mods
     if h.action == "cueAdd" {
         for a in e.p.assets {
             if a.id == h.id && a.id == e.asset {
-                let first = cue_at(e.w,a.frames,x)
-                e.new_cue(first,0)
+                let start = e.cues.view.position((e.down_x-14.0)/(e.w-28.0),a.frames)
+                let stop = e.cues.view.position((x-14.0)/(e.w-28.0),a.frames)
+                if e.moved() && start != stop { e.new_cue(std.num.min(start,stop),std.num.max(start,stop)) }
+                else {
+                    let first = cue_at(e.cues.view,e.w,a.frames,x)
+                    e.new_cue(first,0)
+                }
                 return
             }
         }

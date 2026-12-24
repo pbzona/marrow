@@ -5,6 +5,7 @@ namespace marrow
 pub struct Choice { pub index: u64, pub first: u64, pub end: u64, pub cue: u64 = 0 }
 
 pub struct Swap {
+    pub view: Viewport = Viewport {}
     pub active: bool = false, pub clip: u64 = 0, pub voice: u64 = 0, pub bank_size: u64 = 0
     pub rows: Vec<Choice> = [], pub row: u64 = 0, pub top: u64 = 0
     pub draft: Clip = Clip { id: 0,asset: 0,track: 0,tick: 0,end: 1 }
@@ -191,6 +192,7 @@ pub fn swap_event(mut e: Editor,parts: Vec<str>) needs { Device, Media, std.sys.
         swap_action(mut e,h.action,h.id)
     }
     if parts.len() == 6 && parts[0] == "scroll" {
+        if (std.num.parse_f64(parts[1]) ?? 0.0) >= 370.0 { return }
         let dy = std.num.parse_i64(parts[5]) ?? 0
         if dy > 0 && e.swap.top > 0 { e.swap.top -= 1 }
         if dy < 0 && e.swap.top+swap_count(e.h) < e.swap.rows.len() { e.swap.top += 1 }

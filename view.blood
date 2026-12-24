@@ -247,15 +247,15 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     for a in e.p.assets {
         if a.id != e.asset { continue }
         if id != 0 { button(mut hits,14.0,y+3.0,78.0,"Warp   W","warp",id,e.warping()) }
-        button(mut hits,if e.warping() { 297.0 } else if id == 0 { 14.0 } else { 100.0 },y+3.0,79.0,"Chop   C","chop",a.id,false)
+        button(mut hits,if e.warping() { 356.0 } else if id == 0 { 14.0 } else { 100.0 },y+3.0,79.0,"Chop   C","chop",a.id,false)
         if e.warping() {
-            button(mut hits,99.0,y+3.0,26.0,"−","wider",id,false)
-            button(mut hits,129.0,y+3.0,26.0,"+","closer",id,false)
-            button(mut hits,159.0,y+3.0,45.0,"All","overview",id,false)
-            button(mut hits,211.0,y+3.0,78.0,"Clear pins","unpin",id,false)
-            label(385.0,y+8.0,e.w-1023.0,FG,a.label)
+            navigation_buttons(mut hits,99.0,y+3.0)
+            button(mut hits,268.0,y+3.0,81.0,"Clear pins","unpin",id,false)
+            label(441.0,y+8.0,e.w-1079.0,FG,a.label)
         } else {
-            let start: f64 = if id == 0 { 102.0 } else { 188.0 }
+            let nav: f64 = if id == 0 { 102.0 } else { 188.0 }
+            navigation_buttons(mut hits,nav,y+3.0)
+            let start = nav+170.0
             label(start,y+8.0,e.w-start-637.0,FG,"${a.label}   •   ${a.rate} Hz   ${a.channels}ch   ${a.frames} fr    ${a.source}   ${a.path}")
         }
         button(mut hits,e.w-630.0,y+3.0,109.0,"${a.tempo()} BPM","tempo",a.id,false)
@@ -320,6 +320,7 @@ pub fn draw(mut e: Editor) needs { Desktop, Device } {
     }
     let focus = e.focus()
     if e.warp.owner != focus { e.warp.fit(focus) }
+    if e.cues.owner != e.asset { e.cues = CueView { owner: e.asset } }
     let hits: Vec<Hit> = []
     Desktop.begin()
     box(0.0,0.0,e.w,e.h,BG)
@@ -357,9 +358,10 @@ priv fn warp_lane(e: Editor,c: Clip,s: Sample,mut hits: Vec<Hit>) needs { Deskto
     let h = e.h-77.0-top
     let duration = e.p.duration(c)
     let x = e.warp.x(0,e.w,duration)
-    let width = w*e.warp.zoom
+    let width = w*e.warp.view.zoom
     let unit = width/duration.to_f64()
     box(14.0,top,w,h,BG)
+    hit(mut hits,14.0,top,w,h,"navigate",0)
     hit(mut hits,14.0,top,w,h,"pin",c.id)
     // LOD for long samples: never iterate over offscreen beats or draw
     // hundreds of labels on top of one another.
@@ -395,7 +397,7 @@ priv fn warp_lane(e: Editor,c: Clip,s: Sample,mut hits: Vec<Hit>) needs { Deskto
         box(e.warp.x(now-c.tick,e.w,duration),top,1.5,h-20.0,0xff806e)
     }
     label(20.0,top+h-18.0,w-185.0,DIM,"Click to pin  ·  Drag to stretch  ·  ⇧ Free  ·  ⌥ Remove  ·  ⌘ Seek  ·  Scroll to zoom  ·  W Source")
-    label(e.w-174.0,top+h-18.0,154.0,AMBER,"${c.markers.len()} pins    ${std.f64.round(e.warp.zoom*10.0)/10.0}× zoom")
+    label(e.w-174.0,top+h-18.0,154.0,AMBER,"${c.markers.len()} pins    ${std.f64.round(e.warp.view.zoom*10.0)/10.0}× zoom")
 }
 
 priv fn drop_preview(e: Editor) needs { Desktop } {

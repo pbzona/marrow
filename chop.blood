@@ -9,6 +9,7 @@ pub struct Strike {
 }
 
 pub struct Chop {
+    pub view: Viewport = Viewport {}
     pub active: bool = false, pub running: bool = false, pub backing: bool = false
     pub source: Plan = Plan {}, pub loop_mix: Plan = Plan {}
     pub click: bool = false, pub cue: Vec<f32> = [], pub bpm: f64 = 120.0, pub left: u64 = 0
@@ -36,9 +37,24 @@ pub fn Chop.divide(mut d: Chop,count: u64) {
         d.cuts.push(d.length())
         return
     }
-    let total = d.length()
+    let end = d.length()
+    d.partition(count,0,end)
+}
+
+priv fn Chop.partition(mut d: Chop,count: u64,first: u64,end: u64) {
+    let total = end-first
     let n = std.num.min(count,total)
-    for i in 0..=n { d.cuts.push(i*total/n) }
+    for i in 0..=n { d.cuts.push(first+i*total/n) }
+}
+
+pub fn Chop.slice_view(mut d: Chop) {
+    let first = d.view.position(0.0,d.length())
+    let end = d.view.position(1.0,d.length())
+    let n = d.cuts.len()-1
+    if end-first < n { return }
+    d.silence()
+    d.cuts.clear()
+    d.partition(n,first,end)
 }
 
 pub fn Chop.cut(mut d: Chop,i: u64,at: u64) {

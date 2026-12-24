@@ -11,20 +11,25 @@ priv fn pad_color(d: Chop,i: u64) -> u64 {
 priv fn slices(e: Editor,mut hits: Vec<Hit>,y: f64,h: f64) needs { Desktop } {
     let d = e.chop
     let w = e.w-64.0
-    let scale = w/d.length().to_f64()
+    let base = d.view.start(32.0,w)
+    let full = w*d.view.zoom
+    let scale = full/d.length().to_f64()
+    hit(mut hits,32.0,y,w,h,"navigate",0)
     let n = d.cuts.len()-1
     for i in 0..n {
-        let x = 32.0+d.cuts[i].to_f64()*scale
-        let width = (d.cuts[i+1]-d.cuts[i]).to_f64()*scale
+        let x = std.num.max(32.0,base+d.cuts[i].to_f64()*scale)
+        let width = std.num.min(e.w-32.0,base+d.cuts[i+1].to_f64()*scale)-x
+        if width <= 0.0 { continue }
         let tint = pad_color(d,i)
         let bg = if tint == MINT { 0x23473f } else if tint == AMBER { 0x493627 } else if i%2 == 0 { PANEL } else { 0x212630 }
         box(x,y,width,h,bg)
         if width > 30.0 { label(x+10.0,y+9.0,width-12.0,if tint == KEY { DIM } else { tint },pad_name(i)) }
         hit(mut hits,x,y,width,h,"pad",i)
     }
-    clip_wave(e.pool.bank[d.slot],d.clip,32.0,y+38.0,w,h-62.0,32.0,e.w-32.0,MINT,false)
+    clip_wave(e.pool.bank[d.slot],d.clip,base,y+38.0,full,h-62.0,32.0,e.w-32.0,MINT,false)
     for i in 1..n {
-        let x = 32.0+d.cuts[i].to_f64()*scale
+        let x = base+d.cuts[i].to_f64()*scale
+        if x < 32.0 || x > e.w-32.0 { continue }
         let color = if d.dragging == i { FG } else { AMBER }
         box(x-1.0,y,2.0,h,color)
         Desktop.rect(x-6.0,y,12.0,19.0,color,3.0)
@@ -34,7 +39,8 @@ priv fn slices(e: Editor,mut hits: Vec<Hit>,y: f64,h: f64) needs { Desktop } {
     }
     if d.current.end > 0 {
         let pos = d.current.first+d.now-d.current.at
-        box(32.0+pos.to_f64()*scale,y,2.0,h,FG)
+        let px = base+pos.to_f64()*scale
+        if px >= 32.0 && px < e.w-32.0 { box(px,y,2.0,h,FG) }
     }
 }
 
@@ -74,7 +80,14 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         button(mut hits,251.0,88.0,93.0,"Use pins","divide",0,false)
     }
     if !d.cue_cuts.is_empty() { button(mut hits,350.0,88.0,86.0,"Use cues","cues",0,false) }
-    label(449.0,93.0,e.w-794.0,DIM,if d.too_many_cuts { "Over 16 slices • try Chop cue instead" } else { "Drag a gold cut to adjust • click a slice to play" })
+    navigation_buttons(mut hits,448.0,88.0)
+    let first = d.view.position(0.0,d.length())
+    let end_frame = d.view.position(1.0,d.length())
+    if d.view.zoom > 1.0 && end_frame-first >= n {
+        button(mut hits,620.0,88.0,105.0,"Slice view","sliceView",0,false)
+    }
+    let end = e.h-if n > 8 { 302.0 } else { 252.0 }
+    label(40.0,end-19.0,e.w-80.0,DIM,"${first/48} – ${end_frame/48} ms    ·    Scroll or pinch to zoom    ·    Swipe sideways to pan    ·    Drag gold cuts to adjust")
     let phase = d.phase(d.now)
     let beat = d.beat(phase)
     label(e.w-335.0,93.0,130.0,FG,"${d.bpm} BPM   4/4")
@@ -82,8 +95,7 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         let x = e.w-206.0+i.to_f64()*44.0
         Desktop.rect(x,96.0,38.0,8.0,if d.running && beat%4 == i { MINT } else { KEY },3.0)
     }
-    let end = e.h-if n > 8 { 302.0 } else { 252.0 }
-    slices(e,mut hits,132.0,end-132.0)
+    slices(e,mut hits,132.0,end-154.0)
     pads(e,mut hits,end+18.0)
     let row = e.h-78.0
     label(32.0,row+5.0,76.0,DIM,"LAUNCH")
@@ -95,6 +107,6 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     button(mut hits,e.w-456.0,row,106.0,"Click    M","click",0,d.click)
     if d.loop_mix.error == "" { button(mut hits,e.w-342.0,row,184.0,"Backing loop    Space","backing",0,d.backing) }
     button(mut hits,e.w-150.0,row,118.0,"Stop    Return","stop",0,false)
-    let hint = if d.loop_mix.error != "" { "Backing unavailable: ${d.loop_mix.error}" } else { "Tap a key to start • each hit replaces the last • amber waits for the grid • Esc returns to your mix" }
+    let hint = if d.too_many_cuts { "Over 16 slices • try Chop cue instead" } else if d.loop_mix.error != "" { "Backing unavailable: ${d.loop_mix.error}" } else { "Tap a key to start • each hit replaces the last • amber waits for the grid • Esc returns to your mix" }
     label(32.0,e.h-36.0,e.w-64.0,DIM,hint)
 }
