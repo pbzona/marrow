@@ -28,7 +28,7 @@ Drag the displayed number horizontally or vertically. Right and up increase it. 
 
 ## Build a library
 
-- **Local files:** Press **⌘I** and choose files or a folder. Drag a file straight onto a lane if you also want a clip there. Local files stay at their original paths. In the file browser, double-click a folder to enter it, or paste a path and click **Go**. Use ⌘-click or Shift-click to select multiple items for import.
+- **Local files:** Press **⌘I** and choose files or a folder. Drag a file straight onto a lane if you also want a clip there. Local files stay at their original paths. In the file browser, double-click a folder to enter it, or paste a path and click **Go**. Use ⌘-click or Shift-click to select multiple items for import. The browser remembers the last folder you used across launches. Canceling leaves the previous location in place.
 - **YouTube:** For a public recording you have permission to download, choose **Discovery → Import YouTube link…**, paste the video URL, choose a format and click **Download & Import**. A pasted link needs no API key. To search inside Marrow, [set up Discovery](discovery.md), then use **Import** on a result or bookmark.
 - **Saved sounds:** **Songs** holds recordings. **Chops** holds saved slices across projects. Both show new additions first. Press **Tab** if the sidebar is hidden. Click a saved row to load it, then **Preview** to hear it alone or **+ On loop** to hear it against the arrangement. **Stop** ends the preview.
 

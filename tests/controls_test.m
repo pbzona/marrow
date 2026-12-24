@@ -28,6 +28,38 @@ static void expectResponse(NSString *keyText, unsigned short code, NSString *exp
     assert(false);
 }
 
+static void pickerLocation(void) {
+    NSString *suite = NSUUID.UUID.UUIDString;
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:suite];
+    NSString *sub = [root stringByAppendingPathComponent:@"Samples"];
+    NSString *file = [sub stringByAppendingPathComponent:@"Kick.wav"];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    assert([fm createDirectoryAtPath:sub withIntermediateDirectories:YES attributes:nil error:nil]);
+    assert([fm createFileAtPath:file contents:nil attributes:nil]);
+    MMFilePicker *picker = [MMFilePicker new];
+    NSTimer *timer = [NSTimer timerWithTimeInterval:0.02 repeats:NO block:^(NSTimer *t) {
+        NSTextField *path = [picker valueForKey:@"location"];
+        path.stringValue = file;
+        [picker go:nil];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+    assert([[picker run:window kind:2 title:@"Open" value:root defaults:prefs] isEqual:file]);
+    prefs = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    picker = [MMFilePicker new];
+    sendKey(@"\033", 53);
+    assert(![picker run:window kind:3 title:@"Save" value:root defaults:prefs]);
+    assert([[picker valueForKey:@"directory"] isEqual:sub]);
+    assert([fm removeItemAtPath:sub error:nil]);
+    picker = [MMFilePicker new];
+    sendKey(@"\033", 53);
+    assert(![picker run:window kind:1 title:@"Import" value:root defaults:prefs]);
+    assert([[picker valueForKey:@"directory"] isEqual:root]);
+    assert([[prefs stringForKey:MMLastDirectory] isEqual:sub]);
+    [prefs removePersistentDomainForName:suite];
+    assert([fm removeItemAtPath:root error:nil]);
+}
+
 int main(void) {
     @autoreleasepool {
         mm_window();
@@ -55,7 +87,8 @@ int main(void) {
         sendKey(@"\033", 53);
         assert(!mm_dialog(7,"Save?",5,"Test",4,out,sizeof(out)));
         assert(window.contentView.subviews.count == 0);
+        pickerLocation();
         mm_quit();
-        puts("Inline entry, validation, keyboard focus and in-window prompts passed");
+        puts("Inline entry, validation, keyboard focus and picker location passed");
     }
 }

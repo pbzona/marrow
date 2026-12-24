@@ -11,6 +11,8 @@ static BOOL MMValidName(NSString *name) {
     return MMValidPath(name) && ![name containsString:@"/"] && ![name isEqual:@"."] && ![name isEqual:@".."];
 }
 
+static NSString *const MMLastDirectory = @"MarrowLastDirectory";
+
 enum { MMCreateFolder = 101, MMConfirmOverwrite };
 
 @interface MMFilePicker : NSObject <NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate> {
@@ -319,33 +321,38 @@ enum { MMCreateFolder = 101, MMConfirmOverwrite };
     [card addSubview:accept];
 }
 
-- (NSString *)run:(NSWindow *)host kind:(uint64_t)mode title:(NSString *)title value:(NSString *)value {
+- (NSString *)run:(NSWindow *)host kind:(uint64_t)mode title:(NSString *)title value:(NSString *)value defaults:(NSUserDefaults *)defaults {
     kind = mode;
     history = [NSMutableArray new];
     [self build:title];
-    static NSString *lastDirectory;
-    NSString *start = lastDirectory ?: NSHomeDirectory();
-    if (value.isAbsolutePath) {
+    NSString *last = [defaults stringForKey:MMLastDirectory];
+    if (last.length) [self browse:last];
+    if (!directory && value.isAbsolutePath) {
         BOOL folder = NO;
         [NSFileManager.defaultManager fileExistsAtPath:value isDirectory:&folder];
-        start = folder ? value : value.stringByDeletingLastPathComponent;
+        [self browse:folder ? value : value.stringByDeletingLastPathComponent];
     }
-    if (![self browse:start] && ![self browse:NSHomeDirectory()]) return nil;
+    if (!directory && ![self browse:NSHomeDirectory()]) return nil;
     if (kind == 3) filename.stringValue = value.lastPathComponent ?: @"";
     // Run secondary prompts sequentially, never two modal loops on the same window.
     for (;;) {
         NSModalResponse response = MMRunOverlay(host, card, filename ?: (NSView *)table);
-        lastDirectory = directory;
         if (response == MMCreateFolder) [self createFolder:host];
         else if (response == MMConfirmOverwrite) {
             if (MMPrompt(host, @"Replace existing file?", result, nil, nil, @"Replace", @"Cancel", nil) == MMPrimary)
-                return result;
-        } else return response == NSModalResponseOK ? result : nil;
+                break;
+        } else if (response == NSModalResponseOK && result.length) break;
+        else return nil;
     }
+    // A pasted file path may be outside the folder shown in the browser.
+    NSString *first = [result componentsSeparatedByString:@"\n"].firstObject;
+    NSString *chosen = mode == 6 ? first : first.stringByDeletingLastPathComponent;
+    [defaults setObject:chosen forKey:MMLastDirectory];
+    return result;
 }
 @end
 
 static NSString *MMChooseFile(NSWindow *window, uint64_t kind, NSString *title, NSString *value) {
     if (!window || (kind != 1 && kind != 2 && kind != 3 && kind != 6)) return nil;
-    return [[MMFilePicker new] run:window kind:kind title:title value:value];
+    return [[MMFilePicker new] run:window kind:kind title:title value:value defaults:NSUserDefaults.standardUserDefaults];
 }
