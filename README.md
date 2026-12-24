@@ -24,13 +24,33 @@ blood build -o marrow
 
 Install **FFmpeg** (`brew install ffmpeg`) for pitch-preserving stretch, independent pitch shifting and the native smoke test. No FFmpeg is needed for basic editing, rate changes, playback or WAV export of unprocessed samples. No Python or Node runtime is needed by the editor. The optional Demucs CLI has its own Python and model dependencies.
 
+## Tighten a sample against a loop
+
+Select an arrangement clip. The lower **Warp** view follows that clip's trim, not the entire recording. Try this with a vocal that comes in on time but rushes a word:
+
+1. Loop the phrase against the drums. Click the waveform on a sound before the word and another after it. Those two amber pins hold the surrounding timing steady. The trim edges are already pinned.
+2. Grab the rushed syllable between them and drag it right onto the beat. You can add and move a pin in one gesture. Both waveforms follow the new timing. The status line shows the source frame and destination bar, beat and tick. A pin cannot cross its neighbors.
+3. **Rate** auditions the movement live, changing pitch like a turntable. Adding a pin to an Off clip starts in Rate. For vocals, click Rate to switch to **Preserve** (FFmpeg), or start with **Fit BPM**. During a Preserve drag you hear the previous timing. On release, the previous mix keeps playing until the affected intervals are ready. No offline processing starts on mouse motion. Very short intervals and extreme adjustments can sound rough; start with widely spaced pins.
+
+| Warp gesture | Result |
+|---|---|
+| Click / drag waveform | Pin the current timing / stretch between neighbors |
+| Shift while dragging | Bypass magnetic snap (within 10 screen points of a project grid line) |
+| ⌥ click pin / Clear pins | Remove one / all, retaining the overall duration |
+| Esc during drag / ⌘Z after release | Cancel the draft / undo one complete gesture |
+| ⌘ click | Seek to the exact local tick without placing a pin |
+| Vertical / horizontal scroll | Zoom under the pointer / pan the waveform; **All** resets the view |
+| W | Switch between clip Warp and full Source views without changing playback |
+
+Pins belong to a clip, not the file. Duplicates can have different timing. Split and trim keep the surviving pins in place. Changing the clip's target duration scales their beat positions together. With pins present, the mode control switches between Rate and Preserve; clear pins before returning to Off. Changing from Preserve to Rate resets independent pitch shift.
+
 ## Make a first mix
 
 1. **Open** `fixtures/example.json` to try the supplied synthetic pulse, or start with **New**. Click the project name to rename it and the top BPM value to change tempo. The meter is 4/4.
 2. Drop local files directly on lanes, or **Import** recordings and folders. PCM/float WAV is the primary format. AIFF, MP3, FLAC and M4A depend on macOS decoding. Mono is duplicated to stereo. Each source is limited to 67,108,864 frames (about 23 minutes at 48 kHz); the project must fit in RAM. Files are referenced, not copied or modified.
 3. Select a library row to inspect it. **Preview** plays the source alone. **+ On loop** starts at the loop's left edge with the source downbeat and uses rate matching if BPM is known. Choose another sample to compare. **Stop** returns to the arrangement. Neither preview is exported. Try `bpm:80-130 key:Am tag:vox` in [library search](docs/catalog.md).
-4. Drag a row onto a lane. Drag clip bodies to move and edges to trim; use **In/Out** for exact source frames. Click the ruler to seek without deselecting. Drag the two mint handles to set the loop. Scroll over time to pan, over lane headers to scroll tracks, or over the library to scroll results. Use **Snap** to cycle beat, half, quarter, off and bar.
-5. Select a clip. Correct the **source** BPM and key in the lower panel. Estimates can be half/double tempo or the wrong key. Click or drag in the source waveform to set the orange downbeat; **Align** moves it to the snapped playhead, provided there is room for the lead-in. White marks show the trim. **Fit BPM** calculates the trimmed section's length in musical ticks and queues a pitch-preserving transform. Click the mode to cycle **Off → Rate → Preserve → Off**. Rate also changes pitch; Preserve uses FFmpeg. Set duration in ticks or pitch in semitones. Off resets duration and pitch. Transform errors block the affected mix, not editing; fix the dependency and use **Retry**, or switch to Off. **Cancel all** cancels pending work.
+4. Drag a row onto a lane. Drag clip bodies to move and edges to trim. The amber outline shows the destination lane and length. Hold Shift during the drag to bypass snap, Esc to cancel, and use ⌘ scroll over the arrangement to zoom around the pointer; use **In/Out** for exact source frames. Click the ruler to seek without deselecting. Drag the two mint handles to set the loop. Scroll over time to pan, over lane headers to scroll tracks, or over the library to scroll results. Use **Snap** to cycle beat, half, quarter, off and bar.
+5. Select a clip. Correct the **source** BPM and key in the lower panel. Estimates can be half/double tempo or the wrong key. Press **W** for Source, then click or drag in the source waveform to set the orange downbeat; **Align** moves it to the snapped playhead, provided there is room for the lead-in. White marks show the trim. **Fit BPM** calculates the trimmed section's length in musical ticks and queues a pitch-preserving transform. Without pins, click the mode to cycle **Off → Rate → Preserve → Off**. Rate also changes pitch; Preserve uses FFmpeg. Set duration in ticks or pitch in semitones. Off resets duration and pitch. Transform errors block the affected mix, not editing; fix the dependency and use **Retry**, or switch back to Rate or Off. **Cancel all** cancels pending work.
 6. Track names, gain, pan, M/S, arrows, tint and × edit each track. Select a clip to change its gain, mute and fade lengths in ticks. Overlaps sum. Click the top meter for master gain. Bright red means the output hit full scale.
 7. **Save** writes schema-1 JSON atomically. After a saved project changes, a recovery copy is written after 1.5 s of inactivity at `<project>.marrow.recovery`. Open it explicitly and use Save As. Recovery is not a backup of recordings. For missing or changed media, select its library row and **Relink** an identical file (SHA-256 and frame metadata checked). Import a different recording as a new asset.
 8. **Export** renders through the last clip end; **Loop WAV** writes one pass of the ruler range, even if looping is off. Both produce 48 kHz stereo PCM16 WAV with hard clipping, not normalization. Escape cancels a running export. Export pauses playback and leaves the project editable.
@@ -60,7 +80,7 @@ Install **FFmpeg** (`brew install ffmpeg`) for pitch-preserving stretch, indepen
 ./marrow render fixtures/example.json /tmp/loop.wav --loop
 ./marrow bench
 blood check && blood lint && blood test
-blood test --seeds 100                          # six VM properties
+blood test --seeds 100                          # eight VM properties
 python3 tests/roundtrip.py                      # optional stdlib CLI test oracle
 ./marrow smoke                                  # logged-in desktop, device and FFmpeg; silent
 ```
