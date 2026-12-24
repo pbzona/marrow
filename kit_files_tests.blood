@@ -144,3 +144,24 @@ test "saving a kit cannot replace a project, its recovery or its recordings" {
         }
     }
 }
+
+test "switching kits waits for a successful save or an explicit skip" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, Device, Media } {
+        let incoming = kit_file_fixture()
+        incoming.p.kit.name = "Next kit"
+        assert save_kit(incoming,"/next.json")
+        let e = kit_file_fixture()
+        e.beat.view.zoom = 8.0
+        let original = std.json.encode(e.p)
+        switch_kit(mut e,"/next.json","","")
+        assert std.json.encode(e.p) == original
+        for path in ["","/next.json","/marrow-kit-test/missing.wav"] {
+            switch_kit(mut e,"/next.json","save",path)
+            assert std.json.encode(e.p) == original && !e.dirty && e.beat.view.zoom == 8.0
+        }
+        switch_kit(mut e,"/next.json","save","/old.json")
+        assert e.p.kit.name == "Next kit" && e.beat.view.zoom == 1.0
+        switch_kit(mut e,"/old.json","skip","")
+        assert std.json.encode(e.p) == original
+    }
+}

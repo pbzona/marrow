@@ -80,6 +80,7 @@ priv fn load_kit(mut e: Editor,path: str) needs { Device,Media,std.sys.Fs,std.sy
     }
     let before = std.mem.replace(mut e.p,move next)
     e.commit(before)
+    e.beat.view = Viewport {}
     e.status = "Loaded kit • ${e.p.kit.name}"
     if missing > 0 {
         e.status = "Loaded ${e.p.kit.name} • $missing missing or changed recordings • use Relink"
@@ -87,15 +88,41 @@ priv fn load_kit(mut e: Editor,path: str) needs { Device,Media,std.sys.Fs,std.sy
     }
 }
 
+priv fn kit_save_path(e: Editor) -> str needs { Desktop } {
+    let name = e.p.kit.name.replace("/","-").replace(":","-").trim()
+    let base = if name == "" { "Kit" } else { name.clone() }
+    dialog(3,"Save kit preset","$base.marrow.kit.json")
+}
+
+priv fn save_current_kit(mut e: Editor,path: str,incoming: str) -> bool needs { std.sys.Fs } {
+    if path == "" { return false }
+    if incoming != "" && same_file(path,incoming) {
+        e.status = "Kit not saved • choose a different file from the preset being loaded"
+        return false
+    }
+    let ok = save_kit(e,path)
+    e.status = if ok { "Saved kit • $path" } else { "Cannot save kit • check destination and pad settings" }
+    ok
+}
+
+priv fn switch_kit(mut e: Editor,path: str,choice: str,destination: str) needs { Device,Media,std.sys.Fs,std.sys.Clock } {
+    if choice == "save" {
+        if !save_current_kit(mut e,destination,path) { return }
+    } else if choice != "skip" { return }
+    load_kit(mut e,path)
+}
+
 pub fn kit_file(mut e: Editor,save: bool) needs { Desktop,Device,Media,std.sys.Fs,std.sys.Clock } {
     if save {
-        let name = e.p.kit.name.replace("/","-").replace(":","-").trim()
-        let base = if name == "" { "Kit" } else { name.clone() }
-        let path = dialog(3,"Save kit preset","$base.marrow.kit.json")
-        if path == "" { return }
-        e.status = if save_kit(e,path) { "Saved kit • $path" } else { "Cannot save kit • check destination and pad settings" }
-    } else {
-        let path = dialog(2,"Open kit preset","")
-        if path != "" { load_kit(mut e,path) }
+        let destination = kit_save_path(e)
+        let _ = save_current_kit(mut e,destination,"")
+        return
     }
+    let path = dialog(2,"Open kit preset","")
+    if path == "" { return }
+    let choice = if (e.p.kit.pads.any { pad => pad.asset != 0 }) {
+        dialog(7,"Save “${e.p.kit.name}” before loading another kit?","Loading replaces the current pads and their settings. Your patterns stay in the project.")
+    } else { "skip" }
+    let destination = if choice == "save" { kit_save_path(e) } else { "" }
+    switch_kit(mut e,path,choice,destination)
 }

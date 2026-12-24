@@ -287,6 +287,18 @@ uint64_t mm_dialog(uint64_t kind, const char *title, size_t n, const char *initi
             [NSUserDefaults.standardUserDefaults setInteger:format.indexOfSelectedItem forKey:@"MarrowDownloadPreset"];
             return output([NSString stringWithFormat:@"%ld\t%@",(long)format.indexOfSelectedItem,url.stringValue],out,cap);
         }
+        if (kind == 7) {
+            NSAlert *alert = [NSAlert new];
+            alert.messageText = message;
+            alert.informativeText = value;
+            [alert addButtonWithTitle:@"Save Kit…"];
+            [alert addButtonWithTitle:@"Cancel"].keyEquivalent = @"\033";
+            [alert addButtonWithTitle:@"Don’t Save"];
+            NSModalResponse choice = [alert runModal];
+            if (choice == NSAlertFirstButtonReturn) return output(@"save", out, cap);
+            if (choice == NSAlertThirdButtonReturn) return output(@"skip", out, cap);
+            return 0;
+        }
         if (kind == 0 || kind == 4) {
             NSAlert *alert = [NSAlert new];
             alert.messageText = message;

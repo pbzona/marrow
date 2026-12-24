@@ -92,7 +92,6 @@ priv fn kit_action(mut e: Editor,cmd: str,id: u64) needs { Device, Media, Deskto
         "kitLoad" | "kitSave" => {
             stop_kit(mut e)
             kit_file(mut e,cmd == "kitSave")
-            e.beat.view = Viewport {}
             Device.reset(0)
             refresh_beat(mut e,false)
             return
