@@ -1,0 +1,97 @@
+namespace marrow
+
+test "pattern MIDI format zero drum track carries swing, shift, velocities, gates and trailing rest" {
+    let pat = Pattern { id: 5,swing: 60.0,notes: [
+        BeatNote { pad: 15,step: 1,velocity: 127,shift: 12,gate: 127 },
+        BeatNote { pad: 0,step: 0,velocity: 80,shift: -30 }
+    ] }
+    let expected: Vec<u8> = [
+        77,84,104,100,0,0,0,6,0,0,0,1,3,192,
+        77,84,114,107,0,0,0,29,
+        0,0xff,0x51,3,0x07,0xa1,0x20,
+        0,0x99,36,80,
+        0x81,0x70,0x89,36,0,
+        60,0x99,51,127,
+        127,0x89,51,0,
+        0x9a,0x55,0xff,0x2f,0
+    ]
+    assert std.bytes.Bytes.into_vec(pattern_midi(pat,120.0)) == expected
+}
+
+test "pattern MIDI releases before retrigger, merges coincident strikes and clips gates at loop end" {
+    let pat = Pattern { id: 5,steps: 64,notes: [
+        BeatNote { pad: 3,step: 0,gate: 15360 },
+        BeatNote { pad: 3,step: 1,shift: 120,velocity: 64 },
+        BeatNote { pad: 3,step: 2,shift: -120,velocity: 101 },
+        BeatNote { pad: 9,step: 63,gate: 1000,shift: 120 }
+    ] }
+    let events = midi_events(pat)
+    assert events.len() == 6
+    assert events[1].tick == 360 && events[1].velocity == 0
+    assert events[2].tick == 360 && events[2].velocity == 101
+    assert events[3].tick == 600 && events[3].velocity == 0
+    assert events[5].tick == 15360 && events[5].velocity == 0
+}
+
+test "empty four bar pattern preserves the project tempo and complete rest in MIDI" {
+    let pat = Pattern { id: 5,steps: 64 }
+    let data = std.bytes.Bytes.into_vec(pattern_midi(pat,100.0))
+    assert data.len() == 34 && data[21] == 12
+    assert data[26] == 0x09 && data[27] == 0x27 && data[28] == 0xc0
+    assert data[29] == 0xf8 && data[30] == 0 && data[32] == 0x2f
+}
+
+priv fn export_kit() -> Editor {
+    let e = editor()
+    e.p.ensure_kit()
+    e.p.assets.push(Asset { id: 6,label: "pulse",path: "/pulse.wav",hash: "test",frames: 64,rate: 48000 })
+    e.pool.bank.push(Sample { key: "test",data: Vec.filled<f32>(128,0.5) })
+    e.p.kit.pads[0] = Pad { asset: 6,end: 64,decay: 0 }
+    e.p.kit.pads[1] = Pad { asset: 6,end: 64,decay: 0,mute: true }
+    e.p.kit.pads[15] = Pad { asset: 6,end: 64,decay: 0,name: "../snare" }
+    e.path = "/session.json"
+    move e
+}
+
+priv fn export_hits() -> Pattern {
+    Pattern { id: 5,notes: [BeatNote { pad: 0,step: 0,velocity: 127 },BeatNote { pad: 1,step: 1 },BeatNote { pad: 15,step: 2,velocity: 127 }] }
+}
+
+test "pattern WAV and active pad stems span one full aligned loop" {
+    provide { std.sys.MemFs } {
+        let e = export_kit()
+        let pat = export_hits()
+        assert beat_write(e,pat,"beatWav","/beat.wav",{ _ => true }) == "Exported /beat.wav"
+        assert beat_write(e,pat,"beatStems","/kit",{ _ => true }).starts_with("Exported 2 stems")
+        let mix = std.sys.Fs.read("/beat.wav")?
+        let kick = std.sys.Fs.read("/kit-pad-01.wav")?
+        let snare = std.sys.Fs.read("/kit-pad-16.wav")?
+        assert !std.sys.Fs.exists("/kit-pad-02.wav")?
+        assert mix.len() == 44+96000*4 && kick.len() == mix.len() && snare.len() == mix.len()
+        assert mix[45] == 64 && kick[45] == 64 && snare[45] == 0
+        assert mix[48045] == 64 && kick[48045] == 0 && snare[48045] == 64
+        assert mix[24045] == 0 && mix[mix.len()-1] == 0
+    }
+}
+
+test "pattern preflight prevents partial stem sets, source overwrites and writes after cancel" {
+    provide { std.sys.MemFs } {
+        let e = export_kit()
+        let pat = export_hits()
+        std.sys.write_text("/kit-pad-16.wav","original")?
+        assert beat_write(e,pat,"beatStems","/kit",{ _ => true }).contains("already exists")
+        assert !std.sys.Fs.exists("/kit-pad-01.wav")?
+        assert std.sys.Fs.read_text("/kit-pad-16.wav")? == "original"
+        assert beat_write(e,pat,"beatMidi","/session.json",{ _ => true }) == "Cannot overwrite input"
+        assert beat_write(e,pat,"beatWav","/pulse.wav",{ _ => true }) == "Cannot overwrite input"
+        assert beat_write(e,pat,"beatMidi","",{ _ => true }) == "Export cancelled"
+        assert beat_write(e,pat,"beatWav","/cancel.wav",{ _ => false }) == "Export cancelled"
+        assert !std.sys.Fs.exists("/cancel.wav")?
+        assert beat_write(e,pat,"beatStems","/cancel",{ _ => false }).starts_with("Export cancelled")
+        assert !std.sys.Fs.exists("/cancel-pad-01.wav")?
+        e.pool.bank.clear()
+        assert beat_write(e,pat,"beatStems","/missing",{ _ => true }).contains("Missing audio")
+        assert beat_write(e,pat,"beatMidi","/beat.mid",{ _ => true }) == "Exported /beat.mid"
+        assert std.sys.Fs.read("/beat.mid")? == std.bytes.Bytes.into_vec(pattern_midi(pat,e.p.bpm))
+    }
+}

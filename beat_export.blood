@@ -1,0 +1,157 @@
+namespace marrow
+
+@derive(Copy)
+priv struct DrumEvent {
+    tick: u64, pad: u64, velocity: u64, gate: u64 = 0
+}
+
+// SMF variable-length quantity: most significant group first. Even the
+// longest pattern (64 sixteenths at 960 PPQN) fits in two groups.
+priv fn midi_delta(mut track: std.bytes.Bytes,ticks: u64) {
+    if ticks >= 128 { track.push_byte((128+ticks/128).to_u8()) }
+    track.push_byte((ticks%128).to_u8())
+}
+
+priv fn midi_events(pat: Pattern) -> Vec<DrumEvent> {
+    let end = pat.steps*240
+    let events: Vec<DrumEvent> = []
+    for n in pat.notes {
+        let at = note_tick(pat,n)
+        if at >= end { continue }
+        // Natural drum hits have no portable sample duration in MIDI.
+        let gate = if n.gate == 0 { 240 } else { n.gate }
+        events.push(DrumEvent { tick: at,pad: n.pad,velocity: n.velocity,gate: std.num.min(end-at,gate) })
+    }
+    events.sort_by { a,b =>
+        if a.tick != b.tick { a.tick.cmp(b.tick) }
+        else if a.pad != b.pad { a.pad.cmp(b.pad) }
+        else { b.velocity.cmp(a.velocity) }
+    }
+    // Adjacent steps shifted onto the same tick become one strong strike.
+    events.dedup_by { a,b => a.tick == b.tick && a.pad == b.pad }
+    // A long note-off must not silence a later strike of the same drum.
+    let next = Vec.filled<u64>(16,end)
+    let i = events.len()
+    while i > 0 {
+        i -= 1
+        let pad = events[i].pad
+        let stop = std.num.min(next[pad],events[i].tick+events[i].gate)
+        next[pad] = events[i].tick
+        events.push(DrumEvent { tick: stop,pad,velocity: 0 })
+    }
+    events.sort_by { a,b =>
+        if a.tick != b.tick { a.tick.cmp(b.tick) }
+        else if a.velocity == 0 && b.velocity != 0 { .Less }
+        else if a.velocity != 0 && b.velocity == 0 { .Greater }
+        else { a.pad.cmp(b.pad) }
+    }
+    move events
+}
+
+priv fn pattern_midi(pat: Pattern,bpm: f64) -> std.bytes.Bytes {
+    let track = std.bytes.Bytes.new()
+    track.push_byte(0)
+    track.push_byte(0xff)
+    track.push_byte(0x51)
+    track.push_byte(3)
+    track.push_u24_be((60000000.0/bpm+0.5).to_u32())
+    let last: u64 = 0
+    for event in midi_events(pat) {
+        midi_delta(mut track,event.tick-last)
+        track.push_byte(if event.velocity == 0 { 0x89 } else { 0x99 })
+        track.push_byte((36+event.pad).to_u8())
+        track.push_byte(event.velocity.to_u8())
+        last = event.tick
+    }
+    midi_delta(mut track,pat.steps*240-last)
+    track.push_byte(0xff)
+    track.push_byte(0x2f)
+    track.push_byte(0)
+    let file = std.bytes.Bytes.new()
+    file.push_str("MThd")
+    file.push_u32_be(6)
+    file.push_u16_be(0)
+    file.push_u16_be(1)
+    file.push_u16_be(960)
+    file.push_str("MTrk")
+    file.push_u32_be(track.len().to_u32())
+    file.push_bytes(track)
+    move file
+}
+
+// Save panels authorize replacement of the selected file only, never of
+// filenames derived from a stem prefix. Check the whole set before rendering.
+priv fn beat_target(e: Editor,path: str,generated: bool) -> str needs { std.sys.Fs } {
+    if protected(e.p,path) || same_file(path,e.path) || same_file(path,e.library.path) { return "Cannot overwrite input" }
+    if e.path != "" && same_file(path,"${e.path}.marrow.recovery") { return "Cannot overwrite recovery" }
+    for a in e.library.shelf.items { if same_file(path,a.path) { return "Cannot overwrite library recording" } }
+    let check = try std.sys.Fs.lstat(path)
+    match check {
+        .Ok(info) => {
+            if generated { return "Stem already exists • choose another prefix: $path" }
+            if info.kind != .File { return "Not a regular file: $path" }
+        },
+        .Err(err) => { if err.kind != .NotFound { return "Cannot check destination: $path" } }
+    }
+    ""
+}
+
+priv fn beat_stems(e: Editor,pat: Pattern,prefix: str,report: u64 -> bool) -> str needs { std.sys.Fs } {
+    let plans: Vec<Plan> = []
+    let paths: Vec<str> = []
+    for pad in 0..16 {
+        let r = pattern_plan(e.p,pat,e.pool.bank,pad)
+        if r.error != "" { return r.error.clone() }
+        if r.voices.is_empty() { continue }
+        let number = if pad < 9 { "0${pad+1}" } else { "${pad+1}" }
+        let path = "$prefix-pad-$number.wav"
+        let err = beat_target(e,path,true)
+        if err != "" { return err.clone() }
+        paths.push(move path)
+        plans.push(move r)
+    }
+    if plans.is_empty() { return "No active pads to export" }
+    for i in 0..plans.len() {
+        // Another export may have claimed this name since the preflight.
+        let .Ok(fd) = try std.sys.Fs.open(paths[i],.CreateNew) else {
+            return "Cannot create ${paths[i]} • $i of ${plans.len()} stems written"
+        }
+        std.sys.Fs.close_quiet(move fd)
+        let err = bounce(plans[i],e.pool.bank,paths[i],{ pct => report((i*100+pct)/plans.len()) }) ?? "Cannot write ${paths[i]}"
+        if err != "" {
+            if (try std.sys.Fs.remove(paths[i])).is_err() { return "$err • cannot remove ${paths[i]}" }
+            return "$err • $i of ${plans.len()} stems written"
+        }
+    }
+    "Exported ${plans.len()} stems • $prefix"
+}
+
+priv fn beat_write(e: Editor,pat: Pattern,action: str,path: str,report: u64 -> bool) -> str needs { std.sys.Fs } {
+    if path == "" { return "Export cancelled" }
+    if action == "beatStems" { return beat_stems(e,pat,path,report) }
+    let err = beat_target(e,path,false)
+    if err != "" { return err.clone() }
+    if action == "beatMidi" {
+        let midi = pattern_midi(pat,e.p.bpm)
+        if (try std.sys.Fs.write_atomic(path,midi)).is_err() { return "Cannot write MIDI: $path" }
+    } else if action == "beatWav" {
+        let r = pattern_plan(e.p,pat,e.pool.bank,16)
+        if r.error != "" { return r.error.clone() }
+        if r.voices.is_empty() { return "No active pads to export" }
+        let error = bounce(r,e.pool.bank,path,report) ?? "Cannot write WAV: $path"
+        if error != "" { return error.clone() }
+    } else { return "Unknown pattern export" }
+    "Exported $path"
+}
+
+pub fn beat_export(mut e: Editor,pat: Pattern,action: str) needs { Desktop, std.sys.Fs } {
+    let name = pat.name.replace("/","-").replace(":","-").trim()
+    let base = if name == "" { "Pattern" } else { name.clone() }
+    let path = match action {
+        "beatMidi" => dialog(3,"Export pattern MIDI","$base.mid"),
+        "beatWav" => dialog(3,"Export pattern WAV loop","$base.wav"),
+        "beatStems" => dialog(3,"Choose stem prefix • adds -pad-01.wav, etc.",base),
+        _ => { e.status = "Unknown pattern export"; return }
+    }
+    e.status = beat_write(e,pat,action,path,{ pct => progress(pct) })
+}
