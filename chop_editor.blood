@@ -22,6 +22,13 @@ pub fn start_chop(mut e: Editor,cue: u64) needs { Device, Media } {
     e.pump_chop()
 }
 
+priv fn chop_to_kit(mut e: Editor) needs { Device, Media } {
+    let cue = e.chop.cue_id
+    leave_chop(mut e)
+    enter_kit(mut e)
+    e.beat.chop_cue = cue
+}
+
 priv fn leave_chop(mut e: Editor) needs { Device, Media } {
     e.chop_layouts.insert(e.chop.layout_key.clone(),e.chop.layout())
     let changed = e.chop.changed
@@ -125,7 +132,7 @@ pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Desktop, Device, Media,
             if key == "escape" { return }
         }
         if mods == 2 && key == "s" { slice_action(mut e,"sliceSave"); return }
-        if mods == 2 && key == "k" { leave_chop(mut e); enter_kit(mut e); return }
+        if mods == 2 && key == "k" { chop_to_kit(mut e); return }
         if mods & 6 != 0 { return }
         match key {
             "c" | "escape" => chop_action(mut e,"exit",0),
@@ -182,7 +189,7 @@ pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Desktop, Device, Media,
             }
             e.pump_chop()
         }
-        else if h.action == "openKit" { leave_chop(mut e); enter_kit(mut e) }
+        else if h.action == "openKit" { chop_to_kit(mut e) }
         else if h.action.starts_with("slice") && h.action != "sliceView" { slice_action(mut e,h.action) }
         else if h.action != "" && h.action != "navigate" { chop_action(mut e,h.action,h.id) }
     }

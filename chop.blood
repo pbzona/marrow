@@ -15,7 +15,7 @@ pub struct ChopLayout {
 }
 
 pub struct Chop {
-    pub layout_key: str = ""
+    pub layout_key: str = "", pub cue_id: u64 = 0
     pub view: Viewport = Viewport {}
     pub active: bool = false, pub running: bool = false, pub backing: bool = false
     pub source: Plan = Plan {}, pub loop_mix: Plan = Plan {}
@@ -165,7 +165,7 @@ pub fn chop_plan(p: Project,bank: Vec<Sample>,asset: u64,focus: u64) -> Chop {
 }
 
 pub fn chop_range(p: Project,bank: Vec<Sample>,asset: u64,focus: u64,cue_id: u64) -> Chop {
-    let d = Chop {}
+    let d = Chop { cue_id }
     for a in p.assets {
         if a.id != asset { continue }
         d.slot = find_sample(bank,a.hash)

@@ -66,3 +66,32 @@ test "trim and timing changes do not reuse stale rendered cut offsets" {
     p.clips[0].markers = [Marker { tick: 480,source: 36000 }]
     assert chop_plan(p,bank,5,6).layout_key != fitted.layout_key
 }
+
+test "Kit returns to the originating clip or cue instead of chopping the entire song" {
+    provide { Device, Media } {
+        let e = editor()
+        e.device = true
+        enter_kit(mut e)
+        kit_to_chop(mut e)
+        assert e.beat.active && !e.chop.active
+        leave_kit(mut e)
+        e.p = pad_project()
+        e.p.next = 7
+        e.p.clips[0].first = 24000
+        let cue = e.p.add_cue(5,12000,48000,"Verse")
+        e.pool.bank = pad_bank()
+        e.asset = 5
+        e.selected = [6]
+        for id in [0u64,cue] {
+            start_chop(mut e,id)
+            e.chop.cut(0,1234)
+            let key = e.chop.layout_key.clone()
+            chop_to_kit(mut e)
+            assert e.beat.active && e.selected.is_empty()
+            kit_to_chop(mut e)
+            assert e.chop.active && !e.beat.active && e.focus() == 6
+            assert e.chop.layout_key == key && e.chop.cuts[0] == 1234
+            leave_chop(mut e)
+        }
+    }
+}

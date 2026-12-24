@@ -4,6 +4,7 @@ priv const KIT_KEYS: str = "zxcvasdfqwer1234"
 
 pub struct BeatSession {
     pub picker: ChopPicker = ChopPicker {}
+    pub chop_asset: u64 = 0, pub chop_focus: u64 = 0, pub chop_cue: u64 = 0
     pub active: bool = false, pub playing: bool = false, pub recording: bool = false
     pub pattern: u64 = 0, pub selected: u64 = 0, pub pad: u64 = 0, pub page: u64 = 0, pub step: u64 = 64
     pub click: bool = false, pub clock: Chop = Chop {}
@@ -51,6 +52,9 @@ pub fn enter_kit(mut e: Editor) needs { Device, Media } {
     if !e.device { e.device = Device.start() == 1 }
     e.tr.sync(Device.position())
     e.tr.pause()
+    e.beat.chop_asset = e.asset
+    e.beat.chop_focus = e.focus()
+    e.beat.chop_cue = 0
     e.selected.clear()
     seed_kit(mut e)
     e.beat.active = true
@@ -60,6 +64,21 @@ pub fn enter_kit(mut e: Editor) needs { Device, Media } {
     e.hits.clear()
     stop_kit(mut e)
     refresh_beat(mut e,false)
+}
+
+priv fn kit_to_chop(mut e: Editor) needs { Device, Media } {
+    let asset = e.beat.chop_asset
+    let focus = e.beat.chop_focus
+    let cue = e.beat.chop_cue
+    if !(e.p.assets.any { a => a.id == asset && (cue == 0 || (a.cues.any { c => c.id == cue })) }) ||
+        (focus != 0 && !(e.p.clips.any { c => c.id == focus && c.asset == asset })) {
+        e.status = "Select a song or clip in the arrangement to chop"
+        return
+    }
+    leave_kit(mut e)
+    e.asset = asset
+    if focus != 0 { e.selected = [focus]; e.beat.selected = 0 }
+    start_chop(mut e,cue)
 }
 
 priv fn stop_kit(mut e: Editor) needs { Device } {

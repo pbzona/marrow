@@ -25,7 +25,7 @@ To remove one sound, click its row or pad, then **Remove sample** above the wave
 
 ## Play and edit a kit
 
-Press **⌘K** from Chop or **K** from the arrangement. The arrangement pauses. Each project has one kit shared by its patterns. Pads map to the physical keyboard, starting at the bottom left:
+Press **⌘K** from Chop or **K** from the arrangement. The arrangement pauses. Click **Open Chop** at the bottom right or press **⌘C** to return to the same song, clip or cue with your cuts and zoom intact. Plain **C** plays a pad. **Esc** returns to the arrangement. Each project has one kit shared by its patterns. Pads map to the physical keyboard, starting at the bottom left:
 
 ```text
 1 2 3 4     pads 13–16

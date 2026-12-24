@@ -247,7 +247,8 @@ priv fn kit_inspector(e: Editor,mut hits: Vec<Hit>,top: f64) needs { Desktop } {
     button(mut hits,14.0+7.0*w,row,w-4.0,"Hold","hold",0,p.hold)
     button(mut hits,14.0+8.0*w,row,w-4.0,if p.choke == 0 { "Choke  Off" } else { "Choke ${p.choke}" },"choke",0,p.choke != 0)
     label(14.0,e.h-24.0,e.w-449.0,FG,e.status)
-    label(e.w-420.0,e.h-24.0,406.0,DIM,"Scroll to zoom   ·   Drag gold grips to trim   ·   Esc back")
+    label(e.w-420.0,e.h-24.0,275.0,DIM,"Scroll to zoom   ·   Drag gold grips to trim")
+    button(mut hits,e.w-132.0,e.h-32.0,118.0,"Open Chop   ⌘ C","openChop",0,false)
 }
 
 pub fn draw_kit(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {

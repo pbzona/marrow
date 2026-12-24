@@ -78,6 +78,7 @@ priv fn beat_drag(mut e: Editor,x: f64,y: f64,release: bool) needs { Device, std
 }
 
 priv fn beat_key(mut e: Editor,key: str,mods: u64) needs { Device, Media, Desktop, Discovery, std.sys.Clock, std.sys.Fs } {
+    if mods == 2 && key == "c" { kit_to_chop(mut e); return }
     if mods & 2 != 0 {
         if key == "z" || key == "s" {
             stop_kit(mut e)

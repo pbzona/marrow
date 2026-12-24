@@ -43,7 +43,15 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     assert event(mut e,"key\tc\t0")
     tap(mut e,"sliceKit",0)
     assert e.p.assets.len() == 4 && e.p.kit.pads[1].end == 48000
+    e.chop.view = Viewport { zoom: 4.0,pan: 0.25 }
+    e.chop.cut(3,145000)
     assert event(mut e,"key\tk\t2") && e.beat.active && !e.chop.active
+    tap(mut e,"openChop",0)
+    assert e.chop.active && !e.beat.active && e.chop.cuts[3] == 145000
+    assert e.chop.view.zoom == 4.0 && e.chop.view.pan == 0.25
+    tap(mut e,"openKit",0)
+    assert event(mut e,"key\tc\t2") && e.chop.active && e.chop.cuts[3] == 145000
+    assert event(mut e,"key\tk\t2") && e.beat.active
     tap(mut e,"overview",0)
     assert e.beat.view.zoom == 8.0 && e.p.kit.pads[1].first == 0 && e.p.kit.pads[1].end == 48000
     assert event(mut e,"key\t0\t0") && e.beat.view.zoom == 1.0

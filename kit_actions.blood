@@ -53,6 +53,7 @@ priv fn kit_action(mut e: Editor,cmd: str,id: u64) needs { Device, Media, Deskto
     let pad = e.beat.pad
     match cmd {
         "exit" => { leave_kit(mut e); return },
+        "openChop" => { kit_to_chop(mut e); return },
         "browseChops" => { open_picker(mut e); return },
         "place" => {
             if e.p.patterns[index].notes.is_empty() { e.status = "Add a step before placing a pattern"; return }
