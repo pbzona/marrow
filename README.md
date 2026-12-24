@@ -44,6 +44,15 @@ Select an arrangement clip. The lower **Warp** view follows that clip's trim, no
 
 Pins belong to a clip, not the file. Duplicates can have different timing. Split and trim keep the surviving pins in place. Changing the clip's target duration scales their beat positions together. With pins present, the mode control switches between Rate and Preserve; clear pins before returning to Off. Changing from Preserve to Rate resets independent pitch shift.
 
+## Play a sample from the keyboard
+
+Select a library recording or an arrangement clip and press **C** (or click **Chop**). A library sample uses the whole recording; a clip uses its trim, timing, pitch and gain. Start tapping **A S D F G H J K**. Each press plays one slice and cuts off the previous one. Holding a key does not repeat it.
+
+- Choose **4**, **8** or **16** equal slices. The extra eight use **Q W E R T Y U I**. Drag the gold dividers to move cuts. **Use pins** starts cuts at the selected clip's warp pins if it has 1–15. Changing the division replaces the cuts.
+- Tap **1** for immediate hits (default), **2** for quarter notes, **3** for eighths or **4** for sixteenths. The last key pressed before the next grid line wins. Amber means queued; green means playing.
+- Press **Space** to start the ruler loop from its left handle or stop it. The selected arrangement clip is left out of the backing, so you can replace its rhythm by hand. If the arrangement was already playing, the loop starts when you enter. **M** toggles a click at the project BPM. With no backing or click, the first pad starts the clock. **Return** stops all sound and resets the clock.
+- **Esc** or **C** returns to the parked arrangement and discards the cuts. Nothing is recorded, added to undo history, saved or exported. No MIDI device is needed.
+
 ## Make a first mix
 
 1. **Open** `fixtures/example.json` to try the supplied synthetic pulse, or start with **New**. Click the project name to rename it and the top BPM value to change tempo. The meter is 4/4.
@@ -64,6 +73,7 @@ Pins belong to a clip, not the file. Duplicates can have different timing. Split
 | Shift-click / ⌘X, C, V | Toggle selection / cut, copy, paste at snapped playhead |
 | ⌘Z / ⇧⌘Z | Undo / redo, up to 64 edits |
 | ⌘N, O, I, S / ⇧⌘S | New, open, import, save / save as |
+| C | Enter or leave temporary Chop mode |
 | Tab / ⌘F / ⌘E | Collapse library / local filter / export |
 
 ## Optional services
