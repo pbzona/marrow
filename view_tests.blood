@@ -1,0 +1,12 @@
+namespace marrow
+
+test "waveform does not skip a transient between pixels or smear it at high zoom" {
+    let s = Sample { key: "pulse", data: Vec.filled<f32>(512,0.0) }
+    s.data[132] = -0.5
+    s.data[133] = 0.75
+    s.index()
+    let full = column(s,0,64.0,0.0,96.0,false)
+    assert full.low == -0.5 && full.high == 0.75
+    assert column(s,0,64.0,65.0,66.0,true).high == 0.0
+    assert column(s,0,64.0,66.0,67.0,true).high == 0.75
+}

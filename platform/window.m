@@ -135,6 +135,20 @@ uint64_t mm_event(char *out, size_t cap) {
         if (!events.count) {
             NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate dateWithTimeIntervalSinceNow:0.001]
                                               inMode:NSDefaultRunLoopMode dequeue:YES];
+            // Peek at the queue head, not a drag-only mask: never skip a key or mouse-up.
+            while (e.type == NSEventTypeLeftMouseDragged && e.window == window) {
+                NSEvent *next = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:nil
+                                                      inMode:NSDefaultRunLoopMode dequeue:NO];
+                if (next.type != NSEventTypeLeftMouseDragged || next.window != window ||
+                    next.modifierFlags != e.modifierFlags) break;
+                NSEvent *taken = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:nil
+                                                       inMode:NSDefaultRunLoopMode dequeue:YES];
+                if (!taken) break;
+                // Peek and dequeue can return distinct wrappers for the same event.
+                if (taken.type != NSEventTypeLeftMouseDragged || taken.window != window ||
+                    taken.modifierFlags != e.modifierFlags) [NSApp sendEvent:e];
+                e = taken;
+            }
             if (e.type == NSEventTypeKeyDown && e.window == window) key(e);
             else if (e) [NSApp sendEvent:e];
             [NSApp updateWindows];
@@ -192,6 +206,29 @@ void mm_rect(double x, double y, double w, double h, uint64_t rgb, double radius
         [color(rgb) setFill];
         if (radius > 0) [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:radius yRadius:radius] fill];
         else NSRectFill(rect);
+    }
+}
+
+// count is the Blood slice length in floats, not the number of columns.
+void mm_wave(double x, double y, double h, uint64_t rgb, const float *ranges, size_t count) {
+    if (h <= 0 || count < 2) return;
+    @autoreleasepool {
+        CGContextRef ctx = drawing.CGContext;
+        CGContextSaveGState(ctx);
+        CGContextSetShouldAntialias(ctx, false);
+        [color(rgb) setFill];
+        CGRect columns[256];
+        for (size_t i = 0; i < count / 2;) {
+            size_t n = MIN(256, count / 2 - i);
+            for (size_t j = 0; j < n; j++, i++) {
+                double low = ranges[2 * i], high = ranges[2 * i + 1];
+                double top = fmin((1 - high) * h * 0.5, fmax(0, h - 1));
+                double height = fmax(1, (high - low) * h * 0.5);
+                columns[j] = CGRectMake(x + i, y + top, 1, height);
+            }
+            CGContextFillRects(ctx, columns, n);
+        }
+        CGContextRestoreGState(ctx);
     }
 }
 

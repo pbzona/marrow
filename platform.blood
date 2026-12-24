@@ -8,6 +8,7 @@ pub extern service Desktop {
     fn begin() = "mm_begin"
     fn end() = "mm_end"
     fn rect(x: f64,y: f64,w: f64,h: f64,color: u64,r: f64) = "mm_rect"
+    fn wave(x: f64,y: f64,h: f64,color: u64,ranges: [f32]) = "mm_wave"
     fn text(x: f64,y: f64,w: f64,size: f64,color: u64,s: [u8]) = "mm_text"
     fn dialog(kind: u64,title: [u8],initial: [u8],mut dst: [u8]) -> u64 = "mm_dialog"
     fn save(value: u64) = "mm_pref"

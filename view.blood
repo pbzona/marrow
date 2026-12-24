@@ -25,16 +25,42 @@ priv fn wave(s: Sample,first: u64,end: u64,x: f64,y: f64,w: f64,h: f64,left: f64
     let level: u64 = 0
     let stride: f64 = 64.0
     while level+1 < s.levels.len() && stride*2.0 <= step { level += 1; stride *= 2.0 }
-    let peaks = s.levels[level]
-    let px = std.num.max(left,x)
-    while px < std.num.min(right,x+w) {
-        let i = ((first.to_f64()+(px-x)*step)/stride).to_u64()
-        if i >= peaks.len() { break }
-        let high = std.num.clamp(peaks[i].high.to_f64(),0.0,1.0)
-        let low = std.num.clamp(peaks[i].low.to_f64(),-1.0,0.0)
-        box(px,y+h*(1.0-high)*0.5,1.0,1.0+(high-low)*h*0.5,color)
+    let start = std.num.max(left,x)
+    let stop = std.num.min(right,x+w)
+    if stop <= start { return }
+    let columns = Vec.with_capacity<f32>(2*((stop-start).to_u64()+1))
+    let px = start
+    while px < stop {
+        let from = first.to_f64()+(px-x)*step
+        let to = std.num.min(from+step,end.to_f64())
+        let peak = column(s,level,stride,from,to,step < 64.0)
+        columns.push(std.num.clamp(peak.low,-1.0,0.0))
+        columns.push(std.num.clamp(peak.high,0.0,1.0))
         px += 1.0
     }
+    Desktop.wave(start,y,h,color,columns)
+}
+
+// Include every bucket touched by a pixel. Sampling only the first can
+// hide a drum hit at intermediate zoom levels. At high zoom use raw PCM.
+priv fn column(s: Sample,level: u64,stride: f64,from: f64,to: f64,detail: bool) -> Peak {
+    let low: f32 = 0.0
+    let high: f32 = 0.0
+    if detail {
+        let end = std.num.min(s.data.len()/2,std.f64.ceil(to).to_u64())
+        for i in from.to_u64()*2..end*2 {
+            low = std.num.min(low,s.data[i])
+            high = std.num.max(high,s.data[i])
+        }
+    } else {
+        let peaks = s.levels[level]
+        let end = std.num.min(peaks.len(),std.f64.ceil(to/stride).to_u64())
+        for i in (from/stride).to_u64()..end {
+            low = std.num.min(low,peaks[i].low)
+            high = std.num.max(high,peaks[i].high)
+        }
+    }
+    Peak { low,high }
 }
 
 priv fn toolbar(e: Editor,mut hits: Vec<Hit>) needs { Desktop, Device } {
