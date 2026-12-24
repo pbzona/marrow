@@ -86,20 +86,20 @@ test "cache invalidates only for changes affecting derived samples" {
     let c = p.clips[0].clone()
     c.preserve = true
     c.target = 960
-    let base = cache_key(p,c,p.assets[0])
+    let base = segment(p,c,p.assets[0],0).key(c,p.assets[0])
     c.gain = 6.0
-    assert cache_key(p,c,p.assets[0]) == base
+    assert segment(p,c,p.assets[0],0).key(c,p.assets[0]) == base
     c.pitch = -3.0
-    assert cache_key(p,c,p.assets[0]) != base
+    assert segment(p,c,p.assets[0],0).key(c,p.assets[0]) != base
     c.pitch = 0.0
     c.first = 0
-    assert cache_key(p,c,p.assets[0]) != base
+    assert segment(p,c,p.assets[0],0).key(c,p.assets[0]) != base
     c.first = 1
     p.bpm = 115.0
-    assert cache_key(p,c,p.assets[0]) != base
+    assert segment(p,c,p.assets[0],0).key(c,p.assets[0]) != base
     p.bpm = 120.0
     p.assets[0].hash = "other"
-    assert cache_key(p,c,p.assets[0]) != base
+    assert segment(p,c,p.assets[0],0).key(c,p.assets[0]) != base
 }
 
 test "render exact block edge and linear fade endpoints" {
@@ -129,4 +129,50 @@ test "waveform levels retain impulses in either channel" {
     assert s.levels[0][0].low == -0.75 && s.levels[0][4].high == 0.88
     let top = s.levels[s.levels.len()-1]
     assert top.len() == 1 && top[0].low == -0.75 && top[0].high == 0.88
+}
+
+test "rate pins hit absolute frames through seeks and loops without retriggering fades" {
+    let p = small()
+    let b = signal()
+    p.clips[0].first = 0
+    p.clips[0].end = 4
+    p.clips[0].target = 4
+    p.clips[0].markers = [Marker { source: 2, tick: 1 }]
+    let r = plan(p,b,false)
+    assert r.voices.len() == 1 && r.length == 125
+    let out = Vec.filled<f32>(6,0.0)
+    assert render(r,b,49,mut out) == 52
+    assert out[0] > 0.47 && out[0] < 0.49 && out[2] == 0.5 && out[4] > 0.5
+    r.left = 50
+    r.right = 52
+    assert render(r,b,50,mut out) == 51
+    assert out[0] == 0.5 && out[4] == 0.5
+    p.clips[0].fade_in = 2
+    let _ = render(plan(p,b,false),b,50,mut out)
+    assert out[0] == 0.25
+}
+
+test "preserve only invalidates adjacent segments and reads their exact cached lengths" {
+    let p = small()
+    let b = signal()
+    let c = p.clips[0].clone()
+    c.first = 0
+    c.end = 4
+    c.target = 8
+    c.preserve = true
+    c.markers = [Marker { source: 1,tick: 2 },Marker { source: 3,tick: 4 }]
+    for i in 0..3 {
+        let seg = segment(p,c,p.assets[0],i)
+        b.push(Sample { key: seg.key(c,p.assets[0]),data: Vec.filled<f32>((seg.stop-seg.start)*2,i.to_f32()) })
+    }
+    p.clips[0] = c.clone()
+    let r = plan(p,b,false)
+    assert r.error == ""
+    let out = Vec.filled<f32>(6,0.0)
+    let _ = render(r,b,124,mut out)
+    assert out[0] == 1.0 && out[2] == 2.0
+    c.slide(0,3,0)
+    for i in 0..3 { assert (find_sample(b,segment(p,c,p.assets[0],i).key(c,p.assets[0])) < b.len()) == (i == 2) }
+    p.clips[0] = move c
+    assert plan(p,b,false).error != ""
 }

@@ -84,22 +84,24 @@ pub fn Pool.prepare(mut pool: Pool,p: Project,analyze: bool) needs { Media } {
     // No callback retains Sample references. Retire superseded derived PCM
     // before building the replacement plan; the worker retains its disk cache.
     let wanted: Set<str> = Set.new()
-    for c in p.clips {
-        if !transformed(c) { continue }
-        for a in p.assets { if a.id == c.asset { let _ = wanted.insert(cache_key(p,c,a)) } }
-    }
-    pool.bank.retain { s => !s.key.starts_with("stretch-") || wanted.contains(s.key) }
-    for j in pool.jobs { if j.kind == 0 && !wanted.contains(j.key) { Media.cancel(j.id) } }
-    pool.jobs.retain { j => j.kind != 0 || wanted.contains(j.key) }
     for a in p.assets {
         if find_sample(pool.bank,a.hash) == pool.bank.len() { continue }
         if analyze && !a.analyzed { pool.queue(a,"analysis:${a.hash}",1,0,a.frames,0,0.0) }
         for c in p.clips {
             if c.asset != a.id || !transformed(c) { continue }
-            let key = cache_key(p,c,a)
-            if find_sample(pool.bank,key) == pool.bank.len() { pool.queue(a,key,0,c.first,c.end,span(p,c,a),c.pitch) }
+            for i in 0..=c.markers.len() {
+                let seg = segment(p,c,a,i)
+                let key = seg.key(c,a)
+                if wanted.insert(key.clone()) && find_sample(pool.bank,key) == pool.bank.len() {
+                    pool.queue(a,key,0,seg.first,seg.end,seg.stop-seg.start,c.pitch)
+                }
+            }
         }
     }
+    pool.bank.retain { s => !s.key.starts_with("stretch-") || wanted.contains(s.key) }
+    for j in pool.jobs { if j.kind == 0 && !wanted.contains(j.key) { Media.cancel(j.id) } }
+    pool.jobs.retain { j => j.kind != 0 || wanted.contains(j.key) }
+
 }
 
 pub fn Pool.stems(mut pool: Pool,a: Asset) needs { Media } { pool.queue(a,"stems:${a.hash}",2,0,a.frames,0,0.0) }

@@ -6,7 +6,17 @@ pub fn benchmark() needs { std.sys.Clock, std.sys.Stdio } {
     let bank: Vec<Sample> = [Sample { key: "bench", data: move pcm }]
     p.assets.push(Asset { id: 5, path: "", hash: "bench", label: "", rate: 44100, frames: 48000 })
     for i in 0..8 { p.clips.push(Clip { id: 6+i, track: 1+i%4, asset: 5, tick: 0, end: 48000 }) }
-    let r = plan(p,bank,false)
+    measure_mix(plan(p,bank,false),bank,"plain")
+    for c in mut p.clips {
+        c.target = 2100
+        for i in 1..64 {
+            c.markers.push(Marker { source: i*750, tick: i*32+i%2*8 })
+        }
+    }
+    measure_mix(plan(p,bank,false),bank,"63 pins each")
+}
+
+priv fn measure_mix(r: Plan,bank: Vec<Sample>,label: str) needs { std.sys.Clock, std.sys.Stdio } {
     let block = Vec.filled<f32>(256,0.0)
     let times = Vec.with_capacity<u64>(10000)
     let sum: f32 = 0.0
@@ -18,5 +28,5 @@ pub fn benchmark() needs { std.sys.Clock, std.sys.Stdio } {
         if i >= 100 { times.push(elapsed) }
     }
     times.sort()
-    std.sys.Stdio.eprintln("8 stereo voices / 128 frames / 48000 Hz • ns p50 ${times[5000]} p95 ${times[9500]} p99 ${times[9900]} max ${times[9999]} • checksum $sum")
+    std.sys.Stdio.eprintln("8 stereo voices ($label) / 128 frames / 48000 Hz • ns p50 ${times[5000]} p95 ${times[9500]} p99 ${times[9900]} max ${times[9999]} • checksum $sum")
 }

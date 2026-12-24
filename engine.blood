@@ -34,8 +34,13 @@ pub fn Sample.index(mut s: Sample) {
     }
 }
 
+@derive(Copy)
+pub struct Region {
+    pub slot: u64 = 0, pub start: u64, pub stop: u64, pub first: u64, pub end: u64
+}
+
 pub struct Voice {
-    pub slot: u64, pub start: u64, pub stop: u64, pub first: u64, pub end: u64
+    pub clip: u64, pub regions: Vec<Region>, pub start: u64, pub stop: u64
     pub left: f32, pub right: f32, pub attack: u64, pub release: u64
 }
 
@@ -56,9 +61,36 @@ pub fn span(p: Project, c: Clip, a: Asset) -> u64 {
 
 pub fn transformed(c: Clip) -> bool { c.preserve && (c.target > 0 || c.pitch != 0.0) }
 
-pub fn cache_key(p: Project, c: Clip, a: Asset) -> str {
-    if !transformed(c) { return a.hash.clone() }
-    "stretch-1:${a.hash}:${c.first}:${c.end}:${span(p,c,a)}:${c.pitch}"
+// Plan and worker must use the same absolute rounded boundaries. No sum of
+// rounded durations, even after a long run of very short segments.
+pub fn segment(p: Project,c: Clip,a: Asset,i: u64) -> Region {
+    let left = c.anchor(i)
+    let right = c.anchor(i+1)
+    let start = frame(c.tick+left.tick,p.bpm,48000)
+    let stop = if c.target == 0 { start+span(p,c,a) } else { frame(c.tick+right.tick,p.bpm,48000) }
+    Region { first: left.source, end: right.source, start, stop }
+}
+
+pub fn Region.key(seg: Region,c: Clip,a: Asset) -> str {
+    "stretch-1:${a.hash}:${seg.first}:${seg.end}:${seg.stop-seg.start}:${c.pitch}"
+}
+
+priv fn regions(p: Project,c: Clip,a: Asset,bank: Vec<Sample>) -> Vec<Region> {
+    let result = Vec.with_capacity<Region>(c.markers.len()+1)
+    let original = find_sample(bank,a.hash)
+    if original == bank.len() || bank[original].data.len()/2 != a.frames { return [] }
+    for i in 0..=c.markers.len() {
+        let seg = segment(p,c,a,i)
+        seg.slot = original
+        if transformed(c) {
+            seg.slot = find_sample(bank,seg.key(c,a))
+            if seg.slot == bank.len() || bank[seg.slot].data.len()/2 != seg.stop-seg.start { return [] }
+            seg.first = 0
+            seg.end = seg.stop-seg.start
+        }
+        result.push(seg)
+    }
+    result
 }
 
 pub fn plan(p: Project, bank: Vec<Sample>, looping: bool) -> Plan {
@@ -72,9 +104,9 @@ pub fn plan(p: Project, bank: Vec<Sample>, looping: bool) -> Plan {
     for c in p.clips {
         for a in p.assets {
             if a.id != c.asset { continue }
-            let slot = find_sample(bank,cache_key(p,c,a))
-            if slot == bank.len() || (!transformed(c) && bank[slot].data.len() / 2 != a.frames) {
-                out.error = if transformed(c) { "Transform not ready: ${a.label}" } else { "Missing audio: ${a.label}" }
+            let pieces = regions(p,c,a,bank)
+            if pieces.is_empty() {
+                out.error = if transformed(c) && find_sample(bank,a.hash) < bank.len() { "Transform not ready: ${a.label}" } else { "Missing audio: ${a.label}" }
                 continue
             }
             let start = frame(c.tick,p.bpm,48000)
@@ -84,13 +116,12 @@ pub fn plan(p: Project, bank: Vec<Sample>, looping: bool) -> Plan {
                 if t.id != c.track || t.mute || c.mute || (solo && !t.solo) { continue }
                 let gain = std.f64.pow(10.0,(p.master + t.gain + c.gain) / 20.0)
                 out.voices.push(Voice {
-                    slot, start, stop,
-                    first: if transformed(c) { 0 } else { c.first },
-                    end: if transformed(c) { bank[slot].data.len() / 2 } else { c.end },
+                    clip: c.id, regions: move pieces, start, stop,
                     left: (gain * std.num.min(1.0,1.0 - t.pan)).to_f32(),
                     right: (gain * std.num.min(1.0,1.0 + t.pan)).to_f32(),
                     attack: frame(c.fade_in,p.bpm,48000), release: frame(c.fade_out,p.bpm,48000)
                 })
+                break
             }
         }
     }
@@ -98,15 +129,35 @@ pub fn plan(p: Project, bank: Vec<Sample>, looping: bool) -> Plan {
 }
 
 // Each phase is derived from the absolute frame, not the previous block.
-priv fn add_voice(v: Voice, data: [f32], pos: u64, mut out: [f32]) {
-    let begin = std.num.max(v.start,pos)
-    let end = std.num.min(v.stop,pos + out.len() / 2)
-    if begin >= end { return }
-    let step = (v.end - v.first).to_f64() / (v.stop - v.start).to_f64()
+priv fn add_voice(v: Voice, bank: Vec<Sample>, pos: u64, mut out: [f32]) {
+    let stop = pos+out.len()/2
+    if pos >= v.stop || stop <= v.start { return }
+    // Seek directly into the warp map. Keep only one voice per clip, so
+    // pins outside the block cost no sample work or gain/fade resets.
+    let lo: u64 = 0
+    let hi = v.regions.len()-1
+    while lo < hi {
+        let mid = (lo+hi)/2
+        if v.regions[mid].stop <= pos { lo = mid+1 } else { hi = mid }
+    }
+    for i in lo..v.regions.len() {
+        let seg = v.regions[i]
+        if seg.start >= stop { break }
+        add_region(v,seg,bank[seg.slot].data,pos,mut out)
+    }
+}
+
+priv fn add_region(v: Voice,seg: Region,data: [f32],pos: u64,mut out: [f32]) {
+    let begin = std.num.max(seg.start,pos)
+    let end = std.num.min(seg.stop,pos + out.len()/2)
+    let step = (seg.end - seg.first).to_f64() / (seg.stop - seg.start).to_f64()
+    // An internal rate pin is not a cut: interpolate into its first
+    // sample. Only a real trim or derived buffer ends interpolation.
+    let limit = if seg.stop == v.stop { seg.end*2 } else { data.len() }
     for f in begin..end {
-        let phase = (f - v.start).to_f64() * step
-        let i = (v.first + phase.to_u64()) * 2
-        let j = std.num.min(i + 2, (v.end - 1) * 2)
+        let phase = (f - seg.start).to_f64() * step
+        let i = (seg.first + phase.to_u64()) * 2
+        let j = std.num.min(i+2,limit-2)
         let w = (phase - phase.to_u64().to_f64()).to_f32()
         let k = (f - pos) * 2
         let env: f32 = 1.0
@@ -127,7 +178,7 @@ pub fn render(r: Plan, bank: Vec<Sample>, start: u64, mut out: [f32]) -> u64 {
             if pos >= r.right { pos = r.left }
             count = std.num.min(count,(r.right - pos) * 2)
         }
-        for v in r.voices { add_voice(v,bank[v.slot].data,pos,mut out[i..i+count]) }
+        for v in r.voices { add_voice(v,bank,pos,mut out[i..i+count]) }
         pos += count / 2
         i += count
     }
