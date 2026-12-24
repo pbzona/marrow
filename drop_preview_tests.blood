@@ -1,0 +1,46 @@
+namespace marrow
+
+test "drag keeps the trimmed waveform and warp map at the release position even with its start offscreen" {
+    let e = editor()
+    e.p = pad_project()
+    e.p.clips[0].first = 12000
+    e.p.clips[0].target = 3840
+    e.p.clips[0].markers = [Marker { tick: 960,source: 30000 }]
+    e.w = 1200.0
+    e.h = 800.0
+    e.offset = 300.0
+    e.zoom = 96.0
+    e.drag = Hit { action: "clip",id: 6 }
+    e.mx = e.origin()+40.0
+    e.my = 240.0
+    e.dx = 120.0
+    let .Some(c) = drop_clip(e) else { assert false; return }
+    assert c.track == 2 && c.tick == 1920 && e.x(c.tick) < e.origin()
+    assert c.first == 12000 && c.end == 96000 && c.target == 3840
+    assert c.markers[0].source == 30000 && c.markers[0].tick == 960
+    e.free_drag = true
+    let .Some(free) = drop_clip(e) else { assert false; return }
+    assert free.tick == 2200 && e.x(free.tick)+e.dx == e.mx
+    assert e.p.clips[0].tick == 960 && e.p.clips[0].track == 1
+    e.my = 100.0
+    assert drop_clip(e).is_none()
+}
+
+test "library and cue drags preview only the audio that will be placed" {
+    let e = editor()
+    e.p = pad_project()
+    e.p.next = 7
+    e.w = 1200.0
+    e.h = 800.0
+    e.mx = e.origin()+100.0
+    e.my = 150.0
+    e.asset = 5
+    e.drag = Hit { action: "asset",id: 5 }
+    let .Some(full) = drop_clip(e) else { assert false; return }
+    assert full.first == 0 && full.end == 96000
+    let id = e.p.add_cue(5,11000,24000,"Hit")
+    e.drag = Hit { action: "cueDrag",id }
+    let .Some(phrase) = drop_clip(e) else { assert false; return }
+    assert phrase.asset == 5 && phrase.first == 11000 && phrase.end == 24000
+    assert phrase.tick == full.tick && phrase.track == full.track
+}

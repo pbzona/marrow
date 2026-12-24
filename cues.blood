@@ -155,7 +155,7 @@ pub fn draw_cues(e: Editor,a: Asset,mut hits: Vec<Hit>,y: f64) needs { Desktop }
     button(mut hits,e.w-75.0,row,61.0,"Delete","cueDelete",c.id,false)
 }
 
-priv fn Asset.active_cue(a: Asset,id: u64) -> u64 {
+pub fn Asset.active_cue(a: Asset,id: u64) -> u64 {
     for i in 0..a.cues.len() { if a.cues[i].id == id { return i } }
     0
 }

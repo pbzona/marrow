@@ -87,6 +87,8 @@ A note cutoff can shorten a sound. To make audio last longer, [stretch a clip](#
 2. Drag the upper-right **↔** grip to **4 beats** for one bar or **8 beats** for two. **⌘-drag** either edge also stretches. A plain edge drag trims. Hold Shift to bypass snap.
 3. Set the red loop handles around the phrase, enable **Loop** with **L** and play. Use **Rate** for a pitch change with speed or **Preserve** for pitch-preserving stretch. Preserve requires [FFmpeg](../README.md#build-and-run).
 
+To align a hit inside a clip, park the playhead on the target beat. Grab the clip body near the hit and drag until the peak in the amber waveform meets the pale playhead. Hold **Shift** to move freely if snap pulls the start to the grid. Release to place it, or press **Esc** to cancel.
+
 If the first beat lines up but a later hit rushes, [pin the surrounding beats in Warp](../README.md#tighten-a-sample-against-a-loop) and drag the early hit right. If the whole phrase starts on the wrong sound, **Option-drag** the clip body to slip the audio without moving the clip. Drag right for earlier material or left for later material.
 
 To try another sound in that slot, select the clip and press **B**. Browse candidates with the arrow keys. **Tab** compares the original and candidate. **P** toggles Preserve and **K** requests key matching. [Swap details and limits](../README.md#try-slip-cues-and-swapping).

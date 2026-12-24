@@ -223,6 +223,8 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         b += stride
     }
     timeline_overview(e,mut hits)
+    let drop = drop_clip(e)
+    let moving = if drop is .Some(c) { c.id } else { 0 }
     let y = LANE_TOP
     for i in e.top..e.p.tracks.len() {
         if y+88.0 > bottom { break }
@@ -244,7 +246,7 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         box(x,y+87.0,e.w-x,1.0,KEY)
         for original in e.p.clips {
             let c = e.warp.show(original)
-            if c.track != t.id { continue }
+            if c.track != t.id || c.id == moving { continue }
             let px = e.x(c.tick)
             let end = std.num.max(px+4.0,e.x(c.tick+e.p.duration(c)))
             if end <= x || px >= e.w { continue }
@@ -266,6 +268,7 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         draw_beat_lane(e,t,y,mut hits)
         y += 88.0
     }
+    if drop is .Some(c) { drop_preview(e,c,stride) }
     let playhead = e.x(e.now())
     if playhead >= x && playhead < e.w {
         box(playhead,96.0,2.0,15.0,PLAYHEAD)
@@ -275,9 +278,7 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         if e.preview == 0 { hit(mut hits,playhead-5.0,LANE_TOP,10.0,bottom-LANE_TOP,"seekLine",0) }
     }
     if e.drag.action.starts_with("stretch") { stretch_guide(e) }
-    else if e.moved() && (e.drag.action == "clip" || e.drag.action == "asset" || e.drag.action == "cueDrag") {
-        drop_preview(e)
-    } else if e.drag.action == "trimL" || e.drag.action == "trimR" || e.drag.action == "handle" {
+    else if e.drag.action == "trimL" || e.drag.action == "trimR" || e.drag.action == "handle" {
         let dest = e.x(e.tick(e.mx-e.dx))
         if dest >= x { box(dest,86.0,2.0,bottom-86.0,SCARLET) }
     }
@@ -452,47 +453,64 @@ priv fn warp_lane(e: Editor,c: Clip,s: Sample,mut hits: Vec<Hit>) needs { Deskto
     label(e.w-174.0,top+h-18.0,154.0,AMBER,"${c.markers.len()} pins    ${std.f64.round(e.warp.view.zoom*10.0)/10.0}× zoom")
 }
 
-priv fn drop_preview(e: Editor) needs { Desktop } {
-    let lane = e.lane(e.my)
-    if lane == 0 || e.mx < e.origin() { return }
-    let at = e.tick(e.mx-e.dx)
-    let start = e.x(at)
-    let y = LANE_TOP+5.0+((e.my-LANE_TOP)/88.0).to_u64().to_f64()*88.0
-    let duration: u64 = 0
-    let asset = e.drag.id
-    let title = ""
-    if e.drag.action == "cueDrag" {
-        asset = e.asset
-        for a in e.p.assets {
-            if a.id != asset { continue }
-            for i in 0..a.cues.len() {
-                if a.cues[i].id != e.drag.id { continue }
-                title = a.cues[i].name.clone()
-                duration = std.num.max(1,ticks(a.cue_end(i)-a.cues[i].first,e.p.bpm,a.rate))
-            }
-        }
-    }
-    if e.drag.action == "clip" {
+// Project the same source interval and grab offset that mouse-up will use.
+// No change to the playback plan or the document until the drop commits.
+priv fn drop_clip(e: Editor) -> Option<Clip> {
+    let action = e.drag.action
+    if action != "clip" && action != "asset" && action != "cueDrag" { return .None }
+    if !e.moved() || e.mx < e.origin() || e.mx >= e.w { return .None }
+    let track = e.lane(e.my)
+    if track == 0 { return .None }
+    let tick = e.tick(e.mx-e.dx)
+    if action == "clip" {
         for c in e.p.clips {
-            if c.id == e.drag.id { asset = c.asset; duration = e.p.duration(c); break }
+            if c.id == e.drag.id { return .Some(Clip { track,tick,..c.clone() }) }
         }
+        return .None
     }
+    let asset = if action == "cueDrag" { e.asset } else { e.drag.id }
     for a in e.p.assets {
         if a.id != asset { continue }
-        if duration == 0 { duration = ticks(a.frames,e.p.bpm,a.rate) }
-        let left = std.num.max(start,e.origin())
-        let right = std.num.min(e.w,std.num.max(start+4.0,e.x(at+duration)))
-        if left >= right { return }
-        let w = right-left
-        if start >= e.origin() { box(start,86.0,1.0,e.bottom()-86.0,AMBER) }
-        box(left,y,w,2.0,AMBER)
-        box(left,y+75.0,w,2.0,AMBER)
-        box(left,y,2.0,77.0,AMBER)
-        box(right-2.0,y,2.0,77.0,AMBER)
-        if title == "" { title = a.label.clone() }
-        let badge = std.num.min(left,e.w-216.0)
-        Desktop.rect(badge,y+24.0,212.0,28.0,AMBER,5.0)
-        label(badge+8.0,y+30.0,198.0,BG,"${at/3840+1}.${at/960%4+1} + ${at%960}    $title")
-        return
+        let c = Clip { id: 0,asset,track,tick,end: a.frames }
+        if action == "cueDrag" {
+            let i = a.active_cue(e.drag.id)
+            if i >= a.cues.len() || a.cues[i].id != e.drag.id { return .None }
+            c.first = a.cues[i].first
+            c.end = a.cue_end(i)
+        }
+        return .Some(move c)
     }
+    .None
+}
+
+priv fn drop_preview(e: Editor,c: Clip,stride: u64) needs { Desktop } {
+    let start = e.x(c.tick)
+    let end = std.num.max(start+4.0,e.x(c.tick+e.p.duration(c)))
+    let left = std.num.max(start,e.origin())
+    let right = std.num.min(e.w,end)
+    if left >= right { return }
+    let y = LANE_TOP+5.0+((e.my-LANE_TOP)/88.0).to_u64().to_f64()*88.0
+    let w = right-left
+    if start >= e.origin() { box(start,86.0,1.0,e.bottom()-86.0,AMBER) }
+    box(left,y,w,77.0,PANEL)
+    // Continue the ruler grid through the preview, even across other clips.
+    let beat = (e.offset/e.zoom).to_u64()/stride*stride
+    while e.x(beat*960) < right {
+        let px = e.x(beat*960)
+        if px >= left { box(px,y+21.0,1.0,54.0,if beat%4 == 0 { DIM } else { 0x59454f }) }
+        beat += stride
+    }
+    for a in e.p.assets {
+        if a.id != c.asset { continue }
+        let title = a.label.clone()
+        if e.drag.action == "cueDrag" { title = a.cues[a.active_cue(e.drag.id)].name.clone() }
+        if w > 14.0 { label(left+6.0,y+4.0,w-10.0,FG,"${c.tick/3840+1}.${c.tick/960%4+1} + ${c.tick%960}    $title") }
+        let slot = find_sample(e.pool.bank,a.hash)
+        if slot < e.pool.bank.len() { clip_wave(e.pool.bank[slot],c,start,y+24.0,end-start,46.0,left,right,AMBER,false) }
+        break
+    }
+    box(left,y,w,2.0,AMBER)
+    box(left,y+75.0,w,2.0,AMBER)
+    if start >= left { box(left,y,1.0,77.0,AMBER) }
+    if end <= right { box(right-1.0,y,1.0,77.0,AMBER) }
 }

@@ -135,6 +135,9 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     draw(mut e)
     assert event(mut e,"down\t450\t150\t0")
     assert event(mut e,"drag\t502\t150\t0")
+    draw(mut e)
+    let .Some(moving) = drop_clip(e) else { assert false; return 1 }
+    assert moving.tick == 960 && e.p.clips[0].tick == 0 && moving.id == e.p.clips[0].id
     assert event(mut e,"up\t502\t150\t0")
     assert e.p.clips[0].tick == 960
     draw(mut e)
