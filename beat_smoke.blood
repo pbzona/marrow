@@ -90,7 +90,7 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     assert event(mut e,"key\treturn\t0")
     tap(mut e,"place",0)
     assert !e.beat.active && e.p.blocks.len() == 1 && e.r.voices.len() == 4
-    assert e.p.blocks[0].track == 3 && e.r.length == 192000
+    assert e.p.tracks.len() == 5 && e.p.blocks[0].track == e.p.tracks[4].id && e.r.length == 192000
     draw(mut e)
     let block = control(e,"beatBlock",e.p.blocks[0].id)
     assert event(mut e,"double\t${block.x+3.0}\t${block.y+3.0}\t0") && e.beat.active

@@ -70,12 +70,14 @@ test "block commands target the selection and double-click reopens its pattern r
         e.device = true
         let _ = new_pattern(mut e.p)
         place_pattern(mut e)
+        let original = e.p.blocks[0].id
+        let duplicate = e.p.next
         assert event(mut e,"key\td\t2")
-        assert e.beat.selected == 8 && e.p.blocks[1].pattern == 5 && e.p.blocks[1].tick == 7680
+        assert e.beat.selected == duplicate && e.p.blocks[1].pattern == 5 && e.p.blocks[1].tick == 7680
         assert event(mut e,"key\tdelete\t0")
         assert e.beat.selected == 0 && e.p.blocks.len() == 1
         e.beat.pattern = 1
-        hit(mut e.hits,408.0,316.0,768.0,54.0,"beatBlock",7)
+        hit(mut e.hits,408.0,316.0,768.0,54.0,"beatBlock",original)
         assert event(mut e,"double\t440\t345\t0")
         assert e.beat.active && e.beat.pattern == 0 && e.drag.action == ""
     }
@@ -97,15 +99,37 @@ test "invalid pattern drops do not allocate an ID or move a block" {
     assert beat_drop(e).is_none() && e.p.next == 6
 }
 
-test "Kit place uses the current pattern at the playhead and falls back when Drums was removed" {
+test "Kit placement layers loops at the exact playhead on separate visible tracks with atomic undo" {
     provide { std.sys.Host, Device, Media } {
         let e = beat_editor()
         e.beat.pattern = new_pattern(mut e.p)
+        e.p.patterns[1].name = "Vocal loop"
         e.tr.seek(frame(250,e.p.bpm,48000))
+        let initial = std.json.encode(e.p)
         place_pattern(mut e)
-        assert e.p.blocks[0].pattern == 6 && e.p.blocks[0].tick == 250 && e.p.blocks[0].track == 3
+        assert e.p.tracks.len() == 5 && e.p.tracks[4].name == "Vocal loop"
+        assert e.p.blocks[0].pattern == 6 && e.p.blocks[0].tick == 250 && e.p.blocks[0].track == e.p.tracks[4].id
+        assert e.p.tracks[2].name == "Drums" && e.p.blocks[0].track != 3
+        let first = std.json.encode(e.p)
+        place_pattern(mut e)
+        assert e.p.tracks.len() == 6 && e.p.blocks.len() == 2 && e.p.valid()
+        assert e.p.blocks[1].tick == 250 && e.p.blocks[1].track == e.p.tracks[5].id
+        assert e.lane(LANE_TOP+4.0*88.0) == e.p.blocks[1].track
+        assert e.history.undo(mut e.p) && std.json.encode(e.p) == first
+        assert e.history.undo(mut e.p) && std.json.encode(e.p) == initial
+        assert e.history.redo(mut e.p) && std.json.encode(e.p) == first
+    }
+}
+
+test "Kit placement without Drums creates a lane and invalid placement leaves no empty track" {
+    provide { std.sys.Host, Device, Media } {
+        let e = beat_editor()
         delete_track(mut e.p,3)
         place_pattern(mut e)
-        assert e.p.blocks.len() == 1 && e.p.blocks[0].track == 1 && e.p.valid()
+        assert e.p.tracks.len() == 4 && e.p.blocks[0].track == e.p.tracks[3].id
+        let before = std.json.encode(e.p)
+        e.tr.seek(frame(1000000000,e.p.bpm,48000))
+        place_pattern(mut e)
+        assert std.json.encode(e.p) == before
     }
 }

@@ -44,18 +44,30 @@ priv fn finish_beat_drop(mut e: Editor) needs { Device, Media, std.sys.Clock } {
     let dest = beat_drop(e)
     e.drag = Hit {}
     let .Some(b) = dest else { return }
-    commit_beat_drop(mut e,b)
+    let before = e.p.clone()
+    commit_beat_drop(mut e,b,before)
 }
 
 pub fn place_pattern(mut e: Editor) needs { Device, Media, std.sys.Clock } {
     if e.beat.pattern >= e.p.patterns.len() || e.p.tracks.is_empty() { return }
-    let track = if (e.p.tracks.any { t => t.id == 3 }) { 3 } else { e.p.tracks[0].id }
-    let b = BeatBlock { id: e.p.next,pattern: e.p.patterns[e.beat.pattern].id,track,tick: e.now() }
-    commit_beat_drop(mut e,b)
+    // Keep the new mixer lane and its first block in one history entry.
+    let before = e.p.clone()
+    let track = e.p.next
+    let pat = e.p.patterns[e.beat.pattern]
+    let name = if pat.name.trim().is_empty() { "Pattern ${e.beat.pattern+1}" } else { pat.name.clone() }
+    let b = BeatBlock { id: track+1,pattern: pat.id,track,tick: e.now() }
+    let color = cue_color(e.p.tracks.len())
+    e.p.tracks.push(Track { id: track,name: move name,color })
+    e.p.next += 1
+    commit_beat_drop(mut e,b,before)
+    if e.beat.selected != b.id { return }
+    let visible = std.num.max<u64>(1,(std.num.max(0.0,e.bottom()-LANE_TOP)/88.0).to_u64())
+    if e.p.tracks.len() > e.top+visible { e.top = e.p.tracks.len()-visible }
+    if e.x(b.tick) < e.origin() || e.x(b.tick) >= e.w { e.timeline_jump(b.tick.to_f64()/e.extent().to_f64()) }
+    e.status = "Placed pattern on a new track • ⌘Z removes both"
 }
 
-priv fn commit_beat_drop(mut e: Editor,b: BeatBlock) needs { Device, Media, std.sys.Clock } {
-    let before = e.p.clone()
+priv fn commit_beat_drop(mut e: Editor,b: BeatBlock,before: Project) needs { Device, Media, std.sys.Clock } {
     if b.id == e.p.next {
         e.p.blocks.push(b)
         e.p.next += 1
