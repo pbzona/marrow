@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "name": "Slip + Swap • practice",
+  "bpm": 120.0,
+  "next": 11,
+  "tracks": [
+    {
+      "id": 1,
+      "name": "Try me",
+      "color": 7528385,
+      "gain": 0.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false
+    },
+    {
+      "id": 2,
+      "name": "Reference",
+      "color": 10984191,
+      "gain": 0.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false
+    },
+    {
+      "id": 3,
+      "name": "Drums",
+      "color": 16101990,
+      "gain": 0.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false
+    },
+    {
+      "id": 4,
+      "name": "FX",
+      "color": 7650046,
+      "gain": 0.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false
+    }
+  ],
+  "assets": [
+    {
+      "id": 5,
+      "path": "pulse.wav",
+      "hash": "ac8786a3f678ccb05dfdc5ff77a4b1b0df5045dc0b53642e8f0dd2df37a280d1",
+      "label": "Pulse",
+      "rate": 16000,
+      "channels": 1,
+      "frames": 32000,
+      "bpm": 120,
+      "source": "Generated test signal",
+      "tags": "pulse",
+      "cues": [
+        {
+          "id": 8,
+          "name": "Accent",
+          "first": 0,
+          "end": 16000,
+          "color": 7528385
+        },
+        {
+          "id": 9,
+          "name": "Low pair",
+          "first": 16000,
+          "end": 32000,
+          "color": 10984191
+        },
+        {
+          "id": 10,
+          "name": "Pickup",
+          "first": 4000,
+          "end": 20000,
+          "color": 16101990
+        }
+      ]
+    }
+  ],
+  "clips": [
+    {
+      "id": 6,
+      "asset": 5,
+      "track": 1,
+      "tick": 0,
+      "first": 8000,
+      "end": 24000
+    },
+    {
+      "id": 7,
+      "asset": 5,
+      "track": 2,
+      "tick": 0,
+      "first": 0,
+      "end": 32000,
+      "gain": -12,
+      "target": 0,
+      "fade_out": 0
+    }
+  ],
+  "left": 0,
+  "right": 3840,
+  "looping": true,
+  "master": 0.0,
+  "bookmarks": []
+}

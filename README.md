@@ -24,6 +24,18 @@ blood build -o marrow
 
 Install **FFmpeg** (`brew install ffmpeg`) for pitch-preserving stretch, independent pitch shifting and the native smoke test. No FFmpeg is needed for basic editing, rate changes, playback or WAV export of unprocessed samples. No Python or Node runtime is needed by the editor. The optional Demucs CLI has its own Python and model dependencies.
 
+## Try slip, cues and swapping
+
+Open `fixtures/practice.json` and press Space. The top clip **Try me** plays the middle two beats of the existing pulse test signal over a quieter reference. Select it, then try these edits. Use Save As to keep your own copy.
+
+**Slip.** Option-drag the clip body right one beat to hear the earlier accent without moving the clip. Drag left for later material. Slip snaps to the source grid relative to its downbeat, using the source BPM or the project tempo if unknown. Hold Shift to move freely. **⌥← / ⌥→** move the source window one native frame earlier/later; add Shift for the previous/next grid line. Trim first if the clip already spans the entire file. Pins move with the window; placement, length, gain and fades stay put. Rate changes sound live. During Preserve playback, hold still briefly to audition a new offset while the worker prepares it. Esc cancels the drag, release commits one edit.
+
+**Hot cues and regions.** Select a library recording or press **W** on a selected clip to show Source. Shift-click the waveform to add a cue; ordinary clicks set the downbeat. A point plays up to the next later cue or the end of the file. **Save trim** saves the selected clip's exact, fixed source interval instead. Click a colored chip to preview it or drag it from the inspector or library to a lane. Move a flag or enter an exact start frame via **Move**. Rename, recolor or delete the selected cue. These edits affect the source's cue list in this project, not existing clips or the original file. **Chop cue** opens just the selected interval on the keyboard; **Use cues** in regular Chop mode divides the recording or clip at cue starts and fixed ends, up to 16 slices.
+
+**A/B swap.** Select an audible clip and press **B**. The existing loop is used if enabled and overlapping; otherwise the clip's musical slot loops. Use the arrows to browse recordings and saved cues ranked against the selected sample. The local library filter still applies. **Tab** toggles A (original) and B (candidate), **Space** pauses, **Return** keeps the ready B as one undoable edit, and **Esc** cancels. Both exits restore the parked transport. Swapping preserves placement, musical duration, track, fades and gain, not source-specific warp pins.
+
+Rate mode is immediate and changes pitch with speed. **P** toggles Preserve; **K** requests the shortest pitch shift to the original tonic including its pitch setting, enabling Preserve. This does not turn major into minor. A plays while FFmpeg prepares B. Unknown keys get no shift. Known tempos use the closest normal, half or double interpretation. Measured phrases too short to cover the slot (1% tolerance) are skipped rather than silently slowed down. For unknown BPM, fitting uses the project tempo and available frames; correct the source BPM for beat-accurate comparisons.
+
 ## Tighten a sample against a loop
 
 Select an arrangement clip. The lower **Warp** view follows that clip's trim, not the entire recording. Try this with a vocal that comes in on time but rushes a word:
@@ -73,7 +85,8 @@ Select a library recording or an arrangement clip and press **C** (or click **Ch
 | Shift-click / ⌘X, C, V | Toggle selection / cut, copy, paste at snapped playhead |
 | ⌘Z / ⇧⌘Z | Undo / redo, up to 64 edits |
 | ⌘N, O, I, S / ⇧⌘S | New, open, import, save / save as |
-| C | Enter or leave temporary Chop mode |
+| ⌥ drag / ⌥ arrows | Slip the source / nudge a frame (Shift + ⌥ arrows for grid) |
+| B / W / C | Compare samples / switch source and warp / temporary Chop mode |
 | Tab / ⌘F / ⌘E | Collapse library / local filter / export |
 
 ## Optional services
