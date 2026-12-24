@@ -1,5 +1,7 @@
 # Chop → Kit → arrangement
 
+For a worked example, [build a one-bar beat](workflows.md#make-a-beat-from-several-recordings), then [layer a second pattern or keep a loop while changing kits](workflows.md#layer-two-loops-at-the-same-playhead).
+
 ## Collect hits
 
 **C** opens Chop on the selected recording or clip. Zoom, pan, move the gold dividers and play a pad. The selected pad letter appears in the top bar. Use the buttons there or right-click a pad:

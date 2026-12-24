@@ -2,6 +2,14 @@
 
 Marrow is a sample-based music workstation for Apple Silicon Macs. Chop recordings, build kits, play and sequence beats, and arrange tracks in one window. No accounts, service credentials or network access are required to edit, play or render local recordings.
 
+## Common workflows
+
+Start with the [workflow guide](docs/workflows.md) or jump to a task:
+
+- [Import and find sounds](docs/workflows.md#build-a-library) · [Save a phrase](docs/workflows.md#keep-a-phrase-from-a-long-song) · [Switch between Chop and Kit](docs/workflows.md#switch-views-without-losing-your-place)
+- [Record a beat](docs/workflows.md#make-a-beat-from-several-recordings) · [Control sample tails](docs/workflows.md#control-the-cutoff) · [Layer loops and make fills](docs/workflows.md#layer-two-loops-at-the-same-playhead)
+- [Fit a break to the grid](docs/workflows.md#fit-a-break-to-the-grid) · [Save and export](docs/workflows.md#choose-what-to-save-or-export) · [Recover a project](docs/workflows.md#recover-a-project-or-relink-a-file)
+
 ## Build and run
 
 Use macOS 15+ on arm64, Apple Command Line Tools (Clang 16+), and [Blood 0.0.20](https://github.com/anomalyco/blood/releases/tag/v0.0.20). Tested on macOS 27.2.1 with Apple Clang 21. `package.blood` pins the toolchain. If necessary, run `xcode-select --install` and install Blood using the [official instructions](https://blood-lang.org/):
