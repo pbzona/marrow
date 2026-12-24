@@ -134,3 +134,16 @@ test "transport ignores malformed loops and wraps at the largest frame" {
     tr.wrap(std.u64.MAX - 1, std.u64.MAX)
     assert tr.position == std.u64.MAX - 1
 }
+
+test "tempo change preserves separate playback and stop positions" {
+    let tr = Transport {}
+    tr.seek(24000)
+    tr.play(true)
+    tr.sync(72001)
+    tr.tempo(120.0,120.0)
+    assert tr.position == 72001 && tr.cue == 24000
+    tr.tempo(120.0,60.0)
+    assert tr.position == 144002 && tr.playing
+    tr.stop()
+    assert tr.position == 48000
+}

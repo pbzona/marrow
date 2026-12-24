@@ -24,10 +24,30 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     defer Device.stop()
     draw(mut e)
     assert event(mut e,"drop\t408\t150\t0\t$a")
+    dispatch(mut e,"copy",0)
+    assert e.clipboard.len() == 1
+    dispatch(mut e,"undo",0)
+    assert e.clipboard.is_empty() && e.p.assets.is_empty()
+    dispatch(mut e,"redo",0)
+    assert e.p.assets.len() == 1 && e.r.error == ""
+    assert event(mut e,"repeat\tspace\t0") && !e.tr.playing
     assert event(mut e,"drop\t408\t230\t0\t$b")
     assert e.p.clips.len() == 2 && e.p.assets.len() == 2
     assert e.p.clips[1].track == 2
     let original = std.json.encode(e.p)
+    let missing = e.p.clone()
+    missing.assets[0].path = std.path.join(root,"missing.wav")
+    e.replace(move missing,file)
+    assert e.r.error != ""
+    dispatch(mut e,"listen",0)
+    assert e.preview == 0 && !e.tr.playing
+    import_files(mut e,a,0,0)
+    assert e.r.error == "" && e.p.assets[0].path == a
+    dispatch(mut e,"undo",0)
+    assert e.r.error != "" && e.p.assets[0].path != a
+    dispatch(mut e,"redo",0)
+    assert e.r.error == "" && e.p.assets[0].path == a
+    e.asset = e.p.assets[1].id
     dispatch(mut e,"preview",0)
     assert e.preview != 0 && e.r.voices.len() == 1
     dispatch(mut e,"listen",0)

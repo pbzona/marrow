@@ -150,7 +150,8 @@ pub fn edit_command(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Med
     match cmd {
         "bpm" => {
             e.p.bpm = number("Project BPM",e.p.bpm,20.0,400.0)
-            e.tr.seek(frame(at,e.p.bpm,48000))
+            e.tr.tempo(before.bpm,e.p.bpm)
+            e.parked.tempo(before.bpm,e.p.bpm)
         },
         "name" => e.p.name = field("Project name",e.p.name),
         "master" => e.p.master = number("Master • dB",e.p.master,-90.0,24.0),

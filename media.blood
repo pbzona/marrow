@@ -45,10 +45,14 @@ pub fn Pool.read(mut pool: Pool,path: str,derived: str) -> Option<Asset> needs {
 }
 
 pub fn Pool.insert(mut pool: Pool,mut p: Project,path: str,parent: u64) -> u64 needs { Media } {
+    let size = pool.bank.len()
     let .Some(a) = pool.read(path,"") else { return 0 }
     for old in mut p.assets {
         if old.hash == a.hash {
-            if old.frames == a.frames && old.rate == a.rate && old.path != a.path {
+            if old.frames == a.frames && old.rate == a.rate && pool.bank.len() > size {
+                // A formerly missing asset was explicitly supplied again.
+                old.path = path.clone()
+            } else if old.frames == a.frames && old.rate == a.rate && old.path != a.path {
                 pool.error = "Already in library • use Relink to change its path"
             }
             return old.id
@@ -61,14 +65,21 @@ pub fn Pool.insert(mut pool: Pool,mut p: Project,path: str,parent: u64) -> u64 n
 }
 
 pub fn Pool.restore(mut pool: Pool,p: Project) needs { Media } {
+    pool.refresh_paths(Map.new(),p)
+}
+
+// A relink can be undone while the replacement PCM is still resident.
+// Only revalidate paths that changed, then rebuild all affected indices.
+pub fn Pool.refresh_paths(mut pool: Pool,previous: Map<u64,str>,p: Project) needs { Media } {
     for a in p.assets {
+        if (previous.get(a.id) ?? "") == a.path { continue }
+        let slot = find_sample(pool.bank,a.hash)
+        if slot < pool.bank.len() { let _ = pool.bank.try_remove(slot) }
+        let size = pool.bank.len()
         if pool.read(a.path,"") is .Some(actual) {
             if actual.hash != a.hash || actual.rate != a.rate || actual.frames != a.frames {
                 pool.error = "File changed • relink ${a.label}"
-                if actual.hash == a.hash {
-                    let i = find_sample(pool.bank,a.hash)
-                    if i < pool.bank.len() { let _ = pool.bank.try_remove(i) }
-                }
+                if pool.bank.len() > size { let _ = pool.bank.try_pop() }
             }
         }
     }

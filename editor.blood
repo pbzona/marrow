@@ -121,8 +121,10 @@ priv fn Editor.audition(mut e: Editor,asset: u64,first: u64,end: u64,sync: bool)
         for t in p.tracks { if t.solo { solo = true } }
         p.tracks.push(Track { id: p.next,name: "Preview",color: 0,solo })
         p.clips.push(Clip { id: p.next+1, asset: a.id, track: p.next, tick: at, first, end, target })
+        let audition = plan(p,e.pool.bank,sync)
+        if audition.error != "" { e.status = audition.error.clone(); return }
         if e.preview == 0 { e.parked = e.tr }
-        e.r = plan(p,e.pool.bank,sync)
+        e.r = move audition
         e.pending_warp = false
         e.preview = a.id
         e.tr.seek(e.r.left)

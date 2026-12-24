@@ -47,3 +47,10 @@ pub fn Transport.wrap(mut tr: Transport, left: u64, right: u64) {
 pub fn Transport.fail_device(mut tr: Transport) {
     tr.pause()
 }
+
+// Retiming must not turn the instantaneous playback position into a new cue.
+pub fn Transport.tempo(mut tr: Transport,old: f64,next: f64) {
+    if old == next { return }
+    tr.position = std.f64.round(tr.position.to_f64()*old/next).to_u64()
+    tr.cue = std.f64.round(tr.cue.to_f64()*old/next).to_u64()
+}

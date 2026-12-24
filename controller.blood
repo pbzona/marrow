@@ -49,8 +49,17 @@ pub fn dispatch(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Discove
         },
         "side" => { e.collapsed = !e.collapsed; Desktop.save(if e.collapsed { 1 } else { 0 }) },
         "undo" | "redo" => {
+            let paths: Map<u64,str> = Map.new()
+            for a in e.p.assets { paths.insert(a.id,a.path.clone()) }
+            let bpm = e.p.bpm
             let ok = if cmd == "undo" { e.history.undo(mut e.p) } else { e.history.redo(mut e.p) }
             if ok {
+                // History can rewind the ID allocator. Never paste content
+                // from an undone import onto a newly reused asset/track ID.
+                e.clipboard.retain { c => (e.p.assets.any { a => a.id == c.asset }) && (e.p.tracks.any { t => t.id == c.track }) }
+                e.pool.refresh_paths(paths,e.p)
+                e.tr.tempo(bpm,e.p.bpm)
+                e.parked.tempo(bpm,e.p.bpm)
                 let found = false
                 for a in e.p.assets { if a.id == e.asset { found = true } }
                 if !found { e.asset = if e.p.assets.is_empty() { 0 } else { e.p.assets[0].id } }
@@ -196,7 +205,16 @@ pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery
     }
     if text.starts_with("key\tescape") && e.drag.action != "" { e.drag = Hit {}; return true }
     if text == "close" { e.flush(); return !discard_ok(e) }
-    if parts.len() == 3 && (parts[0] == "key" || (parts[0] == "repeat" && parts[1] != "c")) { dispatch(mut e,shortcut(parts[1],std.num.parse_u64(parts[2]) ?? 0),0) }
+    if parts.len() == 3 && (parts[0] == "key" || parts[0] == "repeat") {
+        let cmd = shortcut(parts[1],std.num.parse_u64(parts[2]) ?? 0)
+        if parts[0] == "repeat" {
+            match cmd {
+                "left" | "right" | "in" | "out" | "prevFrame" | "nextFrame" | "prevGrid" | "nextGrid" => (),
+                _ => return true
+            }
+        }
+        dispatch(mut e,cmd,0)
+    }
     if parts.len() < 4 { return true }
     let x = std.num.parse_f64(parts[1]) ?? 0.0
     let y = std.num.parse_f64(parts[2]) ?? 0.0
