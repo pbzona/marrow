@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 from pathlib import Path
 import struct
 import subprocess
@@ -113,6 +114,27 @@ class RoundTrip(unittest.TestCase):
         self.doc["blocks"][0]["pattern"] = 9999
         self.save()
         self.reject_render("Invalid or unreadable project")
+
+    def test_track_pitch_changes_frequency_without_moving_clip_or_pattern(self):
+        tone = [(round(8000 * math.sin(2 * math.pi * 220 * i / 48000)),) for i in range(48000)]
+        asset = write_asset(self.mono, 5, 48000, tone)
+        self.doc["tracks"][0]["pitch"] = 12
+        self.doc["tracks"][1]["pitch"] = -12
+        self.doc.update(assets=[asset], next=10,
+                        clips=[dict(id=6, track=1, asset=5, tick=0, end=48000),
+                               dict(id=7, track=3, asset=5, tick=1920, end=48000)],
+                        kit=dict(pads=[dict(asset=5, end=48000)] + [{}] * 15),
+                        patterns=[dict(id=8, notes=[dict(pad=0, step=0)])],
+                        blocks=[dict(id=9, pattern=8, track=2, tick=3840)])
+        self.save()
+        self.cli("render", self.project, self.output)
+        with wave.open(str(self.output), "rb") as wav:
+            self.assertEqual(wav.getnframes(), 192000)
+            for start, hz in [(0, 440), (48000, 220), (96000, 110)]:
+                wav.setpos(start + 12000)
+                samples = [l for l, r in struct.iter_unpack("<hh", wav.readframes(24000))]
+                crossings = sum(a < 0 <= b for a, b in zip(samples, samples[1:]))
+                self.assertAlmostEqual(crossings * 2, hz, delta=4)
 
     def test_resample_trim_and_overlap(self):
         self.check_mix(list(expected_mix()))

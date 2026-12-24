@@ -240,7 +240,7 @@ pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery
                 if e.drag.action == "slip" {
                     let previous = e.warp.draft.first
                     move_slip(mut e,px,flags)
-                    if e.warp.draft.first != previous && e.warp.draft.preserve && e.tr.playing {
+                    if e.warp.draft.first != previous && e.p.needs_pcm(e.warp.draft) && e.tr.playing {
                         e.warp.slip_due = std.sys.Clock.now()+150000000
                         e.warp.preparing = false
                     }

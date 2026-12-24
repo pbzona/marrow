@@ -27,6 +27,7 @@ priv fn track_command(mut p: Project,cmd: str,id: u64) needs { Desktop } {
             "solo" => t.solo = !t.solo,
             "rename" => t.name = field("Track name",t.name),
             "volume" => t.gain = number("Track gain • dB",t.gain,-90.0,24.0),
+            "trackPitch" => t.pitch = number("Track pitch • semitones (0 resets)",t.pitch,-24.0,24.0),
             "pan" => t.pan = number("Pan • left −1 / right +1",t.pan,-1.0,1.0),
             "color" => t.color = match theme_tint(t.color) { SCARLET => 0xa79aff, 0xa79aff => 0xf5b266, 0xf5b266 => 0x74bafe, 0x74bafe => 0xeba4be, _ => SCARLET },
             _ => ()
@@ -179,10 +180,15 @@ pub fn edit_command(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Med
             if cmd == "delete" || cmd == "cut" { remove_clips(mut e.p,e.selected); e.selected.clear() }
         },
         "paste" => e.selected = paste(mut e.p,e.clipboard,snap(at,e.grid)),
-        "track" | "up" | "down" | "remove" | "mute" | "solo" | "volume" | "pan" | "rename" | "color" => track_command(mut e.p,cmd,id),
+        "track" | "up" | "down" | "remove" | "mute" | "solo" | "volume" | "pan" | "trackPitch" | "rename" | "color" => track_command(mut e.p,cmd,id),
         "artist" | "tags" | "source" | "key" | "tempo" | "stems" | "relink" => asset_command(mut e,cmd,id),
         "tab" | "search" | "browse" | "filter" | "next" | "bookmark" | "unmark" | "link" | "note" => library_command(mut e,cmd,id),
         _ => clip_command(mut e,cmd,id)
+    }
+    if cmd == "trackPitch" && e.preview == 0 && before.track_pitch(id) != e.p.track_pitch(id) {
+        commit_timing(mut e,before)
+        e.status = "Track pitch ${e.p.track_pitch(id)} st • 0 resets"
+        return
     }
     e.commit(before)
     if cmd == "relink" { e.rebuild() }

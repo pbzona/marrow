@@ -125,20 +125,20 @@ test "cache invalidates only for changes affecting derived samples" {
     let c = p.clips[0].clone()
     c.preserve = true
     c.target = 960
-    let base = segment(p,c,p.assets[0],0).key(c,p.assets[0])
+    let base = segment(p,c,p.assets[0],0).request(p,c,p.assets[0]).key
     c.gain = 6.0
-    assert segment(p,c,p.assets[0],0).key(c,p.assets[0]) == base
+    assert segment(p,c,p.assets[0],0).request(p,c,p.assets[0]).key == base
     c.pitch = -3.0
-    assert segment(p,c,p.assets[0],0).key(c,p.assets[0]) != base
+    assert segment(p,c,p.assets[0],0).request(p,c,p.assets[0]).key != base
     c.pitch = 0.0
     c.first = 0
-    assert segment(p,c,p.assets[0],0).key(c,p.assets[0]) != base
+    assert segment(p,c,p.assets[0],0).request(p,c,p.assets[0]).key != base
     c.first = 1
     p.bpm = 115.0
-    assert segment(p,c,p.assets[0],0).key(c,p.assets[0]) != base
+    assert segment(p,c,p.assets[0],0).request(p,c,p.assets[0]).key != base
     p.bpm = 120.0
     p.assets[0].hash = "other"
-    assert segment(p,c,p.assets[0],0).key(c,p.assets[0]) != base
+    assert segment(p,c,p.assets[0],0).request(p,c,p.assets[0]).key != base
 }
 
 test "render exact block edge and linear fade endpoints" {
@@ -202,7 +202,7 @@ test "preserve only invalidates adjacent segments and reads their exact cached l
     c.markers = [Marker { source: 1,tick: 2 },Marker { source: 3,tick: 4 }]
     for i in 0..3 {
         let seg = segment(p,c,p.assets[0],i)
-        b.push(Sample { key: seg.key(c,p.assets[0]),data: Vec.filled<f32>((seg.stop-seg.start)*2,i.to_f32()) })
+        b.push(Sample { key: seg.request(p,c,p.assets[0]).key,data: Vec.filled<f32>((seg.stop-seg.start)*2,i.to_f32()) })
     }
     p.clips[0] = c.clone()
     let r = plan(p,b,false)
@@ -211,7 +211,7 @@ test "preserve only invalidates adjacent segments and reads their exact cached l
     let _ = render(r,b,124,mut out)
     assert out[0] == 1.0 && out[2] == 2.0
     c.slide(0,3,0)
-    for i in 0..3 { assert (find_sample(b,segment(p,c,p.assets[0],i).key(c,p.assets[0])) < b.len()) == (i == 2) }
+    for i in 0..3 { assert (find_sample(b,segment(p,c,p.assets[0],i).request(p,c,p.assets[0]).key) < b.len()) == (i == 2) }
     p.clips[0] = move c
     assert plan(p,b,false).error != ""
 }

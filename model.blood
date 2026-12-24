@@ -18,7 +18,7 @@ pub struct Asset {
 @derive(std.Json)
 pub struct Track {
     pub id: u64, pub name: str, pub color: u64
-    pub gain: f64 = 0.0, pub pan: f64 = 0.0, pub mute: bool = false, pub solo: bool = false
+    pub gain: f64 = 0.0, pub pan: f64 = 0.0, pub pitch: f64 = 0.0, pub mute: bool = false, pub solo: bool = false
 }
 
 @derive(Copy, std.Json)

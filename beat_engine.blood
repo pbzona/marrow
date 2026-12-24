@@ -1,13 +1,18 @@
 namespace marrow
 
-// Resolve each pad once per plan, not once per hit in every repeat.
+// Resolve pads when the track tuning changes, never per hit or repeat.
 @derive(Copy)
 priv struct PadSound {
+    first: u64 = 0, end: u64 = 0, pending: bool = false
     slot: u64 = 0, rate: f64 = 0.0, frames: u64 = 0
     left: f64 = 0.0, right: f64 = 0.0
 }
 
 priv fn resolve_pad(p: Project,bank: Vec<Sample>,pad: Pad) -> PadSound {
+    track_pad(p,bank,pad,0.0)
+}
+
+priv fn track_pad(p: Project,bank: Vec<Sample>,pad: Pad,pitch: f64) -> PadSound {
     if pad.asset == 0 || pad.end <= pad.first { return PadSound {} }
     for a in p.assets {
         if a.id != pad.asset { continue }
@@ -16,8 +21,18 @@ priv fn resolve_pad(p: Project,bank: Vec<Sample>,pad: Pad) -> PadSound {
         let rate = a.rate.to_f64()/48000.0 * pad.speed * std.f64.pow(2.0,pad.pitch/12.0)
         if rate <= 0.0 { break }
         let frames = std.num.max<u64>(1,std.f64.round((pad.end-pad.first).to_f64()/rate).to_u64())
+        let first = pad.first
+        let end = pad.end
+        if pitch != 0.0 {
+            let req = shift_request(a,pad.first,pad.end,pitch,0)
+            slot = find_sample(bank,req.key)
+            if slot == bank.len() || bank[slot].data.len()/2 != req.frames { return PadSound { pending: true } }
+            first = 0
+            end = req.frames
+            rate = req.frames.to_f64()/frames.to_f64()
+        }
         let gain = std.f64.pow(10.0,(p.master+pad.gain)/20.0)
-        return PadSound { slot,rate,frames,
+        return PadSound { slot,rate,frames,first,end,
             left: gain*std.num.min(1.0,1.0-pad.pan),right: gain*std.num.min(1.0,1.0+pad.pan) }
     }
     PadSound {}
@@ -26,7 +41,7 @@ priv fn resolve_pad(p: Project,bank: Vec<Sample>,pad: Pad) -> PadSound {
 priv fn pad_hit(pad: Pad,sound: PadSound,index: u64,start: u64,velocity: u64) -> Voice {
     let stop = start + std.num.min(sound.frames,std.u64.MAX-start)
     let gain = velocity.to_f64()/127.0
-    let seg = Region { slot: sound.slot,start,stop,first: pad.first,end: pad.end }
+    let seg = Region { slot: sound.slot,start,stop,first: sound.first,end: sound.end }
     Voice { clip: 0,pad: index,choke: pad.choke,start,stop,regions: [seg],
         rate: sound.rate,reverse: pad.reverse,attack: pad.attack*48,release: pad.decay*48,
         left: (sound.left*gain).to_f32(),right: (sound.right*gain).to_f32() }
@@ -79,7 +94,7 @@ priv fn schedule(mut mix: BeatMix,mut out: Plan,p: Project,pat: Pattern,tick: u6
         let play = audible && audible_pad(pad,mix.solo)
         let sound = mix.sounds[n.pad]
         if sound.frames == 0 && (play || validate_all) {
-            out.error = "Missing audio: pad ${n.pad+1} ${pad.name}"
+            out.error = if sound.pending { "Transform not ready: pad ${n.pad+1}" } else { "Missing audio: pad ${n.pad+1} ${pad.name}" }
             continue
         }
         if !play { continue }
@@ -128,11 +143,17 @@ pub fn pattern_plan(p: Project,pat: Pattern,bank: Vec<Sample>,stem: u64) -> Plan
 
 priv fn add_blocks(mut out: Plan,p: Project,bank: Vec<Sample>,solo: bool,validate_all: bool) {
     let mix = beat_mix(p,bank)
+    let pitch: f64 = 0.0
     for b in p.blocks {
         for pat in p.patterns {
             if pat.id != b.pattern { continue }
             for t in p.tracks {
                 if t.id != b.track { continue }
+                if t.pitch != pitch {
+                    pitch = t.pitch
+                    mix.sounds.clear()
+                    for pad in p.kit.pads { mix.sounds.push(track_pad(p,bank,pad,pitch)) }
+                }
                 let audible = !t.mute && (!solo || t.solo)
                 schedule(mut mix,mut out,p,pat,b.tick,b.repeats,audible,validate_all,std.f64.pow(10.0,t.gain/20.0),t.pan)
                 break

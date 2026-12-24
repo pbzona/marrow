@@ -133,6 +133,10 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     dispatch(mut e,"stop",0)
     assert e.preview == 0 && std.json.encode(e.p) == original
     draw(mut e)
+    for track in e.p.tracks {
+        let knob = control(e,"trackPitch",track.id)
+        assert timeline_hit(e,knob.x+8.0,knob.y+9.0,0,false).action == "trackPitch"
+    }
     assert event(mut e,"down\t450\t150\t0")
     assert event(mut e,"drag\t502\t150\t0")
     draw(mut e)

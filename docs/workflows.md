@@ -77,6 +77,8 @@ A note cutoff can shorten a sound. To make audio last longer, [stretch a clip](#
 3. Name this pattern `Keys`. Assign a melodic chop to an unused pad via **Browse chops**, then trigger it on step **1**. Try a second hit on **9** and use **To next** on the first if the tails overlap.
 4. Click **Place at playhead**. Marrow creates another track at the same position. Set its repeats, then use each track's **M** and **S** to check the parts separately. Adjust track gain and pan. To place a block on an existing track instead, leave Kit with **Esc** and drag the pattern badge onto that lane.
 
+**Tune one layer:** Click **Pitch** under the track gain. Enter semitones from −24 to 24. Try `-12` for an octave down, `7` for a fifth up or `0.25` for 25 cents up. Enter `0` to reset. The shift applies to every clip and pattern block on that track, including repeats. A linked copy on another track keeps its own tuning. Timing stays fixed. Wait for FFmpeg processing to finish before exporting.
+
 **Make a fill:** Select a block and press **⌘D**. The copy follows all repeats and still shares the original notes. Select the copy, choose **Make independent**, set **Repeats** to **1**, then double-click to edit just that pattern. Pad assignments remain shared.
 
 **Keep the first kit's sound while using another:** Save the project and use **Save kit** for the preset. In Kit, use **WAV** to render one pattern cycle. Import the WAV onto an audio track at the original start, duplicate it for the required repeats, then mute the old pattern track to avoid doubling. Repeat for any other patterns whose sounds you want to keep. Now use **Load kit**. The audio clips keep their sound when pads change.

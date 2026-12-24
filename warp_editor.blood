@@ -41,7 +41,7 @@ priv fn closest(w: WarpView,c: Clip,x: f64,width: f64,duration: u64) -> u64 {
 // document edit. During Preserve gestures the previous mix keeps playing.
 priv fn audition_pin(mut e: Editor,initial: bool) {
     let c = e.warp.draft
-    if c.preserve || e.preview != 0 { return }
+    if e.pending_warp || e.p.needs_pcm(c) || e.preview != 0 { return }
     let i = e.warp.index
     for voice in mut e.r.voices {
         if voice.clip != c.id { continue }
@@ -120,7 +120,7 @@ pub fn finish_draft(mut e: Editor,accept: bool) needs { Device, Media, std.sys.C
     if !accept {
         if stretching { e.status = "Stretch cancelled"; return }
         if temporary { e.pool.prepare(e.p,false) }
-        if temporary || !draft.preserve { e.publish(); e.flush() }
+        if temporary || !e.p.needs_pcm(draft) { e.publish(); e.flush() }
         e.status = if slipping { "Slip cancelled" } else { "Warp cancelled" }
         return
     }

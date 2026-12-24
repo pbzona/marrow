@@ -237,12 +237,14 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         button(mut hits,sx+116.0,y+4.0,25.0,"S","solo",t.id,t.solo)
         button(mut hits,sx+1.0,y+32.0,70.0,"${t.gain} dB","volume",t.id,false)
         button(mut hits,sx+75.0,y+32.0,66.0,"P ${t.pan}","pan",t.id,false)
-        for j in 0..4 {
-            let name = match j { 0 => "↑", 1 => "↓", 2 => "Tint", _ => "×" }
-            let action = match j { 0 => "up", 1 => "down", 2 => "color", _ => "remove" }
-            label(sx+8.0+j.to_f64()*35.0,y+63.0,29.0,theme_tint(t.color),name)
-            hit(mut hits,sx+j.to_f64()*35.0,y+59.0,35.0,25.0,action,t.id)
+        button(mut hits,sx+1.0,y+59.0,79.0,"Pitch ${t.pitch}","trackPitch",t.id,t.pitch != 0.0)
+        for j in 0..3 {
+            let name = match j { 0 => "↑", 1 => "↓", _ => "×" }
+            let action = match j { 0 => "up", 1 => "down", _ => "remove" }
+            label(sx+87.0+j.to_f64()*20.0,y+63.0,16.0,theme_tint(t.color),name)
+            hit(mut hits,sx+82.0+j.to_f64()*20.0,y+59.0,20.0,25.0,action,t.id)
         }
+        hit(mut hits,sx-5.0,y,6.0,87.0,"color",t.id)
         box(x,y+87.0,e.w-x,1.0,KEY)
         for original in e.p.clips {
             let c = e.warp.show(original)
@@ -346,9 +348,9 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         let c = e.warp.draft
         let m = c.markers[e.warp.index]
         let t = c.tick+m.tick
-        let timing = if c.preserve { "Preserve on release" } else { "Rate • live" }
+        let timing = if e.p.needs_pcm(c) || e.pending_warp { "Process on release" } else { "Rate • live" }
         "Source frame ${m.source}    →    ${t/3840+1}.${t/960%4+1} + ${t%960} ticks      $timing     •     ⇧ free    Esc cancel"
-    } else if e.pending_warp { "Preserving pitch • playing previous timing until ready" } else if e.pool.error != "" { e.pool.error.clone() } else if e.r.error != "" { e.r.error.clone() } else { e.status.clone() }
+    } else if e.pending_warp { "Processing audio • playing previous mix until ready" } else if e.pool.error != "" { e.pool.error.clone() } else if e.r.error != "" { e.r.error.clone() } else { e.status.clone() }
     if e.transfer.job != 0 {
         button(mut hits,e.w-456.0,e.h-30.0,216.0,"↓ YouTube import • Cancel","stopDownload",0,false)
     }

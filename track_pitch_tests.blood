@@ -1,0 +1,76 @@
+namespace marrow
+
+test "track pitch persists at fractional semitones and defaults to neutral for old tracks" {
+    let p = fresh()
+    p.tracks[0].pitch = -2.25
+    let .Ok(copy) = try std.json.decode<Project>(std.json.encode(p)) else { assert false; return }
+    assert copy.valid() && copy.track_pitch(1) == -2.25 && copy.track_pitch(2) == 0.0
+    let .Ok(old) = try std.json.decode<Track>("{\"id\":1,\"name\":\"Old\",\"color\":0}") else { assert false; return }
+    assert old.pitch == 0.0
+    p.tracks[0].pitch = 24.1
+    assert !p.valid()
+}
+
+test "track pitch stacks with Preserve and leaves warped Rate timing and source trims intact" {
+    let p = pad_project()
+    p.tracks[0].pitch = 3.5
+    let c = p.clips[0].clone()
+    c.first = 12000
+    c.target = 1920
+    c.markers = [Marker { source: 36000,tick: 480 }]
+    let bank = pad_bank()
+    p.clips[0] = c.clone()
+    assert plan(p,bank,false).error.contains("Transform not ready")
+    for i in 0..2 {
+        let seg = segment(p,c,p.assets[0],i)
+        let req = seg.request(p,c,p.assets[0])
+        assert req.pitch == 3.5 && req.frames == seg.end-seg.first
+        bank.push(Sample { key: req.key.clone(),data: Vec.filled<f32>(req.frames*2,0.5) })
+    }
+    let r = export_plan(p,bank,false)
+    assert r.error == "" && r.voices[0].stop == 72000
+    assert r.voices[0].regions[0].stop == 36000 && r.voices[0].regions[0].end == 24000
+    assert p.clips[0].first == 12000 && !p.clips[0].preserve
+    c.preserve = true
+    c.pitch = -5.0
+    let req = segment(p,c,p.assets[0],0).request(p,c,p.assets[0])
+    assert req.pitch == -1.5 && req.frames == 12000
+}
+
+test "a pitched block keeps pad rate timing, reverse and gates without retuning linked copies or Kit" {
+    let p = drum_project()
+    p.kit.pads[0] = Pad { asset: 6,first: 1000,end: 11000,reverse: true,pitch: 12.0 }
+    p.patterns[0].notes = [BeatNote { pad: 0,step: 0,gate: 100 }]
+    p.blocks = [BeatBlock { id: 7,pattern: 5,track: 1,tick: 0 },BeatBlock { id: 8,pattern: 5,track: 2,tick: 3840 }]
+    p.tracks[0].pitch = 7.0
+    let bank = drum_bank()
+    assert export_plan(p,bank,false).error.contains("Transform not ready")
+    let req = shift_request(p.assets[0],1000,11000,7.0,0)
+    bank.push(Sample { key: req.key.clone(),data: Vec.filled<f32>(20000,0.5) })
+    let r = plan(p,bank,false)
+    assert r.error == "" && r.voices.len() == 2
+    assert r.voices[0].stop == 2500 && r.voices[0].reverse && r.voices[0].rate == 2.0
+    assert r.voices[0].regions[0].slot == 1 && r.voices[0].regions[0].first == 0
+    assert r.voices[1].regions[0].slot == 0 && r.voices[1].regions[0].first == 1000
+    assert pattern_plan(p,p.patterns[0],bank,16).voices[0].regions[0].slot == 0
+}
+
+test "slip never writes native source offsets into pending or shifted PCM" {
+    let e = editor()
+    e.p = pad_project()
+    e.p.clips[0].first = 12000
+    e.p.clips[0].end = 36000
+    e.p.tracks[0].pitch = 4.0
+    let req = shift_request(e.p.assets[0],12000,36000,4.0,0)
+    e.pool.bank = pad_bank()
+    e.pool.bank.push(Sample { key: req.key.clone(),data: Vec.filled<f32>(48000,0.5) })
+    e.r = plan(e.p,e.pool.bank,false)
+    for pending in [false,true] {
+        e.pending_warp = pending
+        if pending { e.p.tracks[0].pitch = 0.0 }
+        e.warp.draft = e.p.clips[0].clone()
+        move_slip(mut e,-52.0,1)
+        assert e.warp.draft.first == 36000
+        assert e.r.voices[0].regions[0].first == 0 && e.r.voices[0].regions[0].end == 24000
+    }
+}

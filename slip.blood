@@ -41,10 +41,10 @@ priv fn slip_nudge_delta(g: SlipGrid,first: u64,right: bool) -> i64 {
     delta
 }
 
-priv fn slip_message(c: Clip,delta: i64) -> str {
+priv fn slip_message(p: Project,c: Clip,delta: i64) -> str {
     if delta == 0 { return "Source limit or no movement • trim the clip to leave room to slip" }
     let sign = if delta > 0 { "+" } else { "" }
-    let sound = if c.preserve { "Preserve • hold to audition" } else { "Live" }
+    let sound = if p.needs_pcm(c) { "Hold to audition" } else { "Live" }
     "Slip  $sign$delta frames    •    In ${c.first}    Out ${c.end}    •    $sound    ⇧ free    Esc cancel"
 }
 
@@ -60,7 +60,7 @@ priv fn nudge(mut e: Editor,right: bool,by_grid: bool) needs { Media,Device,std.
             let grid = slip_grid(a,e.p.bpm,if by_grid { e.grid } else { 0 })
             let shift = slip_nudge_delta(grid,c.first,right)
             let delta = c.slip(a.frames,shift)
-            let message = slip_message(c,delta)
+            let message = slip_message(e.p,c,delta)
             if delta != 0 {
                 let before = e.p.clone()
                 e.p.clips[i] = move c
@@ -88,8 +88,9 @@ pub fn move_slip(mut e: Editor,x: f64,mods: u64) {
             }
             let change = first-e.warp.draft.first.to_i64()
             let changed = e.warp.draft.slip(a.frames,change)
-            e.status = slip_message(e.warp.draft,e.warp.draft.first.to_i64()-c.first.to_i64())
-            if changed == 0 || c.preserve { return }
+            e.status = slip_message(e.p,e.warp.draft,e.warp.draft.first.to_i64()-c.first.to_i64())
+            // Pending playback can still refer to the previous pitch's trimmed buffer.
+            if changed == 0 || e.pending_warp || e.p.needs_pcm(c) { return }
             for voice in mut e.r.voices {
                 if voice.clip != id { continue }
                 for i in 0..voice.regions.len() {

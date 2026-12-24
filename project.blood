@@ -18,7 +18,7 @@ pub fn Project.valid(p: Project) -> bool {
     let tracks: Set<u64> = Set.new()
     let sizes: Map<u64,u64> = Map.new()
     for t in p.tracks {
-        if t.id == 0 || t.id >= p.next || !ids.insert(t.id) || t.pan < -1.0 || t.pan > 1.0 || t.gain < -90.0 || t.gain > 24.0 { return false }
+        if t.id == 0 || t.id >= p.next || !ids.insert(t.id) || !(t.pitch >= -24.0 && t.pitch <= 24.0) || t.pan < -1.0 || t.pan > 1.0 || t.gain < -90.0 || t.gain > 24.0 { return false }
         let _ = tracks.insert(t.id)
     }
     for a in p.assets {

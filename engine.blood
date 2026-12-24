@@ -77,22 +77,42 @@ pub fn segment(p: Project,c: Clip,a: Asset,i: u64) -> Region {
     Region { first: left.source, end: right.source, start, stop }
 }
 
-pub fn Region.key(seg: Region,c: Clip,a: Asset) -> str {
-    "stretch-1:${a.hash}:${seg.first}:${seg.end}:${seg.stop-seg.start}:${c.pitch}"
+pub fn Project.track_pitch(p: Project,id: u64) -> f64 {
+    for t in p.tracks { if t.id == id { return t.pitch } }
+    0.0
+}
+
+pub fn Project.needs_pcm(p: Project,c: Clip) -> bool {
+    transformed(c) || p.track_pitch(c.track) != 0.0
+}
+
+// Rate clips and pads still resample at their own speed. Shift their trimmed
+// source at natural length first. Preserve clips combine both pitches in one pass.
+pub struct Transform { pub pitch: f64, pub frames: u64, pub key: str }
+
+pub fn shift_request(a: Asset,first: u64,end: u64,pitch: f64,target: u64) -> Transform {
+    let frames = if target != 0 { target } else { std.num.max<u64>(1,((end-first)*48000+a.rate/2)/a.rate) }
+    Transform { pitch,frames,key: "stretch-1:${a.hash}:$first:$end:$frames:$pitch" }
+}
+
+pub fn Region.request(seg: Region,p: Project,c: Clip,a: Asset) -> Transform {
+    shift_request(a,seg.first,seg.end,c.pitch+p.track_pitch(c.track),if c.preserve { seg.stop-seg.start } else { 0 })
 }
 
 priv fn regions(p: Project,c: Clip,a: Asset,bank: Vec<Sample>) -> Vec<Region> {
     let result = Vec.with_capacity<Region>(c.markers.len()+1)
     let original = find_sample(bank,a.hash)
     if original == bank.len() || bank[original].data.len()/2 != a.frames { return [] }
+    let prepared = p.needs_pcm(c)
     for i in 0..=c.markers.len() {
         let seg = segment(p,c,a,i)
         seg.slot = original
-        if transformed(c) {
-            seg.slot = find_sample(bank,seg.key(c,a))
-            if seg.slot == bank.len() || bank[seg.slot].data.len()/2 != seg.stop-seg.start { return [] }
+        if prepared {
+            let req = seg.request(p,c,a)
+            seg.slot = find_sample(bank,req.key)
+            if seg.slot == bank.len() || bank[seg.slot].data.len()/2 != req.frames { return [] }
             seg.first = 0
-            seg.end = seg.stop-seg.start
+            seg.end = req.frames
         }
         result.push(seg)
     }
@@ -128,7 +148,7 @@ priv fn build_plan(p: Project, bank: Vec<Sample>, looping: bool, validate_all: b
                 if !audible && !validate_all { break }
                 let pieces = regions(p,c,a,bank)
                 if pieces.is_empty() {
-                    out.error = if transformed(c) && find_sample(bank,a.hash) < bank.len() { "Transform not ready: ${a.label}" } else { "Missing audio: ${a.label}" }
+                    out.error = if p.needs_pcm(c) && find_sample(bank,a.hash) < bank.len() { "Transform not ready: ${a.label}" } else { "Missing audio: ${a.label}" }
                     break
                 }
                 if !audible { break }

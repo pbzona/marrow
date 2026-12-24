@@ -88,6 +88,12 @@ priv fn Pool.queue(mut pool: Pool,a: Asset,key: str,kind: u64,first: u64,end: u6
     pool.jobs.push(Job { id, kind, asset: a.id, key: key.clone() })
 }
 
+priv fn Pool.require_shift(mut pool: Pool,mut wanted: Set<str>,a: Asset,first: u64,end: u64,req: Transform) needs { Media } {
+    if wanted.insert(req.key.clone()) && find_sample(pool.bank,req.key) == pool.bank.len() {
+        pool.queue(a,req.key,0,first,end,req.frames,req.pitch)
+    }
+}
+
 pub fn Pool.prepare(mut pool: Pool,p: Project,analyze: bool) needs { Media } {
     // Append only while the previous plan may still hold bank indices.
     let wanted: Set<str> = Set.new()
@@ -95,14 +101,31 @@ pub fn Pool.prepare(mut pool: Pool,p: Project,analyze: bool) needs { Media } {
         if find_sample(pool.bank,a.hash) == pool.bank.len() { continue }
         if analyze && !a.analyzed { pool.queue(a,"analysis:${a.hash}",1,0,a.frames,0,0.0) }
         for c in p.clips {
-            if c.asset != a.id || !transformed(c) { continue }
+            if c.asset != a.id || !p.needs_pcm(c) { continue }
             for i in 0..=c.markers.len() {
                 let seg = segment(p,c,a,i)
-                let key = seg.key(c,a)
-                if wanted.insert(key.clone()) && find_sample(pool.bank,key) == pool.bank.len() {
-                    pool.queue(a,key,0,seg.first,seg.end,seg.stop-seg.start,c.pitch)
+                pool.require_shift(mut wanted,a,seg.first,seg.end,seg.request(p,c,a))
+            }
+        }
+    }
+    // Schedule only pads actually referenced by a pitched arrangement block.
+    for b in p.blocks {
+        let pitch = p.track_pitch(b.track)
+        if pitch == 0.0 { continue }
+        for pat in p.patterns {
+            if pat.id != b.pattern { continue }
+            let seen: Set<u64> = Set.new()
+            for n in pat.notes {
+                if !seen.insert(n.pad) || n.pad >= p.kit.pads.len() { continue }
+                let pad = p.kit.pads[n.pad]
+                if pad.asset == 0 { continue }
+                for a in p.assets {
+                    if a.id != pad.asset || find_sample(pool.bank,a.hash) == pool.bank.len() { continue }
+                    pool.require_shift(mut wanted,a,pad.first,pad.end,shift_request(a,pad.first,pad.end,pitch,0))
+                    break
                 }
             }
+            break
         }
     }
     for j in pool.jobs { if j.kind == 0 && !wanted.contains(j.key) { Media.cancel(j.id) } }

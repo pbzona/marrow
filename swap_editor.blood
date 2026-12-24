@@ -106,13 +106,13 @@ priv fn request_candidate(mut e: Editor) needs { Device, Media } {
         return
     }
     e.swap.draft = move draft
-    if e.swap.preserve {
+    if e.p.needs_pcm(e.swap.draft) {
         let seg = segment(e.p,e.swap.draft,asset,0)
-        let key = seg.key(e.swap.draft,asset)
-        if find_sample(e.pool.bank,key) == e.pool.bank.len() {
+        let req = seg.request(e.p,e.swap.draft,asset)
+        if find_sample(e.pool.bank,req.key) == e.pool.bank.len() {
             switch_voice(mut e)
-            e.swap.key = move key
-            e.swap.job = Media.job(asset.path,asset.hash,seg.first,seg.end,seg.stop-seg.start,e.swap.draft.pitch,0)
+            e.swap.key = req.key.clone()
+            e.swap.job = Media.job(asset.path,asset.hash,seg.first,seg.end,req.frames,req.pitch,0)
             e.swap.message = if e.swap.job == 0 { "Worker unavailable" } else { "Preparing B • listening to A" }
             return
         }
