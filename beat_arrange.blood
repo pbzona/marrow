@@ -1,0 +1,171 @@
+namespace marrow
+
+priv fn block_pattern(p: Project,id: u64) -> u64 {
+    for i in 0..p.patterns.len() { if p.patterns[i].id == id { return i } }
+    p.patterns.len()
+}
+
+// History can remove blocks or change the pattern referenced by a block.
+pub fn reconcile_blocks(mut e: Editor) {
+    if e.beat.pattern >= e.p.patterns.len() { e.beat.pattern = 0 }
+    if e.focus() == 0 && e.beat.selected != 0 {
+        for b in e.p.blocks {
+            if b.id != e.beat.selected { continue }
+            e.beat.pattern = block_pattern(e.p,b.pattern)
+            return
+        }
+    }
+    e.beat.selected = 0
+}
+
+// One projection for both the ghost and the actual drop. A move retains the
+// pointer's offset into the block, including when the left edge is offscreen.
+priv fn beat_drop(e: Editor) -> Option<BeatBlock> {
+    let track = e.lane(e.my)
+    if track == 0 || e.mx < e.origin() || e.mx >= e.w || !e.moved() { return .None }
+    let tick = e.tick(e.mx-e.dx)
+    let b = BeatBlock { id: e.p.next,pattern: e.drag.id,track,tick }
+    if e.drag.action == "beatBlock" {
+        for old in e.p.blocks {
+            if old.id == e.drag.id {
+                b.id = old.id
+                b.pattern = old.pattern
+                b.repeats = old.repeats
+                break
+            }
+        } else { return .None }
+    } else if e.drag.action != "beatBadge" { return .None }
+    let index = block_pattern(e.p,b.pattern)
+    if index == e.p.patterns.len() || tick > 1000000000 || tick+e.p.patterns[index].steps*240*b.repeats > 1000000000 { return .None }
+    .Some(b)
+}
+
+priv fn finish_beat_drop(mut e: Editor) needs { Device, Media, std.sys.Clock } {
+    let dest = beat_drop(e)
+    e.drag = Hit {}
+    let .Some(b) = dest else { return }
+    commit_beat_drop(mut e,b)
+}
+
+pub fn place_pattern(mut e: Editor) needs { Device, Media, std.sys.Clock } {
+    if e.beat.pattern >= e.p.patterns.len() || e.p.tracks.is_empty() { return }
+    let track = if (e.p.tracks.any { t => t.id == 3 }) { 3 } else { e.p.tracks[0].id }
+    let b = BeatBlock { id: e.p.next,pattern: e.p.patterns[e.beat.pattern].id,track,tick: e.now() }
+    commit_beat_drop(mut e,b)
+}
+
+priv fn commit_beat_drop(mut e: Editor,b: BeatBlock) needs { Device, Media, std.sys.Clock } {
+    let before = e.p.clone()
+    if b.id == e.p.next {
+        e.p.blocks.push(b)
+        e.p.next += 1
+    } else {
+        for i in 0..e.p.blocks.len() { if e.p.blocks[i].id == b.id { e.p.blocks[i] = b; break } }
+    }
+    e.commit(before)
+    if !(e.p.blocks.any { old => old.id == b.id }) { return }
+    e.selected.clear()
+    e.beat.selected = b.id
+    reconcile_blocks(mut e)
+}
+
+priv fn change_beat_block(mut p: Project,id: u64,cmd: str,repeats: u64) -> u64 {
+    for i in 0..p.blocks.len() {
+        let b = p.blocks[i]
+        if b.id != id { continue }
+        let index = block_pattern(p,b.pattern)
+        match cmd {
+            "beatRepeats" => if repeats > 0 && repeats <= 128 { p.blocks[i].repeats = repeats },
+            "beatFork" => {
+                let copy = duplicate_pattern(mut p,index)
+                p.blocks[i].pattern = p.patterns[copy].id
+            },
+            "dup" => {
+                let tick = b.tick+p.patterns[index].steps*240*b.repeats
+                p.blocks.push(BeatBlock { id: p.next,pattern: b.pattern,track: b.track,tick,repeats: b.repeats })
+                p.next += 1
+                return p.next-1
+            },
+            "delete" => { let _ = p.blocks.try_remove(i); return 0 },
+            _ => ()
+        }
+        return id
+    }
+    0
+}
+
+priv fn edit_beat_block(mut e: Editor,cmd: str) needs { Desktop, Device, Media, std.sys.Clock } {
+    let id = e.beat.selected
+    let repeats: u64 = 0
+    if cmd == "beatRepeats" {
+        e.flush()
+        for b in e.p.blocks {
+            if b.id == id { repeats = integer("Pattern repeats",b.repeats,1,128); break }
+        }
+    }
+    let before = e.p.clone()
+    let next = change_beat_block(mut e.p,id,cmd,repeats)
+    e.commit(before)
+    if next == 0 || (e.p.blocks.any { b => b.id == next }) { e.beat.selected = next }
+    reconcile_blocks(mut e)
+}
+
+priv fn beat_down(mut e: Editor,h: Hit,double: bool) needs { Desktop, Device, Media, std.sys.Clock } {
+    e.drag = Hit {}
+    e.dx = 0.0
+    e.down_x = e.mx
+    e.down_y = e.my
+    if h.action == "beatBlock" {
+        e.selected.clear()
+        e.beat.selected = h.id
+        reconcile_blocks(mut e)
+        if e.beat.selected == 0 { return }
+        if double { enter_kit(mut e); return }
+        for b in e.p.blocks { if b.id == h.id { e.dx = e.mx-e.x(b.tick); break } }
+        e.drag = h.clone()
+        e.status = "Pattern block   ·   Drag to move   ·   ⇧ free   ·   Double-click to edit"
+    } else if h.action == "beatBadge" || h.action == "beatEdit" {
+        let index = block_pattern(e.p,h.id)
+        if index == e.p.patterns.len() { return }
+        e.beat.pattern = index
+        if double || h.action == "beatEdit" { enter_kit(mut e); return }
+        e.drag = h.clone()
+        e.status = "Drag onto a lane   ·   ⇧ free   ·   Esc cancels"
+    } else if h.id == e.beat.selected {
+        let cmd = match h.action { "beatDup" => "dup", "beatDelete" => "delete", _ => h.action.clone() }
+        edit_beat_block(mut e,cmd)
+    }
+}
+
+pub fn beat_arrange_event(mut e: Editor,parts: Vec<str>) -> bool needs { Desktop, Device, Media, std.sys.Clock } {
+    if parts.is_empty() { return false }
+    let dragging = e.drag.action == "beatBlock" || e.drag.action == "beatBadge"
+    if dragging && (parts[0] == "resize" || parts[0] == "close" || (parts[0] == "key" && parts.len() >= 2 && parts[1] == "escape")) {
+        e.drag = Hit {}
+        return parts[0] != "close"
+    }
+    if parts.len() < 4 { return false }
+    let down = parts[0] == "down" || parts[0] == "double"
+    if !down && !(dragging && (parts[0] == "drag" || parts[0] == "up")) { return false }
+    let x = std.num.parse_f64(parts[1]) ?? 0.0
+    let y = std.num.parse_f64(parts[2]) ?? 0.0
+    let target = Hit {}
+    if down {
+        for h in e.hits {
+            if x >= h.x && x < h.x+h.w && y >= h.y && y < h.y+h.h { target = h.clone() }
+        }
+        if !target.action.starts_with("beat") {
+            match target.action {
+                "clip" | "asset" | "saved" | "seek" | "cueDrag" => e.beat.selected = 0,
+                _ => ()
+            }
+            return false
+        }
+    }
+    e.mx = x
+    e.my = y
+    e.free_drag = (std.num.parse_u64(parts[3]) ?? 0) & 1 != 0
+    if down { beat_down(mut e,target,parts[0] == "double") }
+    else if parts[0] == "up" { finish_beat_drop(mut e) }
+    true
+}

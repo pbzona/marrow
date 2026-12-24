@@ -19,7 +19,7 @@ priv fn track_command(mut p: Project,cmd: str,id: u64) needs { Desktop } {
         p.next += 1
     }
     if cmd == "up" || cmd == "down" { reorder(mut p,id,cmd == "up") }
-    if cmd == "remove" && dialog(4,"Delete track and its clips?","Undo restores this track.") == "yes" { delete_track(mut p,id) }
+    if cmd == "remove" && dialog(4,"Delete track, clips and pattern blocks?","Undo restores this track.") == "yes" { delete_track(mut p,id) }
     for t in mut p.tracks {
         if t.id != id { continue }
         match cmd {
@@ -145,6 +145,10 @@ priv fn library_command(mut e: Editor,cmd: str,id: u64) needs { Desktop, Discove
 }
 
 pub fn edit_command(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Media, Discovery, std.sys.Clock } {
+    if (cmd == "dup" || cmd == "delete") && e.focus() == 0 && e.beat.selected != 0 {
+        edit_beat_block(mut e,cmd)
+        return
+    }
     let before = e.p.clone()
     let at = e.now()
     match cmd {

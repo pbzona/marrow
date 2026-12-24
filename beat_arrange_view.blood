@@ -1,0 +1,65 @@
+namespace marrow
+
+pub fn draw_beat_badge(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
+    if e.focus() != 0 || e.beat.pattern >= e.p.patterns.len() { return }
+    let row = e.h-69.0
+    let pattern = e.p.patterns[e.beat.pattern]
+    button(mut hits,14.0,row,220.0,"⠿  ${pattern.name}   ·   ${pattern.steps} steps","beatBadge",pattern.id,true)
+    button(mut hits,239.0,row,88.0,"Edit in Kit","beatEdit",pattern.id,false)
+    for b in e.p.blocks {
+        if b.id != e.beat.selected { continue }
+        button(mut hits,332.0,row,101.0,"Repeats  ×${b.repeats}","beatRepeats",b.id,false)
+        button(mut hits,438.0,row,108.0,"Duplicate  ⌘D","beatDup",b.id,false)
+        button(mut hits,551.0,row,143.0,"Make independent","beatFork",b.id,false)
+        button(mut hits,699.0,row,98.0,"Delete block","beatDelete",b.id,false)
+        label(810.0,row+5.0,e.w-824.0,DIM,"Double-click a block to edit in Kit")
+        return
+    }
+    label(340.0,row+5.0,e.w-354.0,DIM,"Drag the pattern onto a lane   ·   ⇧ free placement   ·   Double-click a block to edit in Kit")
+}
+
+// Leave the top of an overlapping audio clip exposed for selection and trim.
+priv fn draw_beat_block(e: Editor,t: Track,y: f64,b: BeatBlock,pattern: Pattern,mut hits: Vec<Hit>) needs { Desktop } {
+    let span = pattern.steps*240
+    let left = std.num.max(e.origin(),e.x(b.tick))
+    let right = std.num.min(e.w,e.x(b.tick+span*b.repeats))
+    if right <= left { return }
+    let width = right-left
+    let selected = b.id == e.beat.selected && e.focus() == 0
+    let color = if t.mute { DIM } else { t.color }
+    Desktop.rect(left,y,width,54.0,if selected { FG } else { color },5.0)
+    Desktop.rect(left+2.0,y+2.0,width-4.0,50.0,KEY,4.0)
+    hit(mut hits,left,y,width,54.0,"beatBlock",b.id)
+    let step = e.zoom/4.0
+    for r in 0..b.repeats {
+        let origin = e.x(b.tick+span*r)
+        if origin >= right { break }
+        if origin+step*pattern.steps.to_f64() <= left { continue }
+        if origin > left { box(origin,y+3.0,1.0,48.0,DIM) }
+        for n in pattern.notes {
+            let x = origin+e.zoom*note_tick(pattern,n).to_f64()/960.0
+            let start = std.num.max(left+2.0,x+0.5)
+            let end = std.num.min(right-2.0,x+std.num.max(1.5,step*0.8))
+            if end > start { box(start,y+20.0+n.pad.to_f64()*1.85,end-start,1.6,color) }
+        }
+    }
+    label(left+6.0,y+3.0,width-12.0,if selected { FG } else { color },"${pattern.name}   ×${b.repeats}")
+}
+
+pub fn draw_beat_lane(e: Editor,t: Track,y: f64,mut hits: Vec<Hit>) needs { Desktop } {
+    for b in e.p.blocks {
+        if b.track != t.id { continue }
+        let index = block_pattern(e.p,b.pattern)
+        if index < e.p.patterns.len() { draw_beat_block(e,t,y+28.0,b,e.p.patterns[index],mut hits) }
+    }
+    if !e.drag.action.starts_with("beat") || !e.moved() || e.lane(e.my) != t.id { return }
+    let .Some(b) = beat_drop(e) else { return }
+    let index = block_pattern(e.p,b.pattern)
+    let pattern = e.p.patterns[index]
+    let left = std.num.max(e.origin(),e.x(b.tick))
+    let right = std.num.min(e.w,e.x(b.tick+pattern.steps*240*b.repeats))
+    if right <= left { return }
+    box(left,y+28.0,right-left,54.0,AMBER)
+    box(left+2.0,y+30.0,right-left-4.0,50.0,BG)
+    label(left+6.0,y+47.0,right-left-12.0,AMBER,"${b.tick/3840+1}.${b.tick/960%4+1} + ${b.tick%960}    ${pattern.name}")
+}

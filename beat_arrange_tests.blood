@@ -1,0 +1,111 @@
+namespace marrow
+
+priv fn beat_editor() -> Editor {
+    let e = editor()
+    e.p.ensure_kit()
+    e.p.patterns[0].steps = 32
+    e.p.patterns[0].notes.push(BeatNote { pad: 3,step: 7 })
+    e.w = 1200.0
+    e.h = 800.0
+    e.zoom = 96.0
+    e.grid = 960
+    e
+}
+
+test "block duplicate links after all repeats, independent edits isolate the copy and removal keeps the pattern" {
+    let e = beat_editor()
+    let p = e.p.clone()
+    p.blocks.push(BeatBlock { id: 6,pattern: 5,track: 1,tick: 240 })
+    p.next = 7
+    let _ = change_beat_block(mut p,6,"beatRepeats",3)
+    let id = change_beat_block(mut p,6,"dup",0)
+    assert id == 7 && p.blocks.len() == 2 && p.blocks[1].tick == 23280
+    assert p.blocks[1].pattern == 5 && p.blocks[1].repeats == 3
+    let _ = change_beat_block(mut p,id,"beatFork",0)
+    assert p.patterns.len() == 2 && p.blocks[1].pattern == 8 && p.blocks[0].pattern == 5
+    p.patterns[1].notes[0].pad = 9
+    assert p.patterns[0].notes[0].pad == 3 && p.valid()
+    let _ = change_beat_block(mut p,id,"delete",0)
+    assert p.blocks.len() == 1 && p.blocks[0].id == 6 && p.patterns.len() == 2 && p.valid()
+}
+
+test "track removal drops only its blocks and keeps the final track intact" {
+    let e = beat_editor()
+    let p = e.p.clone()
+    p.blocks = [BeatBlock { id: 6,pattern: 5,track: 1,tick: 0 },BeatBlock { id: 7,pattern: 5,track: 2,tick: 0 }]
+    p.next = 8
+    delete_track(mut p,1)
+    assert p.blocks.len() == 1 && p.blocks[0].track == 2 && p.valid()
+    for id in 2..=4 { delete_track(mut p,id) }
+    assert p.blocks.is_empty() && p.patterns.len() == 1 && p.valid()
+    p.blocks.push(BeatBlock { id: 6,pattern: 5,track: 4,tick: 0 })
+    delete_track(mut p,4)
+    assert p.blocks.len() == 1 && p.valid()
+}
+
+test "badge drop uses the preview, moving retains grab offset, shift bypasses snap and undo restores placement" {
+    provide { std.sys.Host, Device, Desktop, Media } {
+        let e = beat_editor()
+        hit(mut e.hits,14.0,731.0,220.0,25.0,"beatBadge",5)
+        assert beat_arrange_event(mut e,["down","30","740","0"])
+        assert beat_arrange_event(mut e,["drag","522","127","0"])
+        let .Some(dest) = beat_drop(e) else { assert false; return }
+        assert dest.tick == 960 && dest.track == 1 && dest.pattern == 5 && e.p.blocks.is_empty()
+        assert beat_arrange_event(mut e,["up","522","127","0"])
+        assert e.p.blocks[0].tick == dest.tick && e.beat.selected == 6 && e.p.valid()
+        hit(mut e.hits,504.0,140.0,700.0,54.0,"beatBlock",6)
+        assert beat_arrange_event(mut e,["down","544","150","0"])
+        assert beat_arrange_event(mut e,["up","699","240","1"])
+        assert e.p.blocks.len() == 1 && e.p.blocks[0].tick == 2510 && e.p.blocks[0].track == 2
+        assert e.history.undo(mut e.p) && e.p.blocks[0].tick == 960 && e.p.blocks[0].track == 1
+        assert e.history.undo(mut e.p)
+        reconcile_blocks(mut e)
+        assert e.beat.selected == 0 && e.p.blocks.is_empty()
+    }
+}
+
+test "block commands target the selection and double-click reopens its pattern rather than the last Kit page" {
+    provide { std.sys.Host, Device, Desktop, Media, Discovery } {
+        let e = beat_editor()
+        e.device = true
+        let _ = new_pattern(mut e.p)
+        place_pattern(mut e)
+        assert event(mut e,"key\td\t2")
+        assert e.beat.selected == 8 && e.p.blocks[1].pattern == 5 && e.p.blocks[1].tick == 7680
+        assert event(mut e,"key\tdelete\t0")
+        assert e.beat.selected == 0 && e.p.blocks.len() == 1
+        e.beat.pattern = 1
+        hit(mut e.hits,408.0,316.0,768.0,54.0,"beatBlock",7)
+        assert event(mut e,"double\t440\t345\t0")
+        assert e.beat.active && e.beat.pattern == 0 && e.drag.action == ""
+    }
+}
+
+test "invalid pattern drops do not allocate an ID or move a block" {
+    let e = beat_editor()
+    e.drag = Hit { action: "beatBadge",id: 5 }
+    e.mx = e.origin()-1.0
+    e.my = 150.0
+    assert beat_drop(e).is_none()
+    e.mx = 540.0
+    e.my = e.bottom()
+    assert beat_drop(e).is_none()
+    e.my = 150.0
+    e.drag.id = 99
+    assert beat_drop(e).is_none()
+    e.drag.action = "beatBlock"
+    assert beat_drop(e).is_none() && e.p.next == 6
+}
+
+test "Kit place uses the current pattern at the playhead and falls back when Drums was removed" {
+    provide { std.sys.Host, Device, Media } {
+        let e = beat_editor()
+        e.beat.pattern = new_pattern(mut e.p)
+        e.tr.seek(frame(250,e.p.bpm,48000))
+        place_pattern(mut e)
+        assert e.p.blocks[0].pattern == 6 && e.p.blocks[0].tick == 250 && e.p.blocks[0].track == 3
+        delete_track(mut e.p,3)
+        place_pattern(mut e)
+        assert e.p.blocks.len() == 1 && e.p.blocks[0].track == 1 && e.p.valid()
+    }
+}
