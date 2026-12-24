@@ -1,0 +1,70 @@
+namespace marrow
+
+// A grid page contains sixteen sixteenths. The note can start on another
+// page; always convert the pointer to absolute pattern time before subtracting.
+priv fn gate_ticks(pat: Pattern,n: BeatNote,page: u64,left: f64,width: f64,x: f64,fine: bool) -> u64 {
+    let start = note_tick(pat,n)
+    let pos = page.to_f64()*3840.0+(x-left)*240.0/width
+    let end = std.num.clamp(pos,0.0,(pat.steps*240).to_f64())
+    let stop = (end+0.5).to_u64()
+    if !fine {
+        stop = snap(stop,240)
+        if stop <= start { stop = (start/240+1)*240 }
+    }
+    std.num.max(start+1,stop)-start
+}
+
+// Use actual sounding positions, not vector order or the nominal column:
+// adjacent notes can be swung, shifted or wrap back to the first bar.
+priv fn gate_to_next(pat: Pattern,n: BeatNote) -> u64 {
+    let start = note_tick(pat,n)
+    let period = pat.steps*240
+    let length = period
+    for other in pat.notes {
+        if other.pad != n.pad || other.step == n.step { continue }
+        let at = note_tick(pat,other)
+        if at == start { continue }
+        length = std.num.min(length,(at+period-start)%period)
+    }
+    length
+}
+
+priv fn set_cutoff(mut pat: Pattern,pad: u64,step: u64,full: bool) {
+    let i = pat.note_index(pad,step)
+    if i == pat.notes.len() { return }
+    let length = if full { 0 } else { gate_to_next(pat,pat.notes[i]) }
+    pat.notes[i].gate = length
+}
+
+// Only the selected tail has a grip. The rest of each lane remains available
+// for new triggers, including inside a long phrase's sustained portion.
+priv fn draw_gates(e: Editor,mut hits: Vec<Hit>,left: f64,w: f64,h: f64) needs { Desktop } {
+    let d = e.beat
+    let pat = e.p.patterns[d.pattern]
+    let start = d.page*3840
+    let right = left+16.0*w
+    for n in pat.notes {
+        let selected = d.pad == n.pad && d.step == n.step
+        if !selected && n.gate == 0 { continue }
+        let at = note_tick(pat,n)
+        let length = n.gate
+        if length == 0 {
+            let sound = resolve_pad(e.p,e.pool.bank,e.p.kit.pads[n.pad])
+            if sound.frames == 0 { continue }
+            length = std.num.max<u64>(1,ticks(sound.frames,e.p.bpm,48000))
+        }
+        if at >= start+3840 || at+length < start || (at+length == start && !selected) { continue }
+        let from = left+(std.num.max(start,at)-start).to_f64()*w/240.0
+        let end = left+(at+length-start).to_f64()*w/240.0
+        let stop = std.num.min(right,end)
+        let y = 111.0+n.pad.to_f64()*h
+        let color = if selected { AMBER } else { kit_tint(n.pad) }
+        box(from,y+1.0,stop-from,2.0,color)
+        if selected {
+            let x = std.num.clamp(stop-5.0,left+5.0,right-5.0)
+            Desktop.rect(x-4.0,y,8.0,11.0,AMBER,2.0)
+            box(x-1.0,y+2.0,2.0,7.0,BG)
+            hit(mut hits,x-5.0,y,10.0,12.0,"gateGrip",n.pad*64+n.step)
+        } else if end <= right { box(stop-2.0,y+1.0,2.0,6.0,color) }
+    }
+}

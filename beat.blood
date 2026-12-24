@@ -11,6 +11,7 @@ pub struct BeatSession {
     pub position: u64 = 0, pub cursor: u64 = 0
     pub playback: Plan = Plan {}, pub upcoming: Plan = Plan {}, pub boundary: u64 = 0
     pub live: Vec<Voice> = [], pub held: Vec<HeldPad> = []
+    pub gate_drag: bool = false, pub fine_gate: bool = false
     pub gesture: Hit = Hit {}, pub original: BeatNote = BeatNote { pad: 0,step: 0 }
     pub existed: bool = false, pub changed: bool = false, pub before: Option<Project> = .None
     pub mouse: u64 = 16, pub seeded: bool = false, pub empty_kit: bool = false
@@ -55,7 +56,7 @@ pub fn enter_kit(mut e: Editor) needs { Device, Media } {
     e.beat.active = true
     e.beat.view = Viewport {}
     e.beat.step = 64
-    e.status = if e.device { "Tap a pad to play   ·   Click a step to toggle   ·   Drag vertically for velocity   ·   ⇧ drag for timing" } else { "No audio device • editing and export still available" }
+    e.status = if e.device { "Drag sideways for cutoff   ·   ⌥ fine   ·   Drag vertically for velocity   ·   ⇧ drag for timing" } else { "No audio device • editing and export still available" }
     e.hits.clear()
     stop_kit(mut e)
     refresh_beat(mut e,false)

@@ -84,12 +84,16 @@ priv fn kit_lane(mut hits: Vec<Hit>,p: Pad,i: u64,x: f64,y: f64,w: f64,h: f64,se
     }
 }
 
+priv fn kit_pad_width(width: f64) -> f64 { std.num.clamp(width*0.29,320.0,520.0) }
+priv fn grid_left(width: f64) -> f64 { kit_pad_width(width)+32.0+std.num.clamp(width*0.15,165.0,235.0) }
+priv fn step_width(width: f64) -> f64 { (width-14.0-grid_left(width))/16.0 }
+
 priv fn kit_grid(e: Editor,mut hits: Vec<Hit>,left: f64,height: f64) needs { Desktop } {
     let d = e.beat
     let pat = e.p.patterns[d.pattern]
     let start = d.page*16
-    let x = left+std.num.clamp(e.w*0.15,165.0,235.0)
-    let w = (e.w-14.0-x)/16.0
+    let x = grid_left(e.w)
+    let w = step_width(e.w)
     let h = height/16.0
     let current = ticks(d.position,e.p.bpm,48000)/240
     label(left,89.0,x-left,DIM,"SEQUENCER    /    1⁄16")
@@ -125,6 +129,7 @@ priv fn kit_grid(e: Editor,mut hits: Vec<Hit>,left: f64,height: f64) needs { Des
             box(px+4.0+offset,y+h-8.0,2.0,4.0,BG)
         }
     }
+    draw_gates(e,mut hits,x,w,h)
 }
 
 priv fn kit_note_bar(e: Editor,mut hits: Vec<Hit>,y: f64) needs { Desktop } {
@@ -136,16 +141,20 @@ priv fn kit_note_bar(e: Editor,mut hits: Vec<Hit>,y: f64) needs { Desktop } {
         button(mut hits,x,y,33.0," ${i+1}","page",i,d.page == i)
         if d.playing && ticks(d.position,e.p.bpm,48000)/3840 == i { box(x+5.0,y+22.0,23.0,3.0,AMBER) }
     }
-    label(222.0,y+5.0,e.w-627.0,DIM,"Click to toggle    ·    Drag for velocity    ·    Shift-drag for timing")
+
     for n in pat.notes {
         if n.pad != d.pad || n.step != d.step { continue }
+        button(mut hits,222.0,y,78.0,"To next","gateNext",0,false)
+        button(mut hits,305.0,y,80.0,"Full hit","gateFull",0,n.gate == 0)
+        let duration = if n.gate == 0 { "Full sample" } else { beat_length(n.gate) }
+        label(397.0,y+5.0,e.w-799.0,AMBER,"$duration   ·   Drag ↔ cutoff   ·   ⌥ fine")
         label(e.w-391.0,y+5.0,74.0,kit_tint(n.pad),"STEP ${n.step+1}")
         button(mut hits,e.w-320.0,y,98.0,"Velocity ${n.velocity}","velocity",0,false)
         button(mut hits,e.w-217.0,y,96.0,"Shift ${n.shift}","shift",0,false)
         button(mut hits,e.w-116.0,y,102.0,if n.gate == 0 { "Gate  Full" } else { "Gate ${n.gate}" },"gate",0,false)
         return
     }
-    label(e.w-391.0,y+5.0,377.0,DIM,"Select a note to edit velocity, timing and gate")
+    label(222.0,y+5.0,e.w-240.0,DIM,"Click to toggle   ·   Drag ↔ cutoff   ·   ⌥ fine   ·   Drag ↕ velocity   ·   ⇧ drag timing   ·   Right-click to select")
 }
 
 priv fn kit_grip(mut hits: Vec<Hit>,x: f64,y: f64,h: f64,start: bool,close: bool) needs { Desktop } {
@@ -243,7 +252,7 @@ priv fn kit_inspector(e: Editor,mut hits: Vec<Hit>,top: f64) needs { Desktop } {
 pub fn draw_kit(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     let top = e.h-std.num.clamp(e.h*0.27,184.0,320.0)
     let height = top-150.0
-    let width = std.num.clamp(e.w*0.29,320.0,520.0)
+    let width = kit_pad_width(e.w)
     kit_header(e,mut hits)
     kit_pads(e,mut hits,width,height)
     kit_grid(e,mut hits,width+32.0,height)

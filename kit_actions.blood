@@ -59,7 +59,7 @@ priv fn kit_action(mut e: Editor,cmd: str,id: u64) needs { Device, Media, Deskto
             return
         },
         "click" => { e.beat.click = !e.beat.click; e.beat.cursor = Device.recue(); return },
-        "page" => { e.beat.page = id; e.beat.step = 64; return },
+        "page" => { e.beat.page = id; return },
         "quantize" => { e.beat.quantize = (e.beat.quantize+25)%125; return },
         "beatWav" | "beatStems" | "beatMidi" => {
             stop_kit(mut e)
@@ -82,7 +82,7 @@ priv fn kit_action(mut e: Editor,cmd: str,id: u64) needs { Device, Media, Deskto
     // dialog and resume at the same musical position, not elapsed wall time.
     let was_playing = e.beat.playing
     let at = e.beat.position
-    let interactive = cmd == "mutePad" || cmd == "soloPad" || cmd == "reverse" || cmd == "hold" || cmd == "assign" || cmd == "empty" || cmd == "clear" || cmd == "dup" || cmd == "new" || cmd == "prev" || cmd == "next"
+    let interactive = cmd == "gateNext" || cmd == "gateFull" || cmd == "mutePad" || cmd == "soloPad" || cmd == "reverse" || cmd == "hold" || cmd == "assign" || cmd == "empty" || cmd == "clear" || cmd == "dup" || cmd == "new" || cmd == "prev" || cmd == "next"
     if !interactive { stop_kit(mut e) }
     match cmd {
         "kitName" => e.p.kit.name = field("Kit name",e.p.kit.name),
@@ -93,6 +93,7 @@ priv fn kit_action(mut e: Editor,cmd: str,id: u64) needs { Device, Media, Deskto
             e.parked.tempo(before.bpm,e.p.bpm)
         },
         "swing" => e.p.patterns[index].swing = number("Sixteenth swing • %",e.p.patterns[index].swing,50.0,75.0),
+        "gateNext" | "gateFull" => set_cutoff(mut e.p.patterns[index],pad,e.beat.step,cmd == "gateFull"),
         "velocity" | "shift" | "gate" => note_field(mut e.p.patterns[index],pad,e.beat.step,cmd),
         "new" | "dup" | "prev" | "next" | "steps" | "clear" => pattern_change(mut e,cmd,id),
         "mutePad" => e.p.kit.pads[id].mute = !e.p.kit.pads[id].mute,

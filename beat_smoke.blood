@@ -58,6 +58,21 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     assert e.p.patterns[0].notes[1].velocity == 64
     assert event(mut e,"key\tz\t2") && e.p.patterns[0].notes[1].velocity == 100
     assert event(mut e,"key\tz\t3") && e.p.patterns[0].notes[1].velocity == 64
+    // A horizontal edit sets a note gate; the pad and velocity stay intact.
+    let stop_x = cell.x+cell.w*3.0
+    assert event(mut e,"down\t$cx\t$cy\t0")
+    assert event(mut e,"drag\t$stop_x\t$cy\t0")
+    assert event(mut e,"up\t$stop_x\t$cy\t0")
+    assert e.p.patterns[0].notes[1].gate == 720 && e.p.patterns[0].notes[1].velocity == 64
+    draw(mut e)
+    let grip = control(e,"gateGrip",68)
+    let gx = grip.x+5.0
+    assert event(mut e,"down\t$gx\t$cy\t0")
+    assert event(mut e,"drag\t${gx-cell.w}\t$cy\t0") && e.p.patterns[0].notes[1].gate == 480
+    assert event(mut e,"key\tescape\t0") && e.p.patterns[0].notes[1].gate == 720
+    tap(mut e,"gateFull",0)
+    assert e.p.patterns[0].notes[1].gate == 0 && e.p.kit.pads[1].end == 48000
+    assert event(mut e,"key\tz\t2") && e.p.patterns[0].notes[1].gate == 720
     tap(mut e,"steps",32)
     tap(mut e,"page",1)
     tap(mut e,"cell",17)

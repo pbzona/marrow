@@ -15,7 +15,9 @@ priv fn begin_beat_drag(mut e: Editor,h: Hit,x: f64,y: f64,mods: u64) {
     e.beat.gesture = h.clone()
     e.beat.changed = false
     e.beat.before = .Some(e.p.clone())
-    if h.action == "cell" {
+    if h.action == "cell" || h.action == "gateGrip" {
+        e.beat.gate_drag = h.action == "gateGrip"
+        e.beat.fine_gate = mods & 4 != 0
         select_pad(mut e,h.id/64)
         e.beat.step = h.id%64
         let pat = e.p.patterns[e.beat.pattern]
@@ -30,11 +32,18 @@ priv fn grid_drag(mut e: Editor,x: f64,y: f64,release: bool) {
     let n = e.beat.original
     let dx = x-e.down_x
     let dy = e.down_y-y
-    if std.f64.abs(dx) >= 3.0 || std.f64.abs(dy) >= 3.0 { e.beat.changed = true }
+    if !e.beat.changed && (std.f64.abs(dx) >= 3.0 || std.f64.abs(dy) >= 3.0) {
+        e.beat.changed = true
+        if !e.free_drag && std.f64.abs(dx) > std.f64.abs(dy) { e.beat.gate_drag = true }
+    }
     if e.beat.changed {
-        if e.free_drag { n.shift = std.num.clamp<i64>(n.shift+std.f64.round(dx*2.0).to_i64(),-240,240) }
+        if e.beat.gate_drag {
+            let grip = e.beat.gesture
+            let px = if grip.action == "gateGrip" { grip.x+grip.w+dx } else { x }
+            n.gate = gate_ticks(e.p.patterns[e.beat.pattern],n,e.beat.page,grid_left(e.w),step_width(e.w),px,e.beat.fine_gate)
+        } else if e.free_drag { n.shift = std.num.clamp<i64>(n.shift+std.f64.round(dx*2.0).to_i64(),-240,240) }
         else { n.velocity = std.num.clamp<i64>(n.velocity.to_i64()+std.f64.round(dy).to_i64(),1,127).to_u64() }
-    } else if !release || e.free_drag { return }
+    } else if !release || e.free_drag || e.beat.gate_drag { return }
     else if e.beat.existed {
         let idx = e.p.patterns[e.beat.pattern].note_index(n.pad,n.step)
         let _ = e.p.patterns[e.beat.pattern].notes.try_remove(idx)
@@ -45,7 +54,7 @@ priv fn grid_drag(mut e: Editor,x: f64,y: f64,release: bool) {
 
 priv fn beat_drag(mut e: Editor,x: f64,y: f64,release: bool) needs { Device, std.sys.Clock } {
     let cmd = e.beat.gesture.action.clone()
-    if cmd == "cell" { grid_drag(mut e,x,y,release) }
+    if cmd == "cell" || cmd == "gateGrip" { grid_drag(mut e,x,y,release) }
     else {
         let length = pad_frames(e)
         if length == 0 { cancel_gesture(mut e); return }
@@ -133,7 +142,7 @@ pub fn kit_event(mut e: Editor,parts: Vec<str>) needs { Device, Media, Desktop, 
         return
     }
     match h.action {
-        "cell" | "padIn" | "padOut" | "kitWave" => begin_beat_drag(mut e,h,x,y,mods),
+        "cell" | "gateGrip" | "padIn" | "padOut" | "kitWave" => begin_beat_drag(mut e,h,x,y,mods),
         "pad" => { e.beat.mouse = h.id; trigger_pad(mut e,h.id) },
         "row" => select_pad(mut e,h.id),
         "" | "navigate" => (),
