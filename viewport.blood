@@ -42,6 +42,7 @@ priv fn navigate(mut v: Viewport,id: u64,at: f64,scale: f64,dx: f64) {
 // Route gestures before modal handlers so they never retrigger a pad,
 // scroll the candidate list or change the arrangement behind the inspector.
 priv fn navigation(mut e: Editor,parts: Vec<str>) -> bool {
+    if overview_event(mut e,parts) { return true }
     let wheel = parts.len() == 6 && parts[0] == "scroll"
     let pinch = parts.len() == 5 && parts[0] == "pinch"
     if !wheel && !pinch && !(parts.len() == 4 && parts[0] == "down") { return false }
@@ -65,6 +66,10 @@ priv fn navigation(mut e: Editor,parts: Vec<str>) -> bool {
         if e.drag.action != "" || e.chop.dragging != 0 { return true }
         let at = (x-h.x)/h.w
         let id = h.id
+        if (id == 1 || id == 5) && (std.num.parse_u64(parts[3]) ?? 0) & 1 != 0 {
+            jump_wave(mut e,if id == 1 { 0.0 } else { 1.0 },false)
+            return true
+        }
         let delta = dx/h.w
         if e.beat.active { if e.beat.gesture.action == "" { navigate(mut e.beat.view,id,at,scale,delta) } }
         else if e.chop.active { navigate(mut e.chop.view,id,at,scale,delta) }

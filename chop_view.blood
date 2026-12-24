@@ -88,7 +88,7 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         button(mut hits,620.0,88.0,105.0,"Slice view","sliceView",0,false)
     }
     let end = e.h-if n > 8 { 302.0 } else { 252.0 }
-    label(40.0,end-19.0,e.w-80.0,DIM,"${first/48} – ${end_frame/48} ms    ·    Scroll or pinch to zoom    ·    Swipe sideways to pan    ·    Drag gold lines to move starts, including A")
+    label(40.0,end-19.0,e.w-80.0,DIM,"${first/48} – ${end_frame/48} ms    ·    Scroll or pinch to zoom    ·    Click or drag the strip to jump    ·    Drag gold lines to move starts, including A")
     let phase = d.phase(d.now)
     let beat = d.beat(phase)
     label(e.w-335.0,93.0,130.0,FG,"${d.bpm} BPM   4/4")
@@ -96,7 +96,8 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         let x = e.w-206.0+i.to_f64()*44.0
         Desktop.rect(x,96.0,38.0,8.0,if d.running && beat%4 == i { MINT } else { KEY },3.0)
     }
-    slices(e,mut hits,132.0,end-154.0)
+    slices(e,mut hits,132.0,end-176.0)
+    clip_overview(mut hits,d.view,e.pool.bank[d.slot],d.clip,32.0,end-40.0,e.w-64.0)
     pads(e,mut hits,end+18.0)
     let row = e.h-78.0
     label(32.0,row+5.0,76.0,DIM,"LAUNCH")

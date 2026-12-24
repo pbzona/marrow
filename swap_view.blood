@@ -22,15 +22,16 @@ priv fn compare_wave(e: Editor,mut hits: Vec<Hit>,c: Clip,title: str,y: f64,h: f
         let width = w-32.0
         let base = e.swap.view.start(left,width)
         let full = width*e.swap.view.zoom
-        hit(mut hits,left,y+53.0,width,h-63.0,"navigate",0)
+        hit(mut hits,left,y+53.0,width,h-83.0,"navigate",0)
         let start = frame(c.tick,e.p.bpm,48000)
         let length = span(e.p,c,a)
         if slot < e.pool.bank.len() {
-            clip_wave(e.pool.bank[slot],c,base,y+66.0,full,h-85.0,left,left+width,tint,false)
+            clip_wave(e.pool.bank[slot],c,base,y+66.0,full,h-105.0,left,left+width,tint,false)
+            clip_overview(mut hits,e.swap.view,e.pool.bank[slot],c,left,y+h-26.0,width)
         }
         if e.tr.position >= start && e.tr.position < start+length {
             let px = base+full*(e.tr.position-start).to_f64()/length.to_f64()
-            if px >= left && px < left+width { box(px,y+53.0,2.0,h-63.0,AMBER) }
+            if px >= left && px < left+width { box(px,y+53.0,2.0,h-83.0,AMBER) }
         }
         break
     }

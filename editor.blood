@@ -22,6 +22,7 @@ pub struct Editor {
     pub listing: Listing = Listing {}, pub free_drag: bool = false
     pub collapsed: bool = false, pub drag: Hit = Hit {}, pub dx: f64 = 0.0, pub down_x: f64 = 0.0, pub down_y: f64 = 0.0, pub mx: f64 = 0.0, pub my: f64 = 0.0
     pub warp: WarpView = WarpView {}, pub pending_warp: bool = false
+    pub navigator: Hit = Hit {}
     pub hits: Vec<Hit> = [], pub w: f64 = 0.0, pub h: f64 = 0.0
 }
 
@@ -38,10 +39,39 @@ pub fn Editor.moved(e: Editor) -> bool {
     std.f64.abs(e.mx-e.down_x) >= 3.0 || std.f64.abs(e.my-e.down_y) >= 3.0
 }
 
+// Use document time, not the preview plan, which can be a single short cue.
+pub fn Editor.extent(e: Editor) -> u64 {
+    let end = e.p.right
+    for c in e.p.clips { end = std.num.max(end,c.tick+e.p.duration(c)) }
+    for b in e.p.blocks {
+        for pat in e.p.patterns {
+            if pat.id == b.pattern { end = std.num.max(end,b.tick+pat.steps*240*b.repeats); break }
+        }
+    }
+    end
+}
+
+pub fn Editor.fit_zoom(e: Editor) -> f64 {
+    std.num.min(768.0,std.num.max(1.0,e.w-e.origin()-12.0)*960.0/e.extent().to_f64())
+}
+
+pub fn Editor.fit_timeline(mut e: Editor) {
+    e.zoom = e.fit_zoom()
+    e.offset = 0.0
+}
+
+pub fn Editor.timeline_jump(mut e: Editor,at: f64) {
+    let span = e.extent().to_f64()*e.zoom/960.0
+    let width = e.w-e.origin()-12.0
+    e.offset = std.num.clamp(at*span-width*0.5,0.0,std.num.max(0.0,span-width))
+}
+
 pub fn Editor.magnify(mut e: Editor,px: f64,scale: f64) {
     let old = e.zoom
     let anchor = if px >= e.origin() && px < e.w { px-e.origin() } else { (e.w-e.origin())/2.0 }
-    e.zoom = std.num.clamp(old*scale,6.0,768.0)
+    let minimum = std.num.min(6.0,e.fit_zoom())
+    e.zoom = std.num.clamp(old*scale,minimum,768.0)
+    if scale < 1.0 && e.zoom == minimum { e.offset = 0.0; return }
     e.offset = std.num.max<f64>(0.0,(e.offset+anchor)*e.zoom/old-anchor)
 }
 pub fn Editor.now(e: Editor) -> u64 { ticks(e.tr.position,e.p.bpm,48000) }
@@ -50,10 +80,12 @@ pub fn Editor.bottom(e: Editor) -> f64 {
     e.h - if e.warping() { std.num.clamp(e.h*0.31,204.0,320.0) } else { 216.0 }
 }
 
+priv const LANE_TOP: f64 = 130.0
+
 pub fn Editor.lane(e: Editor,y: f64) -> u64 {
-    if y < 112.0 || y >= e.bottom() { return 0 }
-    let i = e.top + ((y-112.0)/88.0).to_u64()
-    if i < e.p.tracks.len() && 112.0+(i-e.top+1).to_f64()*88.0 <= e.bottom() { e.p.tracks[i].id } else { 0 }
+    if y < LANE_TOP || y >= e.bottom() { return 0 }
+    let i = e.top + ((y-LANE_TOP)/88.0).to_u64()
+    if i < e.p.tracks.len() && LANE_TOP+(i-e.top+1).to_f64()*88.0 <= e.bottom() { e.p.tracks[i].id } else { 0 }
 }
 pub fn Editor.focus(e: Editor) -> u64 { if e.selected.is_empty() { 0 } else { e.selected[0] } }
 

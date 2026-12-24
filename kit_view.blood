@@ -214,7 +214,17 @@ priv fn kit_inspector(e: Editor,mut hits: Vec<Hit>,top: f64) needs { Desktop } {
         navigation_buttons(mut hits,e.w-176.0,y)
     }
     let row = e.h-65.0
-    kit_wave(e,mut hits,top+39.0,row-top-46.0)
+    kit_wave(e,mut hits,top+39.0,row-top-66.0)
+    if p.asset != 0 {
+        for a in e.p.assets {
+            if a.id != p.asset { continue }
+            let slot = find_sample(e.pool.bank,a.hash)
+            if slot < e.pool.bank.len() {
+                overview(mut hits,e.beat.view,14.0,row-23.0,e.w-28.0,0)
+                wave(e.pool.bank[slot],0,a.frames,14.0,row-20.0,e.w-28.0,12.0,14.0,e.w-14.0,DIM)
+            }
+        }
+    }
     let w = (e.w-24.0)/9.0
     button(mut hits,14.0,row,w-4.0,"Gain ${p.gain} dB","gain",0,false)
     button(mut hits,14.0+w,row,w-4.0,"Pan ${p.pan}","pan",0,false)

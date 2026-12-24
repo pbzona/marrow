@@ -36,6 +36,9 @@ pub fn dispatch(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Discove
         "cancel" => { e.cancel_transfer(); e.pool.cancel(); e.publish() },
         "retry" => e.rebuild(),
         "snap" => e.grid = match e.grid { 960 => 480, 480 => 240, 240 => 0, 0 => 3840, _ => 960 },
+        "timelineAll" => e.fit_timeline(),
+        "timelineStart" => e.timeline_jump(0.0),
+        "timelineEnd" => e.timeline_jump(1.0),
         "in" | "out" => {
             let px = e.x(e.now())
             e.magnify(px,if cmd == "in" { 1.5 } else { 1.0/1.5 })

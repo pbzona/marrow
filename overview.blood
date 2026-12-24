@@ -1,0 +1,109 @@
+namespace marrow
+
+// The strip always spans the input, independently of the detailed waveform.
+// Keep a visible handle even if only a few hundred frames are on screen.
+priv fn overview(mut hits: Vec<Hit>,v: Viewport,x: f64,y: f64,w: f64,id: u64) needs { Desktop } {
+    box(x,y,w,16.0,0x282e38)
+    let width = std.num.max(5.0,w/v.zoom)
+    let start = x+std.num.clamp((v.pan+0.5/v.zoom)*w-width*0.5,0.0,w-width)
+    box(start,y,width,16.0,0x34594f)
+    box(start,y,width,2.0,MINT)
+    box(start,y,2.0,16.0,MINT)
+    box(start+width-2.0,y,2.0,16.0,MINT)
+    hit(mut hits,x,y,w,16.0,"overview",id)
+}
+
+priv fn clip_overview(mut hits: Vec<Hit>,v: Viewport,s: Sample,c: Clip,x: f64,y: f64,w: f64) needs { Desktop } {
+    overview(mut hits,v,x,y,w,0)
+    clip_wave(s,c,x,y+3.0,w,12.0,x,x+w,DIM,true)
+}
+
+pub fn Viewport.jump(mut v: Viewport,at: f64,focus: bool) {
+    if focus && v.zoom == 1.0 { v.zoom = 8.0 }
+    v.pan = std.num.clamp(at-0.5/v.zoom,0.0,1.0-1.0/v.zoom)
+}
+
+priv fn jump_wave(mut e: Editor,at: f64,focus: bool) {
+    if e.beat.active { e.beat.view.jump(at,focus) }
+    else if e.chop.active { e.chop.view.jump(at,focus) }
+    else if e.swap.active { e.swap.view.jump(at,focus) }
+    else if e.warping() { e.warp.view.jump(at,focus) }
+    else { e.cues.view.jump(at,focus) }
+}
+
+// Capture the pointer through mouse-up even outside the overview, without
+// creating an editor drag, auditioning a pad, or changing a cue or loop.
+priv fn overview_event(mut e: Editor,parts: Vec<str>) -> bool {
+    if e.navigator.action != "" {
+        if parts[0] == "close" || parts[0] == "resize" || parts[0] == "blur" { e.navigator = Hit {}; return false }
+        if parts[0] == "key" && parts.len() == 3 && parts[1] == "escape" { e.navigator = Hit {}; return true }
+        if parts[0] == "release" { return false }
+        if parts.len() >= 4 && (parts[0] == "up" || parts[0] == "drag") {
+            let x = std.num.parse_f64(parts[1]) ?? e.navigator.x
+            let at = (x-e.navigator.x)/e.navigator.w
+            move_overview(mut e,at,false)
+            if parts[0] == "up" { e.navigator = Hit {} }
+        }
+        return true
+    }
+    if e.drag.action != "" || e.chop.dragging != 0 || e.beat.gesture.action != "" || e.chop.menu { return false }
+    if parts.len() == 3 && parts[0] == "key" && parts[2] == "0" {
+        let key = parts[1]
+        if key != "0" && key != "home" && key != "end" { return false }
+        let at: f64 = if key == "end" { 1.0 } else { 0.0 }
+        if !e.beat.active && !e.chop.active && !e.swap.active {
+            if key == "0" { e.fit_timeline() } else { e.timeline_jump(at) }
+        } else if key != "0" { jump_wave(mut e,at,false) }
+        else if e.beat.active { e.beat.view = Viewport {} }
+        else if e.chop.active { e.chop.view = Viewport {} }
+        else { e.swap.view = Viewport {} }
+        return true
+    }
+    if parts.len() != 4 || parts[0] != "down" { return false }
+    let x = std.num.parse_f64(parts[1]) ?? 0.0
+    let y = std.num.parse_f64(parts[2]) ?? 0.0
+    for h in e.hits {
+        if h.action != "overview" || x < h.x || x >= h.x+h.w || y < h.y || y >= h.y+h.h { continue }
+        e.navigator = h.clone()
+        let at = (x-h.x)/h.w
+        move_overview(mut e,at,true)
+        return true
+    }
+    false
+}
+
+priv fn move_overview(mut e: Editor,at: f64,focus: bool) {
+    if e.navigator.id == 0 { jump_wave(mut e,at,focus); return }
+    let fit = e.fit_zoom()
+    if focus && e.zoom <= fit { e.zoom = std.num.min(768.0,fit*8.0) }
+    e.timeline_jump(at)
+}
+
+// The arrangement strip uses song time, never the current horizontal scroll
+// position. Stack tracks in miniature and show the actual playback position.
+priv fn timeline_overview(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
+    let x = e.origin()
+    let w = e.w-x
+    let y = LANE_TOP-18.0
+    let extent = e.extent().to_f64()
+    let pixels = extent*e.zoom/960.0
+    let v = Viewport { zoom: std.num.max(1.0,pixels/(w-12.0)),pan: e.offset/pixels }
+    overview(mut hits,v,x,y,w,1)
+    label(x-144.0,y,140.0,DIM,"Drag to jump  →")
+    let unit = w/extent
+    let row = 12.0/e.p.tracks.len().to_f64()
+    let h = std.num.max(1.0,row-1.0)
+    for i in 0..e.p.tracks.len() {
+        let t = e.p.tracks[i]
+        let top = y+3.0+i.to_f64()*row
+        for c in e.p.clips {
+            if c.track == t.id { box(x+c.tick.to_f64()*unit,top,std.num.max(1.0,e.p.duration(c).to_f64()*unit),h,t.color) }
+        }
+        for b in e.p.blocks {
+            if b.track != t.id { continue }
+            let k = block_pattern(e.p,b.pattern)
+            if k < e.p.patterns.len() { box(x+b.tick.to_f64()*unit,top,std.num.max(1.0,(e.p.patterns[k].steps*240*b.repeats).to_f64()*unit),h,AMBER) }
+        }
+    }
+    if e.preview == 0 && e.now().to_f64() < extent { box(x+e.now().to_f64()*unit,y+2.0,1.5,14.0,0xff806e) }
+}

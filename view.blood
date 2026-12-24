@@ -174,6 +174,9 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     let bottom = e.bottom()
     let l = e.x(e.p.left)
     let r = e.x(e.p.right)
+    button(mut hits,x-146.0,85.0,41.0,"Start","timelineStart",0,false)
+    button(mut hits,x-101.0,85.0,52.0,"All  0","timelineAll",0,false)
+    button(mut hits,x-45.0,85.0,38.0,"End","timelineEnd",0,false)
     box(x,86.0,e.w-x,25.0,PANEL)
     hit(mut hits,x,86.0,e.w-x,bottom-86.0,"seek",0)
     let start = std.num.max(x,l)
@@ -185,14 +188,22 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
             hit(mut hits,px-4.0,84.0,12.0,20.0,"handle",k)
         }
     }
-    let beat = (e.offset/e.zoom).to_u64()
-    for b in beat..(beat+(e.w/e.zoom).to_u64()+2) {
+    // Thin both the grid and labels before iterating at song-scale zoom.
+    let stride: u64 = 1
+    while stride.to_f64()*e.zoom < 6.0 { stride *= 2 }
+    let label_step = std.num.max<u64>(4,stride)
+    while label_step.to_f64()*e.zoom < 56.0 { label_step *= 2 }
+    let b = (e.offset/e.zoom).to_u64()/stride*stride
+    while e.x(b*960) < e.w {
         let px = e.x(b*960)
-        if px < x { continue }
-        box(px,111.0,1.0,bottom-111.0,if b%4 == 0 { 0x3b414d } else { 0x21252c })
-        if b%4 == 0 { label(px+6.0,94.0,45.0,DIM,"${b/4+1}") }
+        if px >= x {
+            box(px,111.0,1.0,bottom-111.0,if b%4 == 0 { 0x3b414d } else { 0x21252c })
+            if b%label_step == 0 { label(px+6.0,94.0,52.0,DIM,"${b/4+1}") }
+        }
+        b += stride
     }
-    let y: f64 = 112.0
+    timeline_overview(e,mut hits)
+    let y = LANE_TOP
     for i in e.top..e.p.tracks.len() {
         if y+88.0 > bottom { break }
         let t = e.p.tracks[i]
@@ -234,7 +245,10 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         y += 88.0
     }
     let playhead = e.x(e.now())
-    if playhead >= x { box(playhead,92.0,2.0,bottom-92.0,0xff806e) }
+    if playhead >= x {
+        box(playhead,92.0,2.0,19.0,0xff806e)
+        box(playhead,LANE_TOP,2.0,bottom-LANE_TOP,0xff806e)
+    }
     if e.moved() && (e.drag.action == "clip" || e.drag.action == "asset" || e.drag.action == "cueDrag") {
         drop_preview(e)
     } else if e.drag.action == "trimL" || e.drag.action == "trimR" || e.drag.action == "handle" {
@@ -361,7 +375,7 @@ priv fn clip_wave(s: Sample,c: Clip,x: f64,y: f64,width: f64,h: f64,left: f64,ri
 priv fn warp_lane(e: Editor,c: Clip,s: Sample,mut hits: Vec<Hit>) needs { Desktop } {
     let top = e.bottom()+35.0
     let w = e.w-28.0
-    let h = e.h-77.0-top
+    let h = e.h-97.0-top
     let duration = e.p.duration(c)
     let x = e.warp.x(0,e.w,duration)
     let width = w*e.warp.view.zoom
@@ -402,6 +416,7 @@ priv fn warp_lane(e: Editor,c: Clip,s: Sample,mut hits: Vec<Hit>) needs { Deskto
     if now >= from && now < until && e.preview == 0 {
         box(e.warp.x(now-c.tick,e.w,duration),top,1.5,h-20.0,0xff806e)
     }
+    clip_overview(mut hits,e.warp.view,s,c,14.0,top+h+3.0,w)
     label(20.0,top+h-18.0,w-185.0,DIM,"Click to pin  ·  Drag to stretch  ·  ⇧ Free  ·  ⌥ Remove  ·  ⌘ Seek  ·  Scroll to zoom  ·  W Source")
     label(e.w-174.0,top+h-18.0,154.0,AMBER,"${c.markers.len()} pins    ${std.f64.round(e.warp.view.zoom*10.0)/10.0}× zoom")
 }
@@ -411,7 +426,7 @@ priv fn drop_preview(e: Editor) needs { Desktop } {
     if lane == 0 || e.mx < e.origin() { return }
     let at = e.tick(e.mx-e.dx)
     let start = e.x(at)
-    let y = 117.0+((e.my-112.0)/88.0).to_u64().to_f64()*88.0
+    let y = LANE_TOP+5.0+((e.my-LANE_TOP)/88.0).to_u64().to_f64()*88.0
     let duration: u64 = 0
     let asset = e.drag.id
     let title = ""
