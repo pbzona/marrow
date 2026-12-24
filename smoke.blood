@@ -43,6 +43,20 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     assert event(mut e,"down\t461\t150\t0")
     assert event(mut e,"up\t512\t150\t0")
     assert e.p.clips[0].first == 24000
+    draw(mut e)
+    assert event(mut e,"down\t560\t150\t4")
+    assert event(mut e,"drag\t612\t150\t4")
+    assert e.p.clips[0].first == 24000 && e.r.voices[0].regions[0].first == 0
+    assert event(mut e,"key\tescape\t0")
+    assert e.r.voices[0].regions[0].first == 24000
+    assert event(mut e,"down\t560\t150\t4")
+    assert event(mut e,"up\t612\t150\t4")
+    assert e.p.clips[0].first == 0 && e.p.clips[0].tick == 1920
+    assert event(mut e,"key\tright\t4")
+    assert e.p.clips[0].first == 1
+    assert event(mut e,"key\tz\t2")
+    assert event(mut e,"key\tz\t2")
+    assert e.p.clips[0].first == 24000
     assert event(mut e,"down\t616\t100\t0")
     assert event(mut e,"key\ts\t0")
     assert e.p.clips.len() == 3

@@ -54,7 +54,7 @@ priv fn run_editor() needs { Desktop, Device, Media, Discovery, std.sys.Clock, s
             if poll_search(mut e.search) { redraw = true }
             // Freeze sample-bank indices for the temporary pad plans. Native
             // workers can finish, but apply their results only after exit.
-            if !e.chop.active && !e.pool.jobs.is_empty() && e.drag.action != "pin" {
+            if !e.chop.active && !e.pool.jobs.is_empty() && e.warp.draft.id == 0 {
                 // Only stem registration can add editable project records.
                 let before = if (e.pool.jobs.any { j => j.kind == 2 }) { e.p.clone() } else { Project {} }
                 let analyzing = e.pool.jobs.any { j => j.kind == 1 }

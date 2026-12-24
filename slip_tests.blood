@@ -1,0 +1,18 @@
+namespace marrow
+
+test "slip translates pins as a group while preserving mix and duration" {
+    let c = Clip { id: 4,asset: 1,track: 2,tick: 1440,first: 100,end: 900,target: 480,gain: -4.0,fade_out: 83,preserve: true,pitch: 2.0,
+        markers: [Marker { source: 230,tick: 120 },Marker { source: 640,tick: 360 }] }
+    let initial = std.json.encode(c)
+    assert c.slip(1000,800) == 100
+    assert c.first == 200 && c.end == 1000 && c.markers[0].source == 330
+    assert c.slip(1000,1) == 0
+    assert c.slip(1000,-400) == -200 && c.markers[1].source == 540
+    assert c.slip(1000,100) == 100 && std.json.encode(c) == initial
+}
+
+test "slip grid uses corrected native tempo, not project tempo" {
+    let a = Asset { id: 1,hash: "",path: "",label: "",frames: 500000,rate: 44100,estimated: 110.0,bpm: 90.0 }
+    assert slip_step(a,120.0,3840) == 117600
+    assert slip_step(a,120.0,0) == 1
+}

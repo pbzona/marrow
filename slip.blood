@@ -1,0 +1,75 @@
+namespace marrow
+
+// Source edits translate the complete warped window, including its pins.
+// Clamp once for the whole window, never clamp individual markers.
+pub fn Clip.slip(mut c: Clip,frames: u64,delta: i64) -> i64 {
+    let old = c.first
+    let first = std.num.clamp(old.to_i64()+delta,0,(frames-(c.end-old)).to_i64()).to_u64()
+    if first == old { return 0 }
+    c.end = first+(c.end-old)
+    for m in mut c.markers { m.source = first+(m.source-old) }
+    c.first = first
+    first.to_i64()-old.to_i64()
+}
+
+priv fn slip_step(a: Asset,bpm: f64,grid: u64) -> u64 {
+    if grid == 0 { return 1 }
+    let tempo = if a.tempo() > 0.0 { a.tempo() } else { bpm }
+    std.num.max(1,frame(grid,tempo,a.rate))
+}
+
+priv fn slip_message(c: Clip,delta: i64) -> str {
+    if delta == 0 { return "Source limit or no movement • trim the clip to leave room to slip" }
+    let sign = if delta > 0 { "+" } else { "" }
+    let sound = if c.preserve { "Preserve on release" } else { "Live" }
+    "Slip  $sign$delta frames    •    In ${c.first}    Out ${c.end}    •    $sound    ⇧ free    Esc cancel"
+}
+
+pub fn nudge(mut e: Editor,right: bool,by_grid: bool) needs { Media,Device,std.sys.Clock } {
+    let id = e.focus()
+    if id == 0 { e.status = "Select a trimmed clip to slip"; return }
+    if e.preview != 0 { e.rebuild() }
+    for i in 0..e.p.clips.len() {
+        if e.p.clips[i].id != id { continue }
+        for a in e.p.assets {
+            if a.id != e.p.clips[i].asset { continue }
+            let n = if by_grid { slip_step(a,e.p.bpm,e.grid) } else { 1 }
+            let c = e.p.clips[i].clone()
+            let delta = c.slip(a.frames,if right { n.to_i64() } else { -n.to_i64() })
+            let message = slip_message(c,delta)
+            if delta != 0 {
+                let before = e.p.clone()
+                e.p.clips[i] = move c
+                commit_timing(mut e,before)
+            }
+            e.status = move message
+            return
+        }
+    }
+}
+
+pub fn move_slip(mut e: Editor,x: f64,mods: u64) {
+    let id = e.warp.draft.id
+    for c in e.p.clips {
+        if c.id != id { continue }
+        for a in e.p.assets {
+            if a.id != c.asset { continue }
+            let width = e.p.duration(c).to_f64()*e.zoom/960.0
+            let raw = (e.down_x-x)*(c.end-c.first).to_f64()/width
+            let step = if mods & 1 != 0 { 1 } else { slip_step(a,e.p.bpm,e.grid) }
+            let shift = std.f64.round(raw/step.to_f64()).to_i64()*step.to_i64()
+            let change = c.first.to_i64()+shift-e.warp.draft.first.to_i64()
+            let changed = e.warp.draft.slip(a.frames,change)
+            e.status = slip_message(e.warp.draft,e.warp.draft.first.to_i64()-c.first.to_i64())
+            if changed == 0 || c.preserve { return }
+            for voice in mut e.r.voices {
+                if voice.clip != id { continue }
+                for i in 0..voice.regions.len() {
+                    voice.regions[i].first = e.warp.draft.anchor(i).source
+                    voice.regions[i].end = e.warp.draft.anchor(i+1).source
+                }
+            }
+            return
+        }
+    }
+}

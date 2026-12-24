@@ -84,7 +84,7 @@ pub fn begin_pin(mut e: Editor,id: u64,x: f64,mods: u64) needs { Device, Media, 
             if index < c.markers.len() {
                 let before = e.p.clone()
                 let _ = e.p.clips[k].markers.try_remove(index)
-                commit_pin(mut e,before)
+                commit_timing(mut e,before)
             }
             return
         }
@@ -116,25 +116,28 @@ pub fn move_pin(mut e: Editor,x: f64,mods: u64) {
     audition_pin(mut e,false)
 }
 
-pub fn finish_pin(mut e: Editor,accept: bool) needs { Device, Media, std.sys.Clock } {
+pub fn finish_draft(mut e: Editor,accept: bool) needs { Device, Media, std.sys.Clock } {
+    let slipping = e.drag.action == "slip"
     let draft = std.mem.replace(mut e.warp.draft,Clip { id: 0, asset: 0, track: 0, tick: 0, end: 1 })
     e.drag = Hit {}
     if !accept {
         if !draft.preserve { e.publish(); e.flush() }
-        e.status = "Warp cancelled"
+        e.status = if slipping { "Slip cancelled" } else { "Warp cancelled" }
         return
     }
     for i in 0..e.p.clips.len() {
         if e.p.clips[i].id != draft.id { continue }
         if std.json.encode(e.p.clips[i]) == std.json.encode(draft) { return }
         let before = e.p.clone()
+        let offset = draft.first
         e.p.clips[i] = move draft
-        commit_pin(mut e,before)
+        commit_timing(mut e,before)
+        if slipping { e.status = "Slipped to frame $offset • ⌥ ← / → nudge one frame" }
         return
     }
 }
 
-priv fn commit_pin(mut e: Editor,before: Project) needs { Device, Media, std.sys.Clock } {
+priv fn commit_timing(mut e: Editor,before: Project) needs { Device, Media, std.sys.Clock } {
     e.history.record(before)
     e.mark()
     e.pool.error = ""

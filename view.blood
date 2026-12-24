@@ -310,7 +310,7 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         button(mut hits,16.0,y+110.0,144.0,"Import audio    ⌘ I","import",0,true)
     }
     box(0.0,e.h-34.0,e.w,34.0,BG)
-    let msg = if e.drag.action == "pin" {
+    let msg = if e.drag.action == "slip" { e.status.clone() } else if e.drag.action == "pin" {
         let c = e.warp.draft
         let m = c.markers[e.warp.index]
         let t = c.tick+m.tick
