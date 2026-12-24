@@ -1,4 +1,4 @@
-#import <AppKit/AppKit.h>
+#import "overlay.h"
 #import <Foundation/Foundation.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -164,35 +164,27 @@ int64_t mm_search_manage_key(void) {
         if (status != 0 && status != -1) return status;
         BOOL saved = status == 0;
         BOOL fallback = environmentKey().length > 0;
-        NSAlert *panel = [NSAlert new];
-        panel.messageText = @"YouTube Data API key";
         NSString *prompt = saved ? @"Paste a new key to replace the saved one."
             : fallback ? @"A saved key takes priority over YOUTUBE_API_KEY."
                        : @"Paste your key for YouTube metadata searches.";
-        panel.informativeText = [prompt stringByAppendingString:
+        NSString *detail = [prompt stringByAppendingString:
             @" Marrow saves it as plain text in an owner-only file in Application Support, outside your projects."];
-        NSSecureTextField *field = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 0, 360, 26)];
+        NSSecureTextField *field = [NSSecureTextField new];
         field.placeholderString = saved ? @"Replacement API key" : @"API key";
-        panel.accessoryView = field;
-        panel.window.initialFirstResponder = field;
-        [panel addButtonWithTitle:saved ? @"Replace" : @"Save"];
-        [panel addButtonWithTitle:@"Cancel"];
-        if (saved) [panel addButtonWithTitle:@"Remove…"];
-        NSModalResponse choice = [panel runModal];
+        NSWindow *host = NSApp.mainWindow ?: NSApp.keyWindow;
+        NSModalResponse choice = MMPrompt(host, @"YouTube Data API key", detail, field, nil,
+                                          saved ? @"Replace" : @"Save", @"Cancel", saved ? @"Remove…" : nil);
         NSString *key = trimKey(field.stringValue);
         field.stringValue = @"";
-        if (choice == NSAlertFirstButtonReturn) {
+        if (choice == MMPrimary) {
             if (!validKey(key)) return -6;
             return saveKey(key, saved) ? 1 : -7;
         }
-        if (saved && choice == NSAlertThirdButtonReturn) {
-            NSAlert *confirm = [NSAlert new];
-            confirm.messageText = @"Remove the saved YouTube key?";
-            confirm.informativeText = fallback ? @"Discovery will use YOUTUBE_API_KEY instead. This does not revoke the key at Google."
+        if (saved && choice == MMThird) {
+            NSString *warning = fallback ? @"Discovery will use YOUTUBE_API_KEY instead. This does not revoke the key at Google."
                 : @"This removes the key from this Mac, not from Google. Your bookmarks will stay in the project.";
-            [confirm addButtonWithTitle:@"Cancel"];
-            [confirm addButtonWithTitle:@"Remove"];
-            if ([confirm runModal] != NSAlertSecondButtonReturn) return 0;
+            if (MMPrompt(host, @"Remove the saved YouTube key?", warning, nil, nil, @"Cancel", @"Remove", nil)
+                != MMSecondary) return 0;
             if (!removeKey()) return -8;
             return fallback ? 3 : 2;
         }

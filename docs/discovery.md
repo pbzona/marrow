@@ -43,7 +43,7 @@ Call the adapter on the UI thread only, never from audio callbacks. The native s
 
 ## Verification
 
-The native tests use a fresh temporary directory and a synthetic fallback instead of your configuration and environment. They do not contact Google. Use `--files` for headless storage checks. Omit it in a logged-in macOS session to also exercise the AppKit dialogs.
+The native tests use a fresh temporary directory and a synthetic fallback instead of your configuration and environment. They do not contact Google. Use `--files` for headless storage checks. Omit it in a logged-in macOS session to also exercise the in-window key prompts.
 
 ```sh
 testdir=$(mktemp -d)

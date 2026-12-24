@@ -1,5 +1,6 @@
 // Main-thread AppKit adapter. Blood owns the event loop and all editor state.
-#import <AppKit/AppKit.h>
+#define MM_OVERLAY_IMPLEMENTATION
+#import "overlay.h"
 
 static NSWindow *window;
 static NSMutableArray<NSString *> *events;
@@ -9,6 +10,9 @@ static NSGraphicsContext *drawing;
 static NSString *string(const char *bytes, size_t n) {
     return n ? [[NSString alloc] initWithBytes:bytes length:n encoding:NSUTF8StringEncoding] : @"";
 }
+
+#import "inline_number.h"
+#import "file_picker.h"
 
 // Slices are not C strings. Never return a partial path, event, or UTF-8 sequence.
 static uint64_t output(NSString *s, char *out, size_t cap) {
@@ -81,6 +85,7 @@ static void key(NSEvent *event) {
     pointer(@"scroll", e.locationInWindow, e.modifierFlags, delta);
 }
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    if (NSApp.modalWindow == window || numberField) return NSDragOperationNone;
     return sender.draggingSourceOperationMask & NSDragOperationCopy;
 }
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
@@ -96,11 +101,13 @@ static void key(NSEvent *event) {
 }
 - (void)windowDidChangeBackingProperties:(NSNotification *)note { [self windowDidResize:note]; }
 - (BOOL)windowShouldClose:(NSWindow *)sender {
-    [events addObject:@"close"];
+    if (NSApp.modalWindow == window) [NSApp stopModalWithCode:NSModalResponseCancel];
+    else [events addObject:@"close"];
     return NO;
 }
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
-    [events addObject:@"close"];
+    if (NSApp.modalWindow == window) [NSApp stopModalWithCode:NSModalResponseCancel];
+    else [events addObject:@"close"];
     return NSTerminateCancel;
 }
 @end
@@ -163,8 +170,10 @@ uint64_t mm_event(char *out, size_t cap) {
                     taken.modifierFlags != e.modifierFlags) [NSApp sendEvent:e];
                 e = taken;
             }
-            if ((e.type == NSEventTypeKeyDown || e.type == NSEventTypeKeyUp) && e.window == window) key(e);
-            else if (e) [NSApp sendEvent:e];
+            if (e && !MMNumberEvent(e)) {
+                if ((e.type == NSEventTypeKeyDown || e.type == NSEventTypeKeyUp) && e.window == window) key(e);
+                else [NSApp sendEvent:e];
+            }
             [NSApp updateWindows];
         }
         if (!events.count) return 0;
@@ -265,75 +274,40 @@ uint64_t mm_dialog(uint64_t kind, const char *title, size_t n, const char *initi
     @autoreleasepool {
         NSString *message = string(title, n), *value = string(initial, m);
         if (kind == 5) {
-            NSAlert *panel = [NSAlert new];
-            panel.messageText = @"Import YouTube audio";
-            panel.informativeText = @"Only import public recordings you have permission to download. One video, up to 20 minutes. Saved in Music/Marrow/YouTube.";
-            NSView *options = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 405, 71)];
-            NSTextField *url = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 43, 405, 26)];
+            NSString *detail = @"Only import public recordings you have permission to download. One video, up to 20 minutes. Saved in Music/Marrow/YouTube.";
+            NSTextField *url = [NSTextField new];
             url.placeholderString = @"Paste a YouTube link or video ID";
             url.stringValue = value;
-            [options addSubview:url];
-            NSPopUpButton *format = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 3, 405, 28) pullsDown:NO];
+            NSPopUpButton *format = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
             [format addItemsWithTitles:@[@"WAV — best audio, uncompressed", @"FLAC — best audio, lossless encoding",
                                           @"M4A — prefer original AAC", @"MP3 — 320 kbps", @"MP3 — 192 kbps"]];
             NSInteger last = [NSUserDefaults.standardUserDefaults integerForKey:@"MarrowDownloadPreset"];
             if (last >= 0 && last < format.numberOfItems) [format selectItemAtIndex:last];
-            [options addSubview:format];
-            panel.accessoryView = options;
-            panel.window.initialFirstResponder = url;
-            [panel addButtonWithTitle:@"Download & Import"];
-            [panel addButtonWithTitle:@"Cancel"];
-            if ([panel runModal] != NSAlertFirstButtonReturn) return 0;
+            if (MMPrompt(window, message, detail, url, format, @"Download & Import", @"Cancel", nil)
+                != MMPrimary) return 0;
             [NSUserDefaults.standardUserDefaults setInteger:format.indexOfSelectedItem forKey:@"MarrowDownloadPreset"];
             return output([NSString stringWithFormat:@"%ld\t%@",(long)format.indexOfSelectedItem,url.stringValue],out,cap);
         }
         if (kind == 7) {
-            NSAlert *alert = [NSAlert new];
-            alert.messageText = message;
-            alert.informativeText = value;
-            [alert addButtonWithTitle:@"Save Kit…"];
-            [alert addButtonWithTitle:@"Cancel"].keyEquivalent = @"\033";
-            [alert addButtonWithTitle:@"Don’t Save"];
-            NSModalResponse choice = [alert runModal];
-            if (choice == NSAlertFirstButtonReturn) return output(@"save", out, cap);
-            if (choice == NSAlertThirdButtonReturn) return output(@"skip", out, cap);
+            NSModalResponse choice = MMPrompt(window, message, value, nil, nil, @"Save Kit…", @"Cancel", @"Don’t Save");
+            if (choice == MMPrimary) return output(@"save", out, cap);
+            if (choice == MMThird) return output(@"skip", out, cap);
             return 0;
         }
-        if (kind == 0 || kind == 4) {
-            NSAlert *alert = [NSAlert new];
-            alert.messageText = message;
-            [alert addButtonWithTitle:kind == 0 ? @"OK" : @"Yes"];
-            [alert addButtonWithTitle:@"Cancel"];
-            NSTextField *field = nil;
-            if (kind == 0) {
-                field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 360, 24)];
-                field.stringValue = value;
-                alert.accessoryView = field;
-                alert.window.initialFirstResponder = field;
-            } else alert.informativeText = value;
-            if ([alert runModal] != NSAlertFirstButtonReturn) return 0;
-            return output(field ? field.stringValue : @"yes", out, cap);
+        if (kind == 0) {
+            NSTextField *field = [NSTextField new];
+            field.stringValue = value;
+            NSModalResponse choice = MMPrompt(window, message, nil, field, nil, @"OK", @"Cancel", nil);
+            // Search and filter callers assign the returned text directly, even on cancel.
+            return output(choice == MMPrimary ? field.stringValue : value, out, cap);
         }
-        if (kind == 3) {
-            NSSavePanel *panel = NSSavePanel.savePanel;
-            panel.title = message;
-            panel.nameFieldStringValue = value.lastPathComponent;
-            if (value.isAbsolutePath) panel.directoryURL = [NSURL fileURLWithPath:value.stringByDeletingLastPathComponent];
-            if ([panel runModal] != NSModalResponseOK) return 0;
-            return output(panel.URL.path, out, cap);
+        if (kind == 4) {
+            NSString *action = [message componentsSeparatedByString:@" "].firstObject;
+            NSModalResponse choice = MMPrompt(window, message, value, nil, nil, action, @"Cancel", nil);
+            return choice == MMPrimary ? output(@"yes", out, cap) : 0;
         }
-        if (kind != 1 && kind != 2 && kind != 6) return 0;
-        NSOpenPanel *panel = NSOpenPanel.openPanel;
-        panel.title = message;
-        panel.canChooseDirectories = kind == 1 || kind == 6;
-        panel.canChooseFiles = kind != 6;
-        panel.canCreateDirectories = kind == 6;
-        panel.allowsMultipleSelection = kind == 1;
-        if (value.isAbsolutePath) panel.directoryURL = [NSURL fileURLWithPath:value];
-        if ([panel runModal] != NSModalResponseOK) return 0;
-        NSMutableArray *paths = [NSMutableArray new];
-        for (NSURL *url in panel.URLs) [paths addObject:url.path];
-        return output([paths componentsJoinedByString:@"\n"], out, cap);
+        if (kind != 1 && kind != 2 && kind != 3 && kind != 6) return 0;
+        return output(MMChooseFile(window, kind, message, value), out, cap);
     }
 }
 
