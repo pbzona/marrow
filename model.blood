@@ -16,7 +16,11 @@ pub struct Track {
 }
 
 @derive(Copy, std.Json)
+pub struct Marker { pub source: u64, pub tick: u64 }
+
+@derive(std.Json)
 pub struct Clip {
+    pub markers: Vec<Marker> = []
     pub id: u64, pub asset: u64, pub track: u64, pub tick: u64
     pub first: u64 = 0, pub end: u64, pub target: u64 = 0
     pub preserve: bool = false, pub pitch: f64 = 0.0

@@ -28,7 +28,7 @@ test "split preserves coverage and transforms in natural and fitted modes" (seed
     p.assets[0].rate = if tape.pick(2) == 0 { 44100 } else { 48000 }
     p.clips[0].end = tape.uint_span(30000, 192000)
     if tape.pick(2) == 1 { p.clips[0].target = tape.uint_span(2, 5000) }
-    let c = p.clips[0]
+    let c = p.clips[0].clone()
     let length = p.duration(c)
     let t = c.tick + tape.uint_span(1, length - 1)
     assert split(mut p, c.id, t)
@@ -70,7 +70,7 @@ test "fitted trim rounds to a valid source boundary or changes nothing" (seed: u
     let p = edit_fixture()
     p.clips[0].target = tape.uint_span(2, 5000)
     p.clips[0].end = 24000 + tape.uint_span(1, 160000)
-    let c = p.clips[0]
+    let c = p.clips[0].clone()
     let left = tape.pick(2) == 0
     let t = c.tick + tape.uint_span(1, c.target - 1)
     let length = if left { c.tick + c.target - t } else { t - c.tick }
@@ -90,6 +90,101 @@ test "fitted trim rounds to a valid source boundary or changes nothing" (seed: u
     } else {
         assert std.json.encode(result) == std.json.encode(c)
     }
+}
+
+priv fn warped_edit_fixture() -> Project {
+    let p = edit_fixture()
+    p.clips[0].target = 1000
+    p.clips[0].markers = [Marker { source: 26000, tick: 100 },
+        Marker { source: 38000, tick: 400 }, Marker { source: 60000, tick: 800 }]
+    p
+}
+
+test "warp split and inward trims agree on source boundaries and anchor times" (seed: u64, mut tape: std.Tape) {
+    let p = warped_edit_fixture()
+    let original = p.clips[0].clone()
+    let local = tape.uint_span(1, 999)
+    let at = original.tick + local
+    let cut = source_at(original, local)
+    let keep_left = p.clone()
+    let keep_right = p.clone()
+    assert split(mut p, 4, at)
+    assert trim(mut keep_left, 4, at, false)
+    assert trim(mut keep_right, 4, at, true)
+    let l = p.clips[0]
+    let r = p.clips[1]
+    assert l.first == original.first && l.end == cut && l.target == local
+    assert r.first == cut && r.end == original.end && r.target == original.target - local
+    assert l.tick == original.tick && r.tick == at
+    assert keep_left.clips[0].end == cut && keep_right.clips[0].first == cut
+    assert std.json.encode(keep_left.clips[0].markers) == std.json.encode(l.markers)
+    assert std.json.encode(keep_right.clips[0].markers) == std.json.encode(r.markers)
+    let before: u64 = 0
+    let after: u64 = 0
+    for m in original.markers {
+        if m.tick < local {
+            assert l.markers[before].source == m.source && l.markers[before].tick == m.tick
+            before += 1
+        }
+        if m.tick > local {
+            assert r.markers[after].source == m.source && r.markers[after].tick + local == m.tick
+            after += 1
+        }
+    }
+    assert l.markers.len() == before && r.markers.len() == after
+}
+
+test "warp boundary becomes an endpoint, not an interior marker" {
+    let p = warped_edit_fixture()
+    assert split(mut p, 4, 800)
+    assert p.clips[0].end == 38000 && p.clips[1].first == 38000
+    assert p.clips[0].markers.len() == 1 && p.clips[1].markers.len() == 1
+    assert p.clips[0].markers[0].tick == 100 && p.clips[1].markers[0].tick == 400
+    assert trim(mut p, 4, 500, true)
+    assert p.clips[0].markers.is_empty() && p.clips[0].first == 26000
+    assert trim(mut p, 5, 1200, false)
+    assert p.clips[1].markers.is_empty() && p.clips[1].end == 60000
+}
+
+test "warp extensions continue each outer slope and preserve absolute anchors" {
+    let p = warped_edit_fixture()
+    let original = p.clips[0].clone()
+    assert trim(mut p, 4, 300, true)
+    assert trim(mut p, 4, 1450, false)
+    let c = p.clips[0]
+    assert c.tick == 300 && c.target == 1150
+    assert c.first == 22000 && c.end == 75000
+    assert c.markers.len() == original.markers.len()
+    for i in 0..c.markers.len() {
+        assert c.markers[i].source == original.markers[i].source
+        assert c.tick + c.markers[i].tick == original.tick + original.markers[i].tick
+    }
+    let before = std.json.encode(p)
+    assert !trim(mut p, 4, 4000, false)
+    assert std.json.encode(p) == before
+}
+
+test "warp edits reject rounded zero-frame segments atomically" {
+    let p = warped_edit_fixture()
+    p.clips[0].markers[1].source = 26001
+    let before = std.json.encode(p)
+    // One frame over 300 ticks rounds onto either neighboring anchor.
+    assert !split(mut p, 4, 501)
+    assert !split(mut p, 4, 799)
+    assert !trim(mut p, 4, 501, false)
+    assert !trim(mut p, 4, 799, true)
+    assert std.json.encode(p) == before
+}
+
+test "paste owns independent copies of all warp anchors" {
+    let p = warped_edit_fixture()
+    let clipboard = p.clips.clone()
+    let ids = paste(mut p, clipboard, 900)
+    assert ids.len() == 1 && ids[0] == 5
+    assert p.clips[1].tick == 900 && p.clips[1].target == 1000
+    assert std.json.encode(p.clips[1].markers) == std.json.encode(clipboard[0].markers)
+    p.clips[1].markers[0].tick = 80
+    assert p.clips[0].markers[0].tick == 100 && clipboard[0].markers[0].tick == 100
 }
 
 test "invalid edits are atomic" {
@@ -115,11 +210,11 @@ test "invalid edits are atomic" {
 test "paste maintains offsets, keeps overlaps and skips dangling references" {
     let p = edit_fixture()
     let c = p.clips[0]
-    let clips: Vec<Clip> = [c, Clip { track: 2, tick: 100, ..c }, Clip { asset: 9, ..c }]
+    let clips: Vec<Clip> = [c.clone(), Clip { track: 2, tick: 100, ..c.clone() }, Clip { asset: 9, ..c.clone() }]
     let ids = paste(mut p, clips, 400)
     assert ids.len() == 2 && ids[0] == 5 && ids[1] == 6
     assert p.clips[1].tick == 700 && p.clips[2].tick == 400
-    assert p.clips[2].track == 2 && p.clips[2].first == c.first
+    assert p.clips[2].track == 2 && p.clips[2].first == clips[0].first
     reorder(mut p, 2, true)
     assert p.tracks[0].name == "Hook" && p.clips[2].track == 2
     reorder(mut p, 2, false)
@@ -134,7 +229,7 @@ test "paste maintains offsets, keeps overlaps and skips dangling references" {
 }
 
 test "edit sequences preserve references and round trip through history" (seed: u64, mut tape: std.Tape) {
-    let p = edit_fixture()
+    let p = if tape.pick(2) == 0 { edit_fixture() } else { warped_edit_fixture() }
     let h = History {}
     let clipboard = p.clips.clone()
     let initial = std.json.encode(p)
@@ -144,12 +239,13 @@ test "edit sequences preserve references and round trip through history" (seed: 
             let _ = paste(mut p, clipboard, tape.pick(8000))
         } else {
             let index = tape.pick(p.clips.len())
+            let id = p.clips[index].id
             let c = p.clips[index]
             let t = c.tick + tape.pick(p.duration(c))
             match tape.pick(4) {
-                0 => { let _ = split(mut p, c.id, t) },
-                1 => { let _ = trim(mut p, c.id, t, tape.pick(2) == 0) },
-                2 => remove_clips(mut p, [c.id]),
+                0 => { let _ = split(mut p, id, t) },
+                1 => { let _ = trim(mut p, id, t, tape.pick(2) == 0) },
+                2 => remove_clips(mut p, [id]),
                 _ => { p.clips[index].tick = t }
             }
         }
@@ -158,6 +254,12 @@ test "edit sequences preserve references and round trip through history" (seed: 
             assert seen.insert(c.id) && c.id < p.next
             assert c.asset == 3 && c.track == 1
             assert c.first < c.end && c.end <= p.assets[0].frames
+            let prev = Marker { source: c.first, tick: 0 }
+            for m in c.markers {
+                assert m.tick > prev.tick && m.tick < c.target
+                assert m.source > prev.source && m.source < c.end
+                prev = m
+            }
         }
     }
     let final_state = std.json.encode(p)

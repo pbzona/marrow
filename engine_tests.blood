@@ -83,7 +83,7 @@ test "atomic render and cancelled overwrite" {
 
 test "cache invalidates only for changes affecting derived samples" {
     let p = small()
-    let c = p.clips[0]
+    let c = p.clips[0].clone()
     c.preserve = true
     c.target = 960
     let base = cache_key(p,c,p.assets[0])

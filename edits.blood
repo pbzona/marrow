@@ -18,6 +18,33 @@ priv fn source_span(p: Project, c: Clip, n: u64, rate: u64) -> u64 {
     (n * (c.end - c.first) + c.target / 2) / c.target
 }
 
+/// Keep interior anchors at their original arrangement times. A rounded cut
+/// may land on a retained anchor's frame, collapsing the adjacent segment.
+priv fn edit_markers(c: Clip, start: u64, stop: u64, first: u64, end: u64) -> Option<Vec<Marker>> {
+    let kept: Vec<Marker> = []
+    for m in c.markers {
+        let at = c.tick + m.tick
+        if at <= start || at >= stop { continue }
+        if m.source <= first || m.source >= end { return .None }
+        kept.push(Marker { source: m.source, tick: at - start })
+    }
+    .Some(move kept)
+}
+
+/// Inward trims use the existing map. Beyond an endpoint, continue the
+/// nearest segment's slope instead of stretching the retained audio.
+priv fn warped_span(c: Clip, duration: u64, left: bool) -> u64 {
+    if duration < c.target {
+        if left { return c.end - source_at(c, c.target - duration) }
+        return source_at(c, duration) - c.first
+    }
+    let m = if left { c.markers[0] } else { c.markers[c.markers.len() - 1] }
+    let frames = if left { m.source - c.first } else { c.end - m.source }
+    let width = if left { m.tick } else { c.target - m.tick }
+    let extra = ((duration - c.target) * frames + width / 2) / width
+    c.end - c.first + extra
+}
+
 priv fn edit_asset(p: Project, c: Clip) -> Option<view Asset> {
     for i in 0..p.assets.len() {
         let a = p.assets[i]
@@ -37,7 +64,7 @@ pub fn split(mut p: Project, id: u64, t: u64) -> bool {
         if t > EDIT_LIMIT || t <= c.tick || t - c.tick >= length || p.next >= EDIT_LIMIT { return false }
         let l = t - c.tick
         let r = length - l
-        let n = source_span(p, c, l, a.rate)
+        let n = if c.markers.is_empty() { source_span(p, c, l, a.rate) } else { source_at(c, l) - c.first }
         let span = c.end - c.first
         if n == 0 || n >= span { return false }
         if c.target == 0 {
@@ -49,10 +76,13 @@ pub fn split(mut p: Project, id: u64, t: u64) -> bool {
             if n == 0 || n >= span || ticks(n, p.bpm, a.rate) != l || ticks(span - n, p.bpm, a.rate) != r { return false }
         }
         let cut = c.first + n
-        p.clips[i] = Clip { end: cut, target: if c.target == 0 { 0 } else { l },
+        let .Some(before) = edit_markers(c, c.tick, t, c.first, cut) else { return false }
+        let .Some(after) = edit_markers(c, t, c.tick + length, cut, c.end) else { return false }
+        let right = Clip { id: p.next, tick: t, first: cut, target: if c.target == 0 { 0 } else { r },
+            markers: move after, fade_in: 0, fade_out: std.num.min(c.fade_out, r), ..c }
+        p.clips[i] = Clip { markers: move before, end: cut, target: if c.target == 0 { 0 } else { l },
             fade_in: std.num.min(c.fade_in, l), fade_out: 0, ..c }
-        p.clips.push(Clip { id: p.next, tick: t, first: cut, target: if c.target == 0 { 0 } else { r },
-            fade_in: 0, fade_out: std.num.min(c.fade_out, r), ..c })
+        p.clips.push(move right)
         p.next += 1
         return true
     }
@@ -74,12 +104,14 @@ pub fn trim(mut p: Project, id: u64, t: u64, left: bool) -> bool {
         let duration = if left { stop - t } else { t - c.tick }
         if c.target > 0 && duration > EDIT_LIMIT { return false }
         let available = if left { c.end } else { a.frames - c.first }
-        let n = source_span(p, c, duration, a.rate)
+        let n = if c.markers.is_empty() { source_span(p, c, duration, a.rate) } else { warped_span(c, duration, left) }
         if n == 0 || n > available { return false }
+        let tick = if left { t } else { c.tick }
+        let first = if left { c.end - n } else { c.first }
+        let end = if left { c.end } else { c.first + n }
+        let .Some(markers) = edit_markers(c, tick, tick + duration, first, end) else { return false }
         p.clips[i] = Clip {
-            tick: if left { t } else { c.tick },
-            first: if left { c.end - n } else { c.first },
-            end: if left { c.end } else { c.first + n },
+            tick, first, end, markers: move markers,
             target: if c.target == 0 { 0 } else { duration },
             fade_in: std.num.min(c.fade_in, duration), fade_out: std.num.min(c.fade_out, duration), ..c
         }
@@ -110,7 +142,7 @@ pub fn paste(mut p: Project, clips: Vec<Clip>, t: u64) -> Vec<u64> {
         let offset = c.tick - origin
         if t > EDIT_LIMIT || offset > EDIT_LIMIT - t || p.next >= EDIT_LIMIT { continue }
         let tick = t + offset
-        p.clips.push(Clip { id: p.next, tick, ..c })
+        p.clips.push(Clip { id: p.next, tick, ..c.clone() })
         ids.push(p.next)
         p.next += 1
     }

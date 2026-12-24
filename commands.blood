@@ -60,15 +60,19 @@ priv fn asset_command(mut e: Editor,cmd: str,id: u64) needs { Desktop, Media } {
 priv fn clip_command(mut e: Editor,cmd: str,id: u64) needs { Desktop } {
     let at = e.now()
     for i in 0..e.p.clips.len() {
-        let c = e.p.clips[i]
-        if c.id != id { continue }
+        if e.p.clips[i].id != id { continue }
+        let c = e.p.clips[i].clone()
         for a in e.p.assets {
             if a.id != c.asset { continue }
             let duration = e.p.duration(c)
             match cmd {
-                "first" => c.first = integer("In • source frame",c.first,0,c.end-1),
-                "end" => c.end = integer("Out • exclusive source frame",c.end,c.first+1,a.frames),
-                "target" => c.target = integer("Duration in ticks • 0 natural",duration,0,1000000000),
+                "first" => c.first = integer("In • source frame",c.first,0,c.anchor(1).source-1),
+                "end" => c.end = integer("Out • exclusive source frame",c.end,c.anchor(c.markers.len()).source+1,a.frames),
+                "target" => {
+                    let minimum = if c.markers.is_empty() { 0 } else { c.markers.len()+1 }
+                    let next = integer("Duration in ticks • clear pins for natural",duration,minimum,1000000000)
+                    if next != duration { c.retime(next) }
+                },
                 "pitch" => {
                     c.pitch = number("Pitch • semitones",c.pitch,-24.0,24.0)
                     if c.pitch != 0.0 { c.preserve = true }
@@ -79,24 +83,28 @@ priv fn clip_command(mut e: Editor,cmd: str,id: u64) needs { Desktop } {
                 "silent" => c.mute = !c.mute,
                 "fit" => {
                     if a.tempo() <= 0.0 { e.status = "Set the source BPM first"; return }
-                    c.target = std.num.max(1,ticks(c.end-c.first,a.tempo(),a.rate))
+                    c.retime(std.num.max(c.markers.len()+1,ticks(c.end-c.first,a.tempo(),a.rate)))
                     c.preserve = true
                 },
                 "mode" => {
-                    if c.preserve { c.preserve = false; c.pitch = 0.0; c.target = 0 }
+                    if c.preserve {
+                        c.preserve = false
+                        c.pitch = 0.0
+                        if c.markers.is_empty() { c.target = 0 }
+                    }
                     else if c.target > 0 { c.preserve = true }
                     else { c.target = duration }
                 },
                 "align" => {
                     if a.origin < c.first || a.origin >= c.end { e.status = "Set a downbeat inside the trim first"; return }
-                    let lead = ((a.origin-c.first).to_f64()*duration.to_f64()/(c.end-c.first).to_f64()+0.5).to_u64()
+                    let lead = c.tick_at(a.origin,duration)
                     let dest = snap(at,e.grid)
                     if dest < lead { e.status = "Seek later to leave room for audio before the downbeat"; return }
                     c.tick = dest-lead
                 },
                 _ => ()
             }
-            e.p.clips[i] = c
+            e.p.clips[i] = move c
             return
         }
     }
@@ -153,7 +161,7 @@ pub fn edit_command(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Med
                 let last: u64 = 0
                 for c in e.p.clips {
                     if !e.selected.contains(c.id) { continue }
-                    e.clipboard.push(c)
+                    e.clipboard.push(c.clone())
                     last = std.num.max(last,c.tick+e.p.duration(c))
                 }
                 if cmd == "dup" { e.selected = paste(mut e.p,e.clipboard,last) }

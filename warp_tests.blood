@@ -1,0 +1,39 @@
+namespace marrow
+
+priv fn loop_clip() -> Clip {
+    Clip { id: 7, asset: 5, track: 1, tick: 240, first: 100, end: 96100 }
+}
+
+test "pins interpolate an already warped source and snap in project time" {
+    let c = loop_clip()
+    assert c.pin(1920,3840) == .Some(0)
+    c.slide(0,1640,960)
+    assert c.markers[0].source == 48100 && c.markers[0].tick == 1680
+    assert c.pin(840,3840) == .Some(0)
+    assert c.markers[0].source == 24100
+    assert c.tick_at(72100,3840) == 2760
+    assert source_at(c,2760) == 72100
+    assert c.pin(0,3840).is_none() && c.pin(3840,3840).is_none()
+    let saved = std.json.decode<Clip>(std.json.encode(c))?
+    assert saved.ordered() && source_at(saved,840) == 24100
+    c.markers[1].tick = 840
+    assert !c.ordered()
+    c.markers[1].tick = 1680
+    c.markers[0].source = 48100
+    assert !c.ordered()
+}
+
+test "pins stay strictly ordered after crossing attempts and retiming" (seed: u64, mut tape: std.Tape) {
+    let c = loop_clip()
+    for _ in 0..24 {
+        let t = tape.pick(3840)
+        if c.pin(t,3840) is .Some(i) { c.slide(i,tape.pick(5000),tape.pick(3)*240) }
+        assert c.ordered()
+    }
+    c.retime(c.markers.len()+1+tape.pick(1920))
+    assert c.ordered()
+    for m in c.markers {
+        assert source_at(c,m.tick) == m.source
+        assert c.tick_at(m.source,c.target) == m.tick
+    }
+}

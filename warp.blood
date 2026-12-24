@@ -1,0 +1,80 @@
+namespace marrow
+
+// The trim boundaries are implicit pins. Source frames are absolute;
+// ticks are relative to the clip, so a move never changes its groove.
+pub fn Clip.anchor(c: Clip, i: u64) -> Marker {
+    if i == 0 { return Marker { source: c.first, tick: 0 } }
+    if i > c.markers.len() { return Marker { source: c.end, tick: c.target } }
+    c.markers[i-1]
+}
+
+pub fn Clip.ordered(c: Clip) -> bool {
+    let prev = c.anchor(0)
+    for m in c.markers {
+        if m.source <= prev.source || m.source >= c.end || m.tick <= prev.tick || m.tick >= c.target { return false }
+        prev = m
+    }
+    true
+}
+
+// Products fit u64 under the project's frame and tick limits.
+priv fn interpolate(n: u64, span: u64, length: u64) -> u64 {
+    (n * length + span / 2) / span
+}
+
+pub fn source_at(c: Clip, t: u64) -> u64 {
+    if t >= c.target { return c.end }
+    let a = c.anchor(0)
+    for i in 1..=(c.markers.len()+1) {
+        let b = c.anchor(i)
+        if t <= b.tick { return a.source + interpolate(t-a.tick,b.tick-a.tick,b.source-a.source) }
+        a = b
+    }
+    c.end
+}
+
+pub fn Clip.tick_at(c: Clip, source: u64, duration: u64) -> u64 {
+    if source <= c.first { return 0 }
+    if source >= c.end { return duration }
+    let a = c.anchor(0)
+    for b in c.markers {
+        if source <= b.source { return a.tick + interpolate(source-a.source,b.source-a.source,b.tick-a.tick) }
+        a = b
+    }
+    a.tick + interpolate(source-a.source,c.end-a.source,duration-a.tick)
+}
+
+pub fn Clip.retime(mut c: Clip, target: u64) {
+    if target > 1000000000 || (!c.markers.is_empty() && target <= c.markers.len()) { return }
+    let previous: u64 = 0
+    let count = c.markers.len()
+    for i in 0..count {
+        let next = interpolate(c.markers[i].tick,c.target,target)
+        previous = std.num.clamp(next,previous+1,target-(count-i))
+        c.markers[i].tick = previous
+    }
+    c.target = target
+}
+
+// Adding a pin samples the current timing map, not a uniformly stretched
+// recording. Merely pinning a transient shouldn't relocate it.
+pub fn Clip.pin(mut c: Clip, t: u64, duration: u64) -> Option<u64> {
+    if t == 0 || t >= duration || duration > 1000000000 { return .None }
+    let i: u64 = 0
+    while i < c.markers.len() && c.markers[i].tick < t { i += 1 }
+    if i < c.markers.len() && c.markers[i].tick == t { return .Some(i) }
+    let source = if c.target == 0 { c.first + interpolate(t,duration,c.end-c.first) } else { source_at(c,t) }
+    if source <= c.anchor(i).source || source >= c.anchor(i+1).source { return .None }
+    if (try c.markers.insert(i,Marker { source,tick: t })).is_err() { return .None }
+    c.target = duration
+    .Some(i)
+}
+
+pub fn Clip.slide(mut c: Clip, i: u64, t: u64, grid: u64) {
+    let low = c.anchor(i).tick+1
+    let high = c.anchor(i+2).tick-1
+    let line = snap(c.tick+t,grid)
+    // Don't crush the segment against an edge if the closest grid point
+    // belongs to a pinned neighbor. Fall back to free positioning there.
+    c.markers[i].tick = if line >= c.tick+low && line <= c.tick+high { line-c.tick } else { std.num.clamp(t,low,high) }
+}
