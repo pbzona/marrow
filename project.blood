@@ -86,6 +86,7 @@ pub fn protected(p: Project,path: str) -> bool needs { std.sys.Fs } {
 
 pub fn relink(mut asset: Asset,replacement: Asset) -> bool {
     if replacement.hash != asset.hash || replacement.frames != asset.frames || replacement.rate != asset.rate { return false }
+    asset.chopped = asset.is_chop()
     asset.path = replacement.path.clone()
     true
 }

@@ -47,9 +47,10 @@ priv fn KitPreset.apply(file: KitPreset,mut p: Project) -> bool {
     for a in file.assets {
         if a.id == 0 || ids.contains(a.id) { return false }
         let id: u64 = 0
-        for local in p.assets {
+        for local in mut p.assets {
             if local.hash != a.hash { continue }
             if local.frames != a.frames || local.rate != a.rate { return false }
+            if a.is_chop() { local.chopped = true }
             id = local.id
             break
         }

@@ -97,7 +97,7 @@ pub fn import_recording(mut e: Editor,video: str,body: str) -> bool needs { Medi
     e.tab = 0
     e.collapsed = false
     e.query = ""
-    e.listing.refresh(e.p,e.library,"",id)
+    e.listing.refresh(e.p,e.library,"",id,false)
     e.skip = 0
     for i in 0..e.listing.rows.len() {
         if e.listing.sources.assets[e.listing.rows[i]].id == id { e.skip = i; break }

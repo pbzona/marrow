@@ -3,6 +3,7 @@ namespace marrow
 priv const KIT_KEYS: str = "zxcvasdfqwer1234"
 
 pub struct BeatSession {
+    pub picker: ChopPicker = ChopPicker {}
     pub active: bool = false, pub playing: bool = false, pub recording: bool = false
     pub pattern: u64 = 0, pub selected: u64 = 0, pub pad: u64 = 0, pub page: u64 = 0, pub step: u64 = 64
     pub click: bool = false, pub clock: Chop = Chop {}
@@ -74,6 +75,7 @@ priv fn stop_kit(mut e: Editor) needs { Device } {
 }
 
 priv fn leave_kit(mut e: Editor) needs { Device, Media } {
+    if e.beat.picker.open { close_picker(mut e) }
     stop_kit(mut e)
     unseed(mut e)
     e.beat.active = false

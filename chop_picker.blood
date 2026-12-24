@@ -1,0 +1,155 @@
+namespace marrow
+
+pub struct ChopPicker {
+    pub open: bool = false, pub top: u64 = 0, pub bank_size: u64 = 0
+    pub audition: str = ""
+}
+
+priv fn picker_rows(e: Editor) -> u64 { ((e.h-176.0)/54.0).to_u64() }
+
+priv fn filter_picker(mut e: Editor) {
+    e.listing.refresh(e.p,e.library,e.chop_query,0,true)
+    e.beat.picker.top = 0
+}
+
+priv fn open_picker(mut e: Editor) needs { Device } {
+    stop_kit(mut e)
+    e.beat.picker = ChopPicker { open: true,bank_size: e.pool.bank.len() }
+    e.listing.stale = true
+    filter_picker(mut e)
+    e.status = "Click a chop to hear it • Assign replaces only the selected pad • Esc returns to Kit"
+    e.hits.clear()
+}
+
+// Only one audition lives beyond the resident bank. Do not add a preview
+// to the project, its history, or the recorded sequence.
+priv fn clear_audition(mut e: Editor) needs { Device } {
+    stop_kit(mut e)
+    while e.pool.bank.len() > e.beat.picker.bank_size { let _ = e.pool.bank.try_pop() }
+    e.beat.picker.audition = ""
+}
+
+priv fn close_picker(mut e: Editor) needs { Device } {
+    clear_audition(mut e)
+    e.beat.picker = ChopPicker {}
+    e.hits.clear()
+    e.status = "Back in Kit"
+}
+
+priv fn listen_chop(mut e: Editor,index: u64) needs { Device, Media } {
+    if index >= e.listing.sources.assets.len() || !e.listing.sources.assets[index].chopped { return }
+    clear_audition(mut e)
+    if !e.device { e.status = "No audio output"; return }
+    let a = e.listing.sources.assets[index]
+    e.pool.error = ""
+    if !e.pool.resolve(a) { e.status = e.pool.error.clone(); return }
+    let solo = Project { master: e.p.master,assets: [a.clone()],kit: Kit { pads: [Pad { asset: a.id,end: a.frames,decay: 0 }] } }
+    let .Some(voice) = pad_voice(solo,e.pool.bank,0,0,127) else { e.status = "Cannot preview this chop"; return }
+    e.beat.live.push(move voice)
+    e.beat.picker.audition = a.hash.clone()
+    e.status = "Preview • ${a.label}"
+    e.pump_kit()
+}
+
+// Both entry points reuse an existing project asset or allocate fresh IDs.
+// Import + assignment is one undo step, even for a shared-only chop.
+priv fn collect_chop(mut e: Editor,index: u64,target: bool) needs { Device, Media, std.sys.Clock } {
+    if index >= e.listing.sources.assets.len() { return }
+    let a = e.listing.sources.assets[index].clone()
+    if !a.chopped { return }
+    if !target && e.p.kit.pads.len() == 16 && !(e.p.kit.pads.any { pad => pad.asset == 0 }) {
+        e.status = "Kit full • choose a pad in Kit and use Browse chops"
+        return
+    }
+    if target && e.beat.picker.audition != a.hash { clear_audition(mut e) }
+    e.pool.error = ""
+    if !e.pool.resolve(a) { e.status = e.pool.error.clone(); return }
+    let before = e.p.clone()
+    let id = if index < e.p.assets.len() { a.id } else { e.p.include_sample(a) }
+    if target {
+        e.p.kit.pads[e.beat.pad] = Pad { asset: id,name: a.label.clone(),end: a.frames }
+    } else if !assign_hit(mut e,id,a.label) { e.p = move before; return }
+    if !e.p.valid() { e.p = move before; e.status = "Cannot add chop • project limits"; return }
+    if target {
+        e.beat.picker.bank_size = e.pool.bank.len()
+        close_picker(mut e)
+        e.beat.view = Viewport {}
+        e.listing.stale = true
+        commit_beat(mut e,before,false)
+    } else { e.commit(before) }
+    e.status = "Pad ${e.beat.pad+1} • ${a.label}"
+}
+
+priv fn draw_picker(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
+    box(0.0,0.0,e.w,68.0,PANEL)
+    Desktop.text(24.0,21.0,105.0,19.0,MINT,"CHOPS")
+    label(132.0,27.0,202.0,FG,"${e.listing.rows.len()} hits   /   ${e.p.kit.name}")
+    button(mut hits,348.0,21.0,e.w-605.0,if e.chop_query == "" { "Search chops or tag:kick…    ⌘F" } else { e.chop_query.clone() },"chopFilter",0,false)
+    button(mut hits,e.w-250.0,21.0,64.0,"Clear","chopReset",0,false)
+    button(mut hits,e.w-172.0,21.0,148.0,"Back to Kit    Esc","closePicker",0,false)
+    label(24.0,84.0,285.0,DIM,"CHOOSE A PAD")
+    label(348.0,84.0,430.0,DIM,"CLICK TO PREVIEW    /    SAVED ACROSS PROJECTS")
+    let h = (e.h-160.0)/16.0
+    for i in 0..16 {
+        let y = 107.0+i.to_f64()*h
+        let p = e.p.kit.pads[i]
+        let key = KIT_KEYS[i..i+1]
+        let name = if p.asset == 0 { "Empty" } else { p.name.clone() }
+        let active = e.beat.pad == i
+        Desktop.rect(24.0,y,298.0,h-3.0,if active { MINT } else { KEY },4.0)
+        label(35.0,y+(h-19.0)/2.0,274.0,if active { BG } else { FG },"${i+1}   $key     $name")
+        hit(mut hits,24.0,y,298.0,h,"pickPad",i)
+    }
+    let top = e.beat.picker.top
+    let rows = e.listing.rows
+    if rows.is_empty() {
+        label(348.0,132.0,e.w-385.0,FG,if e.chop_query == "" { "No chops yet. Open a song in Chop and use Save slice or Add to kit." } else { "No matches • try clearing the filter" })
+    }
+    for j in top..std.num.min(rows.len(),top+picker_rows(e)) {
+        let y = 107.0+(j-top).to_f64()*54.0
+        let idx = rows[j]
+        let a = e.listing.sources.assets[idx]
+        let preview = e.beat.picker.audition == a.hash
+        Desktop.rect(348.0,y,e.w-372.0,49.0,if preview { 0x274640 } else { PANEL },5.0)
+        label(362.0,y+6.0,e.w-540.0,if preview { MINT } else { FG },"▶    ${a.label}")
+        label(386.0,y+26.0,e.w-564.0,DIM,"${a.frames*1000/a.rate} ms    ${a.tags}    ${a.artist}")
+        hit(mut hits,348.0,y,e.w-372.0,49.0,"listenChop",idx)
+        button(mut hits,e.w-164.0,y+12.0,126.0,"Assign to pad ${e.beat.pad+1}","pickChop",idx,preview)
+    }
+    label(24.0,e.h-34.0,e.w-48.0,DIM,e.status)
+}
+
+priv fn picker_event(mut e: Editor,parts: Vec<str>) needs { Desktop, Device, Media, std.sys.Clock } {
+    let action = ""
+    let id: u64 = 0
+    if parts[0] == "blur" { clear_audition(mut e); return }
+    if parts[0] == "key" && parts.len() == 3 {
+        if parts[1] == "escape" { close_picker(mut e); return }
+        if parts[1] == "f" && parts[2] == "2" { action = "chopFilter" }
+    }
+    if parts[0] == "scroll" && parts.len() == 6 {
+        let delta = std.num.parse_f64(parts[5]) ?? 0.0
+        if delta < 0.0 && e.beat.picker.top+picker_rows(e) < e.listing.rows.len() { e.beat.picker.top += 1 }
+        if delta > 0.0 && e.beat.picker.top > 0 { e.beat.picker.top -= 1 }
+        return
+    }
+    if parts[0] == "down" && parts.len() == 4 {
+        let x = std.num.parse_f64(parts[1]) ?? 0.0
+        let y = std.num.parse_f64(parts[2]) ?? 0.0
+        for h in e.hits {
+            if x >= h.x && x < h.x+h.w && y >= h.y && y < h.y+h.h { action = h.action.clone(); id = h.id }
+        }
+    }
+    match action {
+        "closePicker" => close_picker(mut e),
+        "pickPad" => select_pad(mut e,id),
+        "listenChop" => listen_chop(mut e,id),
+        "pickChop" => collect_chop(mut e,id,true),
+        "chopFilter" | "chopReset" => {
+            clear_audition(mut e)
+            e.chop_query = if action == "chopReset" { "" } else { dialog(0,"Search chops • name or tag:kick",e.chop_query) }
+            filter_picker(mut e)
+        },
+        _ => ()
+    }
+}

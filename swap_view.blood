@@ -50,7 +50,7 @@ pub fn draw_swap(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     if d.ready { button(mut hits,e.w-553.0,21.0,126.0,if playing_a { "Hear B     Tab" } else { "Hear A     Tab" },"compare",0,true) }
     button(mut hits,e.w-264.0,21.0,108.0,"Cancel    Esc","cancel",0,false)
     if d.ready { button(mut hits,e.w-149.0,21.0,123.0,"Keep B    Return","keep",0,true) }
-    label(24.0,87.0,322.0,DIM,if e.query == "" { "LIBRARY    /    COMPATIBILITY" } else { "FILTER    /    ${e.query}" })
+    label(24.0,87.0,322.0,DIM,if d.query != "" { "FILTER    /    ${d.query}" } else if d.chops { "CHOPS    /    COMPATIBILITY" } else { "SONGS    /    COMPATIBILITY" })
     let stop = std.num.min(d.rows.len(),d.top+swap_count(e.h))
     for i in d.top..stop {
         let row = d.rows[i]

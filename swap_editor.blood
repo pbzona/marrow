@@ -5,6 +5,7 @@ namespace marrow
 pub struct Choice { pub index: u64, pub first: u64, pub end: u64, pub cue: u64 = 0 }
 
 pub struct Swap {
+    pub query: str = "", pub chops: bool = false
     pub sources: Project = Project {}
     pub view: Viewport = Viewport {}
     pub active: bool = false, pub clip: u64 = 0, pub voice: u64 = 0, pub bank_size: u64 = 0
@@ -16,10 +17,12 @@ pub struct Swap {
 
 pub fn swap_choices(p: Project,bank: Vec<Sample>,query: str,original: Clip,resident: u64) -> Vec<Choice> {
     let reference = original.asset
+    let chops = p.assets.any { a => a.id == reference && a.chopped }
     let duration = p.duration(original)
     let rows: Vec<Choice> = []
     for i in catalog(p,query,reference) {
         let a = p.assets[i]
+        if a.chopped != chops { continue }
         if i < resident && find_sample(bank,a.hash) == bank.len() { continue }
         if a.id != reference && covers_slot(p,duration,a,a.frames-a.origin) { rows.push(Choice { index: i,first: a.origin,end: a.frames }) }
         if a.cues.is_empty() { continue }
@@ -130,7 +133,9 @@ pub fn enter_swap(mut e: Editor) needs { Device, Media } {
     }
     let c = e.p.clips[d.clip]
     d.sources = e.library.combined(e.p)
-    d.rows = swap_choices(d.sources,e.pool.bank,e.query,c,e.p.assets.len())
+    d.chops = d.sources.assets.any { a => a.id == c.asset && a.chopped }
+    d.query = if d.chops { e.chop_query.clone() } else { e.query.clone() }
+    d.rows = swap_choices(d.sources,e.pool.bank,d.query,c,e.p.assets.len())
     if d.rows.is_empty() { e.status = "No fitting samples • shorten the slot, add recordings or clear the library filter"; return }
     if !e.device { e.device = Device.start() == 1 }
     if !e.device { e.status = "Cannot open CoreAudio output"; return }

@@ -97,6 +97,7 @@ priv fn beat_key(mut e: Editor,key: str,mods: u64) needs { Device, Media, Deskto
 }
 
 pub fn kit_event(mut e: Editor,parts: Vec<str>) needs { Device, Media, Desktop, Discovery, std.sys.Clock, std.sys.Fs } {
+    if e.beat.picker.open { picker_event(mut e,parts); return }
     if parts[0] == "blur" || parts[0] == "resize" {
         cancel_gesture(mut e)
         if parts[0] == "blur" { stop_kit(mut e) }

@@ -105,34 +105,41 @@ priv fn toolbar(e: Editor,mut hits: Vec<Hit>) needs { Desktop, Device } {
 priv fn library(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     if e.collapsed { return }
     box(0.0,49.0,255.0,e.bottom()-49.0,PANEL)
-    button(mut hits,9.0,55.0,62.0,"Library","tab",0,e.tab == 0)
-    button(mut hits,75.0,55.0,83.0,"Discovery","tab",1,e.tab == 1)
-    button(mut hits,162.0,55.0,83.0,"Bookmarks","tab",2,e.tab == 2)
+    button(mut hits,4.0,55.0,48.0,"Songs","tab",0,e.tab == 0)
+    button(mut hits,55.0,55.0,49.0,"Chops","tab",3,e.tab == 3)
+    button(mut hits,107.0,55.0,67.0,"Discovery","tab",1,e.tab == 1)
+    button(mut hits,177.0,55.0,75.0,"Bookmarks","tab",2,e.tab == 2)
     let bottom = e.bottom()
     let y: f64 = 122.0
-    if e.tab == 0 {
-        button(mut hits,9.0,87.0,156.0,if e.query == "" { "Search / filter…" } else { e.query.clone() },"filter",0,false)
-        button(mut hits,169.0,87.0,76.0,"＋ Import","import",0,false)
-        let reserve = cue_shelf(e,mut hits,bottom-38.0)
+    if e.tab == 0 || e.tab == 3 {
+        let chops = e.tab == 3
+        let query = if chops { e.chop_query.clone() } else { e.query.clone() }
+        button(mut hits,9.0,87.0,156.0,if query == "" { "Search / filter…" } else { query.clone() },"filter",0,false)
+        if chops { button(mut hits,169.0,87.0,76.0,"Kit    K","kit",0,false) }
+        else { button(mut hits,169.0,87.0,76.0,"＋ Import","import",0,false) }
+        let selected = e.asset != 0 && (e.listing.sources.assets.any { a => a.id == e.asset && a.chopped == chops })
+        let reserve = if selected { cue_shelf(e,mut hits,bottom-38.0) } else { 0.0 }
         let rows = e.listing.rows
-        if rows.is_empty() { label(14.0,132.0,230.0,DIM,if e.query == "" { "Drop files or import a folder" } else { "No matches • edit the filter" }) }
+        if rows.is_empty() { label(14.0,132.0,230.0,DIM,if query != "" { "No matches • edit the filter" } else if chops { "Use Save slice in Chop to collect hits" } else { "Drop files or import a folder" }) }
         for k in std.num.min(e.skip,rows.len())..rows.len() {
             if y+68.0 > bottom-38.0-reserve { break }
             let a = e.listing.sources.assets[rows[k]]
             let saved = rows[k] >= e.p.assets.len()
             let slot = find_sample(e.pool.bank,a.hash)
             Desktop.rect(8.0,y,238.0,64.0,if a.id == e.asset { 0x303f41 } else { KEY },5.0)
-            label(16.0,y+4.0,221.0,FG,"${a.label}  ${a.artist}")
+            label(16.0,y+4.0,if chops { 158.0 } else { 221.0 },FG,"${a.label}  ${a.artist}")
             let pending = false
             for j in e.pool.jobs { if j.asset == a.id && j.kind == 1 { pending = true } }
             let state = if saved { "Saved • click to load" } else if slot == e.pool.bank.len() { "Missing" } else if pending { "Analyzing…" } else if a.analyzed || a.bpm > 0.0 { "≈${a.tempo()}  ${a.tonic()}" } else { "Not analyzed" }
-            label(16.0,y+21.0,224.0,DIM,"${a.frames/a.rate}s   $state   ${a.tags}")
+            let duration = if chops { "${a.frames*1000/a.rate} ms" } else { "${a.frames/a.rate}s" }
+            label(16.0,y+21.0,if chops { 158.0 } else { 224.0 },DIM,"$duration   $state   ${a.tags}")
             if slot < e.pool.bank.len() { wave(e.pool.bank[slot],0,a.frames,16.0,y+40.0,219.0,18.0,16.0,236.0,MINT) }
             if saved { hit(mut hits,8.0,y,238.0,64.0,"saved",rows[k]) }
             else { hit(mut hits,8.0,y,238.0,64.0,"asset",a.id) }
+            if chops { button(mut hits,179.0,y+7.0,60.0,"+ Kit","collect",rows[k],false) }
             y += 69.0
         }
-        if e.asset != 0 {
+        if selected {
             button(mut hits,9.0,bottom-32.0,74.0,"▶ Preview","preview",0,false)
             button(mut hits,87.0,bottom-32.0,86.0,"+ On loop","listen",0,false)
             button(mut hits,177.0,bottom-32.0,68.0,"Stems","stems",0,false)
@@ -333,8 +340,9 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
 pub fn draw(mut e: Editor) needs { Desktop, Device } {
     e.w = Desktop.width().to_f64()
     e.h = Desktop.height().to_f64()
-    if e.tab == 0 && !e.collapsed {
-        e.listing.refresh(e.p,e.library,e.query,e.asset)
+    if (e.tab == 0 || e.tab == 3) && !e.collapsed && !e.beat.active {
+        let query = if e.tab == 3 { e.chop_query.clone() } else { e.query.clone() }
+        e.listing.refresh(e.p,e.library,query,e.asset,e.tab == 3)
         if e.skip >= e.listing.rows.len() { e.skip = 0 }
     }
     let focus = e.focus()
@@ -343,7 +351,8 @@ pub fn draw(mut e: Editor) needs { Desktop, Device } {
     let hits: Vec<Hit> = []
     Desktop.begin()
     box(0.0,0.0,e.w,e.h,BG)
-    if e.beat.active { draw_kit(e,mut hits) }
+    if e.beat.picker.open { draw_picker(e,mut hits) }
+    else if e.beat.active { draw_kit(e,mut hits) }
     else if e.swap.active { draw_swap(e,mut hits) }
     else if e.chop.active { draw_chop(e,mut hits) }
     else {

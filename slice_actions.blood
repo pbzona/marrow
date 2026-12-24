@@ -55,6 +55,7 @@ priv fn keep_slice(mut e: Editor,action: str) -> str needs { Desktop, Device, Me
     e.pool.error = ""
     let id = e.import_sample(path)
     if id == 0 { return "Cannot import slice • ${e.pool.error}${remove_slice(path)}" }
+    for a in mut e.p.assets { if a.id == id { a.chopped = true; break } }
     let already = e.p.assets.any { a => a.id == id && a.path != path }
     if already { e.pool.error = remove_slice(path) }
     let kit = action == "sliceKit"
@@ -91,7 +92,7 @@ priv fn keep_slice(mut e: Editor,action: str) -> str needs { Desktop, Device, Me
         return ""
     }
     if kit { return "Added $name to kit pad ${e.beat.pad+1} • ⌘ K opens kit" }
-    if already { "Slice already in library" } else { "Saved to library • $name" }
+    if already { "Already saved in Chops" } else { "Saved to Chops • $name" }
 }
 
 pub fn slice_action(mut e: Editor,action: str) needs { Desktop, Device, Media, std.sys.Fs, std.sys.Clock } {

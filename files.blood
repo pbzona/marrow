@@ -43,9 +43,9 @@ priv fn import_path(mut e: Editor,path: str,track: u64,tick: u64,depth: u64) nee
     if id == 0 { return }
     e.asset = id
     e.selected.clear()
-    e.tab = 0
+    e.tab = if (e.p.assets.any { a => a.id == id && a.is_chop() }) { 3 } else { 0 }
     e.skip = 0
-    e.status = "${e.p.assets.len()} local samples • drag to arrange"
+    e.status = if e.tab == 3 { "Chop loaded • add to a kit or drag to arrange" } else { "Recording loaded • drag to arrange" }
     e.place(id,track,tick)
 }
 
@@ -73,7 +73,10 @@ pub fn Editor.replace(mut e: Editor,move p: Project,path: str) needs { Media, De
     next.path = path.clone()
     next.status = if path == "" { "New project" } else { "Opened $path" }
     next.pool.restore(next.p)
-    if !next.p.assets.is_empty() { next.asset = next.p.assets[0].id }
+    if !next.p.assets.is_empty() {
+        next.asset = next.p.assets[0].id
+        if next.p.assets[0].is_chop() { next.tab = 3 }
+    }
     e = move next
     e.rebuild()
 }

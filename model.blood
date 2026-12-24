@@ -7,7 +7,7 @@ pub struct Cue {
 
 @derive(std.Json)
 pub struct Asset {
-    pub cues: Vec<Cue> = []
+    pub chopped: bool = false, pub cues: Vec<Cue> = []
     pub id: u64, pub path: str, pub hash: str, pub label: str
     pub rate: u64, pub frames: u64, pub channels: u64 = 2
     pub artist: str = "", pub tags: str = "", pub source: str = "", pub parent: u64 = 0

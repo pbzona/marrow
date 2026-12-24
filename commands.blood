@@ -114,7 +114,11 @@ priv fn clip_command(mut e: Editor,cmd: str,id: u64) needs { Desktop } {
 priv fn library_command(mut e: Editor,cmd: str,id: u64) needs { Desktop, Discovery } {
     match cmd {
         "tab" => { e.tab = id; e.skip = 0 },
-        "filter" => { e.query = dialog(0,"Search • bpm:80-130 key:Am tag:vox source:live",e.query); e.skip = 0 },
+        "filter" => {
+            if e.tab == 3 { e.chop_query = dialog(0,"Search chops • name or tag:kick",e.chop_query) }
+            else { e.query = dialog(0,"Search • bpm:80-130 key:Am tag:vox source:live",e.query) }
+            e.skip = 0
+        },
         "search" => { e.term = dialog(0,"YouTube • metadata only",e.term); search(mut e.search,e.term,""); e.skip = 0 },
         "next" => { let page = e.search.next.clone(); search(mut e.search,e.term,page); e.skip = 0 },
         "browse" => {

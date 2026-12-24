@@ -151,13 +151,17 @@ pub fn catalog(p: Project, query: str, reference: u64) -> Vec<u64> {
 pub struct Listing {
     pub sources: Project = Project {}
     pub rows: Vec<u64> = [], pub stale: bool = true
-    priv query: str = "", priv reference: u64 = 0
+    priv query: str = "", priv reference: u64 = 0, priv chops: bool = false
 }
 
-pub fn Listing.refresh(mut list: Listing,p: Project,lib: Library,query: str,reference: u64) {
-    if !list.stale && reference == list.reference && query == list.query { return }
+pub fn Listing.refresh(mut list: Listing,p: Project,lib: Library,query: str,reference: u64,chops: bool) {
+    if !list.stale && chops == list.chops && reference == list.reference && query == list.query { return }
     list.sources = lib.combined(p)
-    list.rows = catalog(list.sources,query,reference)
+    list.rows.clear()
+    for i in catalog(list.sources,query,reference) {
+        if list.sources.assets[i].chopped == chops { list.rows.push(i) }
+    }
+    list.chops = chops
     list.reference = reference
     list.query = query.clone()
     list.stale = false

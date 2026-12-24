@@ -28,13 +28,22 @@ pub fn Project.include_sample(mut p: Project,a: Asset) -> u64 {
     id
 }
 
+// Older versions rendered chops into this app-owned folder without a kind
+// field. Never infer the kind of an ordinary import from duration or name.
+pub fn Asset.is_chop(a: Asset) -> bool {
+    a.chopped || (std.path.parent(a.path) ?? "").ends_with("/Library/Application Support/Marrow/Samples")
+}
+
 pub fn Library.combined(lib: Library,p: Project) -> Project {
     let result = Project { bpm: p.bpm,next: p.next,assets: p.assets.clone() }
+    let chops: Set<str> = Set.new()
     let seen: Set<str> = Set.new()
     for a in p.assets { let _ = seen.insert(a.hash.clone()) }
     for a in lib.shelf.items {
+        if a.is_chop() { let _ = chops.insert(a.hash.clone()) }
         if seen.insert(a.hash.clone()) { let _ = result.include_sample(a) }
     }
+    for a in mut result.assets { a.chopped = a.is_chop() || chops.contains(a.hash) }
     result
 }
 
@@ -92,13 +101,17 @@ pub fn Library.sync(mut lib: Library,p: Project) -> bool needs { std.sys.Fs } {
         if !a.path.starts_with("/") { continue }
         let old = lib.previous.get_view(a.hash)
         if indices.lookup(a.hash) is .Some(i) {
+            if !lib.shelf.items[i].chopped && (a.is_chop() || lib.shelf.items[i].is_chop()) {
+                lib.shelf.items[i].chopped = true
+                updated = true
+            }
             if old is .Some(previous) && std.json.encode(previous) != std.json.encode(a) {
                 lib.shelf.items[i].update_defaults(previous,a)
                 updated = true
             }
         } else {
             indices.insert(a.hash.clone(),lib.shelf.items.len())
-            lib.shelf.items.push(a.clone())
+            lib.shelf.items.push(Asset { chopped: a.is_chop(), ..a.clone() })
             updated = true
         }
         next.insert(a.hash.clone(),a.clone())
@@ -173,6 +186,7 @@ pub fn Editor.import_sample(mut e: Editor,path: str) -> u64 needs { Media } {
     for saved in e.library.shelf.items {
         if saved.hash != e.p.assets[size].hash || saved.frames != e.p.assets[size].frames || saved.rate != e.p.assets[size].rate { continue }
         let copy = e.p.local_copy(saved,id)
+        copy.chopped = saved.is_chop()
         copy.path = path.clone()
         e.p.assets[size] = move copy
         if saved.path != path {

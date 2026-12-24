@@ -166,7 +166,7 @@ priv fn kit_wave(e: Editor,mut hits: Vec<Hit>,y: f64,h: f64) needs { Desktop } {
     let width = right-14.0
     box(14.0,y,width,h,BG)
     if pad.asset == 0 {
-        Desktop.text(28.0,y+h*0.5-11.0,width-28.0,15.0,DIM,if e.asset == 0 { "Select a recording in the library, then assign it to this pad" } else { "Assign the selected library recording to this pad" })
+        Desktop.text(28.0,y+h*0.5-11.0,width-28.0,15.0,DIM,if e.asset == 0 { "Browse saved chops or select a song to assign to this pad" } else { "Assign the selected library recording to this pad" })
         return
     }
     for a in e.p.assets {
@@ -203,8 +203,9 @@ priv fn kit_inspector(e: Editor,mut hits: Vec<Hit>,top: f64) needs { Desktop } {
     box(0.0,top,e.w,e.h-top-33.0,PANEL)
     let y = top+7.0
     label(14.0,y+5.0,58.0,kit_tint(i),"PAD ${i+1}")
-    button(mut hits,74.0,y,e.w-806.0,if p.name == "" { "Name pad…" } else { p.name.clone() },"padName",0,false)
-    let source = "Assign from library"
+    button(mut hits,74.0,y,e.w-923.0,if p.name == "" { "Name pad…" } else { p.name.clone() },"padName",0,false)
+    button(mut hits,e.w-844.0,y,112.0,"Browse chops","browseChops",0,true)
+    let source = "Assign selected"
     for a in e.p.assets { if a.id == e.asset { source = "Assign: ${a.label}"; break } }
     button(mut hits,e.w-727.0,y,203.0,source,"assign",0,p.asset == 0 && e.asset != 0)
     button(mut hits,e.w-519.0,y,65.0,"Empty","empty",0,false)
