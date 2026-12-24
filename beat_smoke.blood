@@ -1,0 +1,94 @@
+namespace marrow
+
+priv fn control(e: Editor,action: str,id: u64) -> Hit {
+    for h in e.hits { if h.action == action && h.id == id { return h.clone() } }
+    assert false
+    Hit {}
+}
+
+priv fn tap(mut e: Editor,action: str,id: u64) needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
+    draw(mut e)
+    let h = control(e,action,id)
+    let x = h.x+h.w/2.0
+    let y = h.y+h.h/2.0
+    assert event(mut e,"down\t$x\t$y\t0")
+    assert event(mut e,"up\t$x\t$y\t0")
+}
+
+// Exercise the actual hit map and the native audio file round trip. Inputs
+// have different lengths, so even silent chops produce distinct file hashes.
+priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
+    let e = editor()
+    e.device = true
+    e.open_library(std.path.join(root,"kit-home"))
+    tap(mut e,"kit",0)
+    assert e.beat.active
+    assert event(mut e,"key\tescape\t0")
+    assert !e.dirty && e.p.patterns.is_empty() && e.p.next == 5
+    import_files(mut e,a,0,0)
+    assert event(mut e,"key\tc\t0")
+    draw(mut e)
+    let h = control(e,"pad",1)
+    let x = h.x+h.w/2.0
+    let y = h.y+h.h/2.0
+    assert event(mut e,"right\t$x\t$y\t0") && e.chop.menu
+    assert event(mut e,"key\tescape\t0") && e.chop.active && !e.chop.menu
+    assert event(mut e,"key\ts\t0") && event(mut e,"key\ts\t2")
+    assert e.p.assets.len() == 2 && e.p.assets[1].frames == 24000
+    tap(mut e,"sliceKit",0)
+    assert e.p.kit.pads.len() == 16 && e.p.kit.pads[0].asset == e.p.assets[1].id
+    assert event(mut e,"key\tescape\t0")
+    import_files(mut e,b,0,0)
+    assert event(mut e,"key\tc\t0")
+    tap(mut e,"sliceKit",0)
+    assert e.p.assets.len() == 4 && e.p.kit.pads[1].end == 48000
+    assert event(mut e,"key\tk\t2") && e.beat.active && !e.chop.active
+    tap(mut e,"cell",0)
+    tap(mut e,"cell",68)
+    assert e.p.patterns[0].notes.len() == 2 && e.beat.playback.voices.len() == 2
+    let cell = control(e,"cell",68)
+    let cx = cell.x+3.0
+    let cy = cell.y+4.0
+    assert event(mut e,"down\t$cx\t$cy\t0")
+    assert event(mut e,"drag\t$cx\t${cy+36.0}\t0")
+    assert event(mut e,"up\t$cx\t${cy+36.0}\t0")
+    assert e.p.patterns[0].notes[1].velocity == 64
+    assert event(mut e,"key\tz\t2") && e.p.patterns[0].notes[1].velocity == 100
+    assert event(mut e,"key\tz\t3") && e.p.patterns[0].notes[1].velocity == 64
+    tap(mut e,"steps",32)
+    tap(mut e,"page",1)
+    tap(mut e,"cell",17)
+    assert e.p.patterns[0].notes[2].step == 17
+    tap(mut e,"hold",0)
+    assert event(mut e,"key\tz\t0") && event(mut e,"key\tx\t0")
+    assert e.beat.live.len() == 2
+    assert event(mut e,"release\tz\t0") && e.beat.live.len() == 1
+    assert event(mut e,"key\treturn\t0")
+    tap(mut e,"record",0)
+    assert e.beat.recording && e.beat.playing
+    assert event(mut e,"key\tx\t0") && event(mut e,"release\tx\t0")
+    assert e.p.patterns[0].notes.len() == 4 && e.beat.upcoming.voices.len() == 4
+    assert event(mut e,"key\treturn\t0")
+    tap(mut e,"place",0)
+    assert !e.beat.active && e.p.blocks.len() == 1 && e.r.voices.len() == 4
+    assert e.p.blocks[0].track == 3 && e.r.length == 192000
+    draw(mut e)
+    let block = control(e,"beatBlock",e.p.blocks[0].id)
+    assert event(mut e,"double\t${block.x+3.0}\t${block.y+3.0}\t0") && e.beat.active
+    tap(mut e,"dup",0)
+    assert e.p.patterns.len() == 2 && e.beat.pattern == 1
+    tap(mut e,"clear",0)
+    assert e.p.patterns[1].notes.is_empty() && e.p.patterns[0].notes.len() == 4
+    assert event(mut e,"key\tescape\t0")
+    let project = std.path.join(root,"kit-set.json")
+    e.write(project)
+    let .Some(saved) = load_project(project) else { assert false; return }
+    assert std.json.encode(e.p) == std.json.encode(saved)
+    e.replace(move saved,project)
+    assert e.r.error == "" && e.r.voices.len() == 4
+    assert beat_write(e,e.p.patterns[0],"beatWav",std.path.join(root,"loop.wav"),{ _ => true }).starts_with("Exported")
+    assert beat_write(e,e.p.patterns[0],"beatMidi",std.path.join(root,"loop.mid"),{ _ => true }).starts_with("Exported")
+    assert beat_write(e,e.p.patterns[0],"beatStems",std.path.join(root,"stems"),{ _ => true }).starts_with("Exported 2")
+    e.pool.cancel()
+    Device.reset(0)
+}

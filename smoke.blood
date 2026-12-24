@@ -22,6 +22,7 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     let e = editor()
     e.device = Device.start() == 1
     defer Device.stop()
+    beat_smoke(root,a,b)
     // Simulate a pre-catalog download, then a local import and a restart.
     let folder = std.path.join(root,"Music/Marrow/YouTube/Test0Abcd_1-0")
     assert (try std.sys.Fs.make_dir_all(folder)).is_ok()

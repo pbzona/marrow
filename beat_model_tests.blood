@@ -1,0 +1,65 @@
+namespace marrow
+
+test "pattern validation rejects dangling pads, duplicate cells, invalid ranges and unbounded playback" {
+    let p = fresh()
+    p.ensure_kit()
+    p.patterns[0].notes.push(BeatNote { pad: 0,step: 3 })
+    p.blocks.push(BeatBlock { id: 6,pattern: 5,track: 3,tick: 0 })
+    p.next = 7
+    assert p.valid()
+    p.kit.pads[0].asset = 4
+    assert !p.valid()
+    p.kit.pads[0].asset = 0
+    p.patterns[0].notes.push(BeatNote { pad: 0,step: 3 })
+    assert !p.valid()
+    p.patterns[0].notes[1].step = 16
+    assert !p.valid()
+    p.patterns[0].notes[1].step = 15
+    p.patterns[0].notes[1].shift = -241
+    assert !p.valid()
+    p.patterns[0].notes[1].shift = -120
+    assert p.valid()
+    p.blocks[0].repeats = 129
+    assert !p.valid()
+    p.blocks[0].repeats = 1
+    p.blocks[0].pattern = 6
+    assert !p.valid()
+}
+
+test "grid recording captures swing and quantize strength without drift" {
+    let pat = Pattern { id: 7,swing: 60.0 }
+    assert note_tick(pat,capture_note(pat,0,308,0)) == 308
+    assert note_tick(pat,capture_note(pat,0,308,50)) == 298
+    assert note_tick(pat,capture_note(pat,0,308,100)) == 288
+    assert capture_note(pat,0,3830,100).step == 0
+    let positions: Vec<u64> = [170,3830,3820,1930,0,2000]
+    for at in positions {
+        assert note_tick(pat,capture_note(pat,0,at,0)) == at
+    }
+    assert capture_note(pat,0,3840*57+308,50).shift == 10
+}
+
+test "live take enters on boundary inside a block and playback stays in phase" {
+    let d = BeatSession { playing: true,boundary: 8 }
+    d.playback.length = 8
+    d.upcoming.length = 8
+    d.upcoming.voices.push(Voice { clip: 0,regions: [Region { first: 0,end: 8,start: 0,stop: 8 }],start: 0,stop: 8,left: 1.0,right: 1.0,attack: 0,release: 0 })
+    let bank: Vec<Sample> = [Sample { key: "hit",data: Vec.filled<f32>(16,0.25) }]
+    let out = Vec.filled<f32>(32,1.0)
+    d.mix(bank,6,mut out)
+    assert out[0] == 0.0 && out[3] == 0.0 && out[4] == 0.25 && out[31] == 0.25
+}
+
+
+test "live hats and sequence hats choke one another without changing the next loop" {
+    let p = drum_project()
+    p.kit.pads[0].choke = 1
+    p.kit.pads[1].choke = 1
+    let bank = drum_bank()
+    let pat = Pattern { id: 5,notes: [BeatNote { pad: 0,step: 0 },BeatNote { pad: 0,step: 1 }] }
+    let d = BeatSession { playing: true,playback: pattern_plan(p,pat,bank,16) }
+    let .Some(v) = pad_voice(p,bank,1,900,127) else { assert false; return }
+    choke_across_grid(mut d,mut v)
+    assert d.playback.voices[0].stop == 900 && v.stop == 6000
+    assert d.boundary == 96000 && d.upcoming.voices[0].stop == 6000
+}

@@ -86,6 +86,34 @@ class RoundTrip(unittest.TestCase):
                 self.assertAlmostEqual(actual[channel], want[channel], delta=1,
                                        msg=f"frame {i}, channel {channel}")
 
+    def test_two_source_pattern_follows_tempo_without_stretching_drum_hits(self):
+        first = self.doc["assets"][0]["id"]
+        pads = [dict(asset=first, first=1, end=2501, decay=0),
+                dict(asset=first + 1, first=3, end=4303, decay=0)] + [{} for _ in range(14)]
+        notes = [dict(pad=0, step=0, velocity=127), dict(pad=1, step=1, velocity=127, shift=-8)]
+        self.doc.update(clips=[], kit=dict(pads=pads), patterns=[dict(id=first+2, swing=60, notes=notes)],
+                        blocks=[dict(id=first+3, pattern=first+2, track=3, tick=0, repeats=2)])
+        for bpm, per_tick in [(120, 25), (150, 20)]:
+            self.doc["bpm"] = bpm
+            self.save()
+            self.cli("render", self.project, self.output)
+            with wave.open(str(self.output), "rb") as wav:
+                size = 3840 * per_tick
+                self.assertEqual(wav.getnframes(), 2 * size)
+                for start in (0, size):
+                    # The 24 kHz ramp still spans 5000 frames; only the second
+                    # hit's start shifts in wall time with the swung grid.
+                    for offset, pair in [(0, (-5000, -5000)), (4999, (4996, 4996)),
+                                         (5000, (0, 0)), (280*per_tick-1, (0, 0)),
+                                         (280*per_tick, (3000, -7000)), (280*per_tick+4300, (0, 0))]:
+                        wav.setpos(start + offset)
+                        for actual, expected in zip(struct.unpack("<hh", wav.readframes(1)), pair):
+                            self.assertAlmostEqual(actual, expected, delta=1)
+            self.output.unlink()
+        self.doc["blocks"][0]["pattern"] = 9999
+        self.save()
+        self.reject_render("Invalid or unreadable project")
+
     def test_resample_trim_and_overlap(self):
         self.check_mix(list(expected_mix()))
 
