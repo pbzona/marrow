@@ -87,7 +87,7 @@ pub fn import_recording(mut e: Editor,video: str,body: str) -> bool needs { Medi
     }
     let before = e.p.clone()
     e.pool.error = ""
-    let id = e.pool.insert(mut e.p,item.path,0)
+    let id = e.import_sample(item.path)
     if id == 0 { return true }
     let added = e.p.assets.len() != before.assets.len()
     attribute_recording(mut e.p,id,video,item,added)
@@ -97,10 +97,10 @@ pub fn import_recording(mut e: Editor,video: str,body: str) -> bool needs { Medi
     e.tab = 0
     e.collapsed = false
     e.query = ""
-    e.listing.refresh(e.p,"",id)
+    e.listing.refresh(e.p,e.library,"",id)
     e.skip = 0
     for i in 0..e.listing.rows.len() {
-        if e.p.assets[e.listing.rows[i]].id == id { e.skip = i; break }
+        if e.listing.sources.assets[e.listing.rows[i]].id == id { e.skip = i; break }
     }
     e.status = if added { "Imported ${item.title} • drag to a track" } else { "Already in library • selected existing sample" }
     true

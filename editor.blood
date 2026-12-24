@@ -17,6 +17,7 @@ pub struct Editor {
     pub selected: Vec<u64> = [], pub clipboard: Vec<Clip> = [], pub asset: u64 = 0
     pub grid: u64 = 960, pub zoom: f64 = 52.0, pub offset: f64 = 0.0, pub top: u64 = 0
     pub tab: u64 = 0, pub query: str = "", pub search: Search = Search {}, pub term: str = "", pub skip: u64 = 0
+    pub library: Library = Library {}
     pub listing: Listing = Listing {}, pub free_drag: bool = false
     pub collapsed: bool = false, pub drag: Hit = Hit {}, pub dx: f64 = 0.0, pub down_x: f64 = 0.0, pub down_y: f64 = 0.0, pub mx: f64 = 0.0, pub my: f64 = 0.0
     pub warp: WarpView = WarpView {}, pub pending_warp: bool = false
@@ -153,6 +154,7 @@ pub fn Editor.pump(mut e: Editor) needs { Device, Media } {
 }
 
 pub fn Editor.mark(mut e: Editor) needs { std.sys.Clock } {
+    e.library.pending = true
     e.dirty = true
     e.changed = std.sys.Clock.now()
 }

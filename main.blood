@@ -34,9 +34,10 @@ pub fn main() -> u8 {
     }
 }
 
-priv fn run_editor() needs { Desktop, Device, Media, Discovery, std.sys.Clock, std.sys.Fs } {
+priv fn run_editor() needs { std.sys.Env, Desktop, Device, Media, Discovery, std.sys.Clock, std.sys.Fs } {
     Desktop.open()
     let e = editor()
+    e.open_library(std.sys.Env.var("HOME") ?? "")
     e.collapsed = Desktop.pref() == 1
     e.device = Device.start() == 1
     let bytes = Vec.filled<u8>(65536,0)
@@ -64,7 +65,7 @@ priv fn run_editor() needs { Desktop, Device, Media, Discovery, std.sys.Clock, s
                 let before = if (e.pool.jobs.any { j => j.kind == 2 }) { e.p.clone() } else { Project {} }
                 let analyzing = e.pool.jobs.any { j => j.kind == 1 }
                 if e.pool.update(mut e.p) {
-                    if analyzing { e.listing.stale = true }
+                    if analyzing { e.listing.stale = true; e.library.pending = true }
                     if !before.tracks.is_empty() && before.assets.len() != e.p.assets.len() { e.commit(before) }
                     else { e.publish() }
                     redraw = true
@@ -72,6 +73,7 @@ priv fn run_editor() needs { Desktop, Device, Media, Discovery, std.sys.Clock, s
             }
             e.recover()
         }
+        if e.library.pending && !e.library.sync(e.p) { e.status = "Failed to save library.json"; redraw = true }
         let moving = if e.chop.active { e.chop.running } else { e.tr.playing }
         if redraw || (moving && now-last > 33333333) {
             last = now

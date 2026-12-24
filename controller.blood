@@ -96,6 +96,12 @@ priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64) needs { Desktop, Dev
     e.dx = 0.0
     e.down_x = x
     e.down_y = y
+    if h.action == "saved" {
+        let index = h.id
+        let id = e.use_saved(index)
+        if id == 0 { return }
+        h = Hit { action: "asset",id }
+    }
     if h.action.starts_with("cue") { cue_event(mut e,"down",h.action,h.id,x,y,mods); return }
     match h.action {
         "pin" => begin_pin(mut e,h.id,x,mods),

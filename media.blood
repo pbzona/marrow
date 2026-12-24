@@ -7,6 +7,7 @@ pub extern service Media {
     fn release() = "mm_release"
     fn copy(mut dst: [f32]) = "mm_copy"
     fn hash(mut dst: [u8]) -> u64 = "mm_hash"
+    fn existing(path: [u8],mut dst: [u8]) -> u64 = "mm_existing"
     fn download(video: [u8],preset: u64) -> u64 = "mm_download"
     fn job(path: [u8], hash: [u8], first: u64, end: u64, target: u64, pitch: f64, kind: u64) -> u64 = "mm_job"
     fn poll(id: u64, mut dst: [u8]) -> i64 = "mm_poll"
@@ -76,13 +77,7 @@ pub fn Pool.refresh_paths(mut pool: Pool,previous: Map<u64,str>,p: Project) need
         if (previous.get(a.id) ?? "") == a.path { continue }
         let slot = find_sample(pool.bank,a.hash)
         if slot < pool.bank.len() { let _ = pool.bank.try_remove(slot) }
-        let size = pool.bank.len()
-        if pool.read(a.path,"") is .Some(actual) {
-            if actual.hash != a.hash || actual.rate != a.rate || actual.frames != a.frames {
-                pool.error = "File changed • relink ${a.label}"
-                if pool.bank.len() > size { let _ = pool.bank.try_pop() }
-            }
-        }
+        let _ = pool.resolve(a)
     }
 }
 

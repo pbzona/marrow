@@ -13,7 +13,7 @@ priv fn compare_wave(e: Editor,mut hits: Vec<Hit>,c: Clip,title: str,y: f64,h: f
     box(x,y,w,h,PANEL)
     box(x,y,3.0,h,tint)
     Desktop.text(x+15.0,y+9.0,w-36.0,15.0,tint,title)
-    for a in e.p.assets {
+    for a in e.swap.sources.assets {
         if a.id != c.asset { continue }
         let slot = find_sample(e.pool.bank,a.hash)
         let time = if c.preserve { "Preserve" } else if c.target > 0 { "Rate" } else { "Natural" }
@@ -40,7 +40,7 @@ pub fn draw_swap(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     let d = e.swap
     let old = e.p.clips[d.clip]
     let choice = d.rows[d.row]
-    let candidate = e.p.assets[choice.index]
+    let candidate = e.swap.sources.assets[choice.index]
     let playing_a = d.original || !d.ready
     box(0.0,0.0,e.w,68.0,PANEL)
     Desktop.text(24.0,21.0,90.0,19.0,MINT,"SWAP")
@@ -53,7 +53,7 @@ pub fn draw_swap(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     let stop = std.num.min(d.rows.len(),d.top+swap_count(e.h))
     for i in d.top..stop {
         let row = d.rows[i]
-        let a = e.p.assets[row.index]
+        let a = e.swap.sources.assets[row.index]
         let y = 111.0+54.0*(i-d.top).to_f64()
         let selected = d.row == i
         Desktop.rect(22.0,y,326.0,50.0,if selected { 0x274640 } else { PANEL },4.0)
@@ -72,7 +72,7 @@ pub fn draw_swap(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     navigation_buttons(mut hits,e.w-188.0,82.0)
     label(649.0,87.0,e.w-844.0,if d.message == "" { DIM } else { AMBER },note)
     let height = (e.h-220.0)/2.0
-    for a in e.p.assets {
+    for a in e.swap.sources.assets {
         if a.id == old.asset { compare_wave(e,mut hits,old,"A    /    ${a.label}",122.0,height,playing_a) }
     }
     if d.draft.id != 0 { compare_wave(e,mut hits,d.draft,"B    /    ${swap_label(candidate,choice)}",134.0+height,height,!playing_a) }

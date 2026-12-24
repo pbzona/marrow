@@ -39,7 +39,7 @@ priv fn import_path(mut e: Editor,path: str,track: u64,tick: u64,depth: u64) nee
         let name = std.text.lower(path)
         if !name.ends_with(".wav") && !name.ends_with(".aiff") && !name.ends_with(".aif") && !name.ends_with(".mp3") && !name.ends_with(".flac") && !name.ends_with(".m4a") { return }
     }
-    let id = e.pool.insert(mut e.p,path,0)
+    let id = e.import_sample(path)
     if id == 0 { return }
     e.asset = id
     e.selected.clear()
@@ -65,6 +65,9 @@ pub fn Editor.replace(mut e: Editor,move p: Project,path: str) needs { Media, De
     e.pool.cancel()
     let next = editor()
     next.p = move p
+    next.library = std.mem.replace(mut e.library,Library {})
+    next.library.previous = Map.new()
+    next.library.pending = true
     next.device = e.device
     next.collapsed = e.collapsed
     next.path = path.clone()

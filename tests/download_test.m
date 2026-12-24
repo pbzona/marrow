@@ -38,7 +38,15 @@ int main(int argc, const char **argv) {
             assert([record[@"title"] isEqual:@"Fixture pulse"] && [record[@"creator"] isEqual:@"Local"]);
             NSString *path = record[@"path"];
             assert([path.pathExtension isEqual:formats[i]]);
-            assert(mm_load(path.UTF8String,strlen(path.UTF8String)) > 0);
+            NSString *dir = path.stringByDeletingLastPathComponent;
+            char row[9000], hash[64];
+            size_t size = mm_existing(dir.UTF8String,strlen(dir.UTF8String),row,sizeof row);
+            NSArray *fields = [string(row,size) componentsSeparatedByString:@"\t"];
+            assert(fields.count == 5 && [fields[4] isEqual:text]);
+            int64_t frames = mm_load(path.UTF8String,strlen(path.UTF8String));
+            assert(frames > 0 && frames == [fields[1] longLongValue]);
+            assert(mm_hash(hash,sizeof hash) == sizeof hash && [fields[0] isEqual:string(hash,sizeof hash)]);
+            assert(mm_rate() == (uint64_t)[fields[2] longLongValue] && mm_channels() == (uint64_t)[fields[3] longLongValue]);
             mm_release();
             assert([finish(submit(video,i,root),YES) isEqual:text]);
         }

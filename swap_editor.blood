@@ -5,6 +5,7 @@ namespace marrow
 pub struct Choice { pub index: u64, pub first: u64, pub end: u64, pub cue: u64 = 0 }
 
 pub struct Swap {
+    pub sources: Project = Project {}
     pub view: Viewport = Viewport {}
     pub active: bool = false, pub clip: u64 = 0, pub voice: u64 = 0, pub bank_size: u64 = 0
     pub rows: Vec<Choice> = [], pub row: u64 = 0, pub top: u64 = 0
@@ -13,13 +14,13 @@ pub struct Swap {
     pub ready: bool = false, pub job: u64 = 0, pub key: str = "", pub message: str = ""
 }
 
-pub fn swap_choices(p: Project,bank: Vec<Sample>,query: str,original: Clip) -> Vec<Choice> {
+pub fn swap_choices(p: Project,bank: Vec<Sample>,query: str,original: Clip,resident: u64) -> Vec<Choice> {
     let reference = original.asset
     let duration = p.duration(original)
     let rows: Vec<Choice> = []
     for i in catalog(p,query,reference) {
         let a = p.assets[i]
-        if find_sample(bank,a.hash) == bank.len() { continue }
+        if i < resident && find_sample(bank,a.hash) == bank.len() { continue }
         if a.id != reference && covers_slot(p,duration,a,a.frames-a.origin) { rows.push(Choice { index: i,first: a.origin,end: a.frames }) }
         if a.cues.is_empty() { continue }
         let starts: Vec<u64> = []
@@ -45,7 +46,7 @@ pub fn swap_choices(p: Project,bank: Vec<Sample>,query: str,original: Clip) -> V
 priv fn switch_voice(mut e: Editor) needs { Device } {
     let original = e.p.clips[e.swap.clip]
     let c = if e.swap.original || !e.swap.ready { original } else { e.swap.draft }
-    for a in e.p.assets {
+    for a in e.swap.sources.assets {
         if a.id != c.asset { continue }
         let pieces = regions(e.p,c,a,e.pool.bank)
         if pieces.is_empty() { e.swap.ready = false; e.swap.message = "Sample unavailable"; return }
@@ -88,7 +89,14 @@ priv fn request_candidate(mut e: Editor) needs { Device, Media } {
     // Discard only the previous temporary buffer, never project-owned PCM.
     while e.pool.bank.len() > e.swap.bank_size { let _ = e.pool.bank.try_pop() }
     let choice = e.swap.rows[e.swap.row]
-    let asset = e.p.assets[choice.index]
+    let asset = e.swap.sources.assets[choice.index]
+    if choice.index >= e.p.assets.len() && !e.pool.resolve(asset) {
+        switch_voice(mut e)
+        e.swap.message = e.pool.error.clone()
+        e.pool.error = ""
+        e.swap.draft.id = 0
+        return
+    }
     let .Some(draft) = replacement(e.p,e.p.clips[e.swap.clip],asset,choice.first,choice.end,e.swap.preserve,e.swap.tune) else {
         switch_voice(mut e)
         e.swap.message = "Cannot fit this selection"
@@ -121,7 +129,8 @@ pub fn enter_swap(mut e: Editor) needs { Device, Media } {
         return
     }
     let c = e.p.clips[d.clip]
-    d.rows = swap_choices(e.p,e.pool.bank,e.query,c)
+    d.sources = e.library.combined(e.p)
+    d.rows = swap_choices(d.sources,e.pool.bank,e.query,c,e.p.assets.len())
     if d.rows.is_empty() { e.status = "No fitting samples • shorten the slot, add recordings or clear the library filter"; return }
     if !e.device { e.device = Device.start() == 1 }
     if !e.device { e.status = "Cannot open CoreAudio output"; return }
@@ -144,11 +153,14 @@ pub fn leave_swap(mut e: Editor,accept: bool) needs { Device, Media, std.sys.Clo
     e.tr = e.parked
     if accept && std.json.encode(e.p.clips[d.clip]) != std.json.encode(d.draft) {
         let before = e.p.clone()
+        let index = d.rows[d.row].index
+        if index >= e.p.assets.len() { d.draft.asset = e.p.include_sample(d.sources.assets[index]) }
         e.asset = d.draft.asset
         e.p.clips[d.clip] = move d.draft
         e.commit(before)
         e.status = "Replacement applied • ⌘Z restores the original"
     } else {
+        while e.pool.bank.len() > d.bank_size { let _ = e.pool.bank.try_pop() }
         e.rebuild()
         e.status = "Returned to original clip"
     }

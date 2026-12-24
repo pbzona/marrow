@@ -1,0 +1,42 @@
+namespace marrow
+
+test "shared defaults survive older projects, late analysis and project undo" {
+    provide { std.sys.MemFs } {
+        let lib = Library { path: "/app/library.json" }
+        let p = fresh()
+        let a = catalog_asset(5,120.0,"Am","new")
+        a.hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        let id = p.include_sample(a)
+        let older = p.clone()
+        let _ = p.add_cue(id,120,320,"break")
+        assert lib.sync(p)
+        let json = std.sys.Fs.read_text(lib.path) ?? ""
+        let .Ok(saved) = try std.json.decode<Shelf>(json) else { assert false; return }
+        let restarted = Library { path: lib.path.clone(),shelf: move saved }
+        older.assets[0].tags = "stale"
+        assert restarted.sync(older)
+        older.assets[0].analyzed = true
+        older.assets[0].estimated = 117.0
+        assert restarted.sync(older)
+        assert restarted.combined(older).assets.len() == 1 && older.assets[0].cues.is_empty()
+        assert restarted.sync(fresh())
+        let next = fresh()
+        next.next = 90
+        let rows = restarted.combined(next)
+        assert next.assets.is_empty() && rows.assets.len() == 1
+        assert rows.assets[0].id == 90 && rows.assets[0].cues[0].id == 91
+        assert rows.assets[0].tags == "new" && rows.assets[0].estimated == 117.0
+        let _ = next.include_sample(rows.assets[0])
+        assert next.valid() && next.assets[0].cues[0].end == 320
+    }
+}
+
+test "shared shelf rejects bad metadata before publishing" {
+    provide { std.sys.MemFs } {
+        let lib = Library { path: "/app/library.json" }
+        let p = fresh()
+        let _ = p.include_sample(catalog_asset(5,110.0,"D",""))
+        assert !lib.sync(p)
+        assert !(std.sys.Fs.exists(lib.path) ?? true)
+    }
+}

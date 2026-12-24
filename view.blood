@@ -117,16 +117,18 @@ priv fn library(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         if rows.is_empty() { label(14.0,132.0,230.0,DIM,if e.query == "" { "Drop files or import a folder" } else { "No matches • edit the filter" }) }
         for k in std.num.min(e.skip,rows.len())..rows.len() {
             if y+68.0 > bottom-38.0-reserve { break }
-            let a = e.p.assets[rows[k]]
+            let a = e.listing.sources.assets[rows[k]]
+            let saved = rows[k] >= e.p.assets.len()
             let slot = find_sample(e.pool.bank,a.hash)
             Desktop.rect(8.0,y,238.0,64.0,if a.id == e.asset { 0x303f41 } else { KEY },5.0)
             label(16.0,y+4.0,221.0,FG,"${a.label}  ${a.artist}")
             let pending = false
             for j in e.pool.jobs { if j.asset == a.id && j.kind == 1 { pending = true } }
-            let state = if slot == e.pool.bank.len() { "Missing" } else if pending { "Analyzing…" } else if a.analyzed || a.bpm > 0.0 { "≈${a.tempo()}  ${a.tonic()}" } else { "Not analyzed" }
+            let state = if saved { "Saved • click to load" } else if slot == e.pool.bank.len() { "Missing" } else if pending { "Analyzing…" } else if a.analyzed || a.bpm > 0.0 { "≈${a.tempo()}  ${a.tonic()}" } else { "Not analyzed" }
             label(16.0,y+21.0,224.0,DIM,"${a.frames/a.rate}s   $state   ${a.tags}")
             if slot < e.pool.bank.len() { wave(e.pool.bank[slot],0,a.frames,16.0,y+40.0,219.0,18.0,16.0,236.0,MINT) }
-            hit(mut hits,8.0,y,238.0,64.0,"asset",a.id)
+            if saved { hit(mut hits,8.0,y,238.0,64.0,"saved",rows[k]) }
+            else { hit(mut hits,8.0,y,238.0,64.0,"asset",a.id) }
             y += 69.0
         }
         if e.asset != 0 {
@@ -292,7 +294,7 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     }
     if e.p.assets.is_empty() {
         label(16.0,y+18.0,600.0,DIM,"CLIP INSPECTOR")
-        Desktop.text(16.0,y+46.0,620.0,19.0,FG,"Drop recordings on a track to start arranging")
+        Desktop.text(16.0,y+46.0,620.0,19.0,FG,if e.library.shelf.items.is_empty() { "Drop recordings on a track to start arranging" } else { "Select a saved recording or drag it onto a track" })
         label(16.0,y+79.0,600.0,DIM,"Or import a folder, audition a sample, then drag it from the library to a lane.")
         button(mut hits,16.0,y+110.0,144.0,"Import audio    ⌘ I","import",0,true)
     }
@@ -315,7 +317,7 @@ pub fn draw(mut e: Editor) needs { Desktop, Device } {
     e.w = Desktop.width().to_f64()
     e.h = Desktop.height().to_f64()
     if e.tab == 0 && !e.collapsed {
-        e.listing.refresh(e.p,e.query,e.asset)
+        e.listing.refresh(e.p,e.library,e.query,e.asset)
         if e.skip >= e.listing.rows.len() { e.skip = 0 }
     }
     let focus = e.focus()

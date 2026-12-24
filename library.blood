@@ -1,0 +1,197 @@
+namespace marrow
+
+// A recording belongs to the shared shelf by hash. IDs, stem references
+// and cue IDs belong to one document, never to the shared namespace.
+@derive(std.Json)
+priv struct Shelf { version: u64 = 1, items: Vec<Asset> = [] }
+
+pub struct Library {
+    priv path: str = "", priv shelf: Shelf = Shelf {}
+    priv previous: Map<str,Asset> = Map.new()
+    priv unsaved: bool = false
+    pub pending: bool = false
+}
+
+priv fn Project.local_copy(mut p: Project,a: Asset,id: u64) -> Asset {
+    let copy = a.clone()
+    copy.id = id
+    copy.parent = 0
+    for cue in mut copy.cues { cue.id = p.next; p.next += 1 }
+    move copy
+}
+
+pub fn Project.include_sample(mut p: Project,a: Asset) -> u64 {
+    let id = p.next
+    p.next += 1
+    let copy = p.local_copy(a,id)
+    p.assets.push(move copy)
+    id
+}
+
+pub fn Library.combined(lib: Library,p: Project) -> Project {
+    let result = Project { bpm: p.bpm,next: p.next,assets: p.assets.clone() }
+    let seen: Set<str> = Set.new()
+    for a in p.assets { let _ = seen.insert(a.hash.clone()) }
+    for a in lib.shelf.items {
+        if seen.insert(a.hash.clone()) { let _ = result.include_sample(a) }
+    }
+    result
+}
+
+priv fn Shelf.valid(s: Shelf) -> bool {
+    if s.version != 1 { return false }
+    let p = fresh()
+    let seen: Set<str> = Set.new()
+    for a in s.items {
+        if !a.path.starts_with("/") || !seen.insert(a.hash.clone()) { return false }
+        let _ = p.include_sample(a)
+    }
+    p.valid()
+}
+
+priv fn Library.save(lib: Library) -> bool needs { std.sys.Fs } {
+    if lib.path == "" || !lib.shelf.valid() { return false }
+    let dir = std.path.parent(lib.path) ?? ""
+    if (try std.sys.Fs.make_dir_all(dir)).is_err() { return false }
+    (try std.sys.Fs.write_atomic(lib.path,std.json.encode(lib.shelf))).is_ok()
+}
+
+// Merge only fields actually edited. A late analysis result or a different
+// document's tags should never wipe a newer cue sheet.
+priv fn Asset.update_defaults(mut a: Asset,old: Asset,new: Asset) {
+    if old.path != new.path { a.path = new.path.clone() }
+    if old.label != new.label { a.label = new.label.clone() }
+    if old.tags != new.tags { a.tags = new.tags.clone() }
+    if old.artist != new.artist { a.artist = new.artist.clone() }
+    if old.source != new.source { a.source = new.source.clone() }
+    if old.bpm != new.bpm { a.bpm = new.bpm }
+    if old.key != new.key { a.key = new.key.clone() }
+    if old.anchored != new.anchored || (new.anchored && old.origin != new.origin) {
+        a.anchored = new.anchored
+        a.origin = new.origin
+    }
+    if new.analyzed && !old.analyzed {
+        a.estimated = new.estimated
+        a.estimate_key = new.estimate_key.clone()
+        a.analyzed = true
+        if !a.anchored { a.origin = new.origin }
+    }
+    if std.json.encode(old.cues) != std.json.encode(new.cues) { a.cues = new.cues.clone() }
+}
+
+// Compare against this project's last snapshot, not the shared defaults:
+// opening an older set must not roll back edits made in a newer one.
+pub fn Library.sync(mut lib: Library,p: Project) -> bool needs { std.sys.Fs } {
+    lib.pending = false
+    if lib.path == "" { return true }
+    let updated = false
+    let indices: Map<str,u64> = Map.new()
+    for i in 0..lib.shelf.items.len() { indices.insert(lib.shelf.items[i].hash.clone(),i) }
+    let next: Map<str,Asset> = Map.new()
+    for a in p.assets {
+        if !a.path.starts_with("/") { continue }
+        let old = lib.previous.get_view(a.hash)
+        if indices.lookup(a.hash) is .Some(i) {
+            if old is .Some(previous) && std.json.encode(previous) != std.json.encode(a) {
+                lib.shelf.items[i].update_defaults(previous,a)
+                updated = true
+            }
+        } else {
+            indices.insert(a.hash.clone(),lib.shelf.items.len())
+            lib.shelf.items.push(a.clone())
+            updated = true
+        }
+        next.insert(a.hash.clone(),a.clone())
+    }
+    lib.previous = move next
+    lib.unsaved = (updated || lib.unsaved) && !lib.save()
+    !lib.unsaved
+}
+
+priv fn Library.scan(mut lib: Library,root: str) -> bool needs { Media, std.sys.Fs } {
+    let folders: Set<str> = Set.new()
+    let hashes: Set<str> = Set.new()
+    for a in lib.shelf.items {
+        let _ = folders.insert(std.path.parent(a.path) ?? "")
+        let _ = hashes.insert(a.hash.clone())
+    }
+    let updated = false
+    for entry in (std.sys.Fs.list(root) ?? []) {
+        if entry.kind != .Dir || entry.name.len() != 13 || !entry.name.is_char_boundary(11) { continue }
+        let id = entry.name[0..11].clone()
+        if !valid_video(id) { continue }
+        let folder = std.path.join(root,entry.name)
+        if folders.contains(folder) { continue }
+        let bytes = Vec.filled<u8>(9000,0)
+        let n = Media.existing(folder,mut bytes)
+        let fields = utf8(bytes,n).split("\t")
+        if fields.len() != 5 || !hashes.insert(fields[0].clone()) { continue }
+        let .Ok(item) = try std.json.decode<Recording>(fields[4]) else { continue }
+        let frames = std.num.parse_u64(fields[1]) ?? 0
+        let rate = std.num.parse_u64(fields[2]) ?? 0
+        let channels = std.num.parse_u64(fields[3]) ?? 0
+        if frames == 0 || rate == 0 || rate > 768000 { continue }
+        lib.shelf.items.push(Asset { id: 0, hash: fields[0].clone(),path: item.path.clone(),label: item.title.clone(),
+            artist: item.creator.clone(),source: "https://www.youtube.com/watch?v=$id",frames,rate,channels })
+        updated = true
+    }
+    lib.unsaved = updated && !lib.save()
+    !lib.unsaved
+}
+
+pub fn Editor.open_library(mut e: Editor,home: str) needs { Media, std.sys.Fs } {
+    if !home.starts_with("/") { e.status = "Library unavailable • no home directory"; return }
+    let path = std.path.join(home,"Library/Application Support/Marrow/library.json")
+    if std.sys.Fs.exists(path) ?? true {
+        let json = std.sys.Fs.read_text(path) ?? ""
+        let .Ok(shelf) = try std.json.decode<Shelf>(json) else { e.status = "Cannot read library.json • not overwritten"; return }
+        if !shelf.valid() { e.status = "Invalid library.json • not overwritten"; return }
+        e.library.shelf = move shelf
+    }
+    e.library.path = move path
+    if !e.library.scan(std.path.join(home,"Music/Marrow/YouTube")) { e.status = "Could not save library.json" }
+    else if !e.library.shelf.items.is_empty() { e.status = "${e.library.shelf.items.len()} saved recordings • select to load" }
+    e.listing.stale = true
+}
+
+pub fn Pool.resolve(mut pool: Pool,a: Asset) -> bool needs { Media } {
+    let size = pool.bank.len()
+    if find_sample(pool.bank,a.hash) < size { return true }
+    let .Some(actual) = pool.read(a.path,"") else { return false }
+    if actual.hash == a.hash && actual.frames == a.frames && actual.rate == a.rate { return true }
+    if pool.bank.len() > size { let _ = pool.bank.try_pop() }
+    pool.error = "File changed • relink ${a.label}"
+    false
+}
+
+// Importing a file again (including a cached download) should use the same
+// saved cues and tags as clicking the row, but honor the newly supplied path.
+pub fn Editor.import_sample(mut e: Editor,path: str) -> u64 needs { Media } {
+    let size = e.p.assets.len()
+    let id = e.pool.insert(mut e.p,path,0)
+    if id == 0 || e.p.assets.len() == size { return id }
+    for saved in e.library.shelf.items {
+        if saved.hash != e.p.assets[size].hash || saved.frames != e.p.assets[size].frames || saved.rate != e.p.assets[size].rate { continue }
+        let copy = e.p.local_copy(saved,id)
+        copy.path = path.clone()
+        e.p.assets[size] = move copy
+        if saved.path != path {
+            let baseline = e.p.assets[size].clone()
+            baseline.path = saved.path.clone()
+            e.library.previous.insert(saved.hash.clone(),move baseline)
+        }
+        break
+    }
+    id
+}
+
+pub fn Editor.use_saved(mut e: Editor,index: u64) -> u64 needs { Device, Media, std.sys.Clock } {
+    if index >= e.listing.sources.assets.len() { return 0 }
+    let a = e.listing.sources.assets[index].clone()
+    let before = e.p.clone()
+    let _ = e.pool.resolve(a)
+    let id = e.p.include_sample(a)
+    e.commit(before)
+    if e.p.assets.len() == before.assets.len() { return 0 }
+    id
+}

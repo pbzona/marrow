@@ -548,8 +548,35 @@ static NSString *recording(NSString *folder, NSString *format, NSString *video, 
     return [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
 }
 
+static NSArray<NSString *> *downloadFormats(void) { return @[@"wav", @"flac", @"m4a", @"mp3", @"mp3"]; }
+
+// Recover completed imports from earlier versions without a network job or
+// decoding entire songs into the sample bank. Reuse the worker's validation.
+uint64_t mm_existing(const char *path, size_t n, char *dst, size_t cap) {
+    @autoreleasepool {
+        NSString *folder = localPath(path,n), *name = folder.lastPathComponent;
+        if (name.length != 13 || [name characterAtIndex:11] != '-') return 0;
+        NSUInteger preset = [name characterAtIndex:12] - '0';
+        if (preset >= downloadFormats().count) return 0;
+        NSString *video = [name substringToIndex:11], *error = nil;
+        NSString *format = downloadFormats()[preset];
+        NSString *result = recording(folder,format,video,&error);
+        if (!result) return 0;
+        NSString *filePath = [folder stringByAppendingPathComponent:[@"audio." stringByAppendingString:format]];
+        AVAudioFile *file = audio(filePath);
+        NSString *hash = digest(filePath,nil,NULL);
+        if (!file || !hash) return 0;
+        NSString *row = [NSString stringWithFormat:@"%@\t%lld\t%lld\t%u\t%@",hash,file.length,
+                         llround(file.processingFormat.sampleRate),file.processingFormat.channelCount,result];
+        NSData *bytes = [row dataUsingEncoding:NSUTF8StringEncoding];
+        if (!dst || bytes.length > cap) return 0;
+        [bytes getBytes:dst length:bytes.length];
+        return bytes.length;
+    }
+}
+
 static NSString *downloadAudio(MMediaJob *job, NSString *video, uint64_t preset, NSString *root, NSString *tool, NSString **error) {
-    NSArray *formats = @[@"wav", @"flac", @"m4a", @"mp3", @"mp3"];
+    NSArray *formats = downloadFormats();
     NSCharacterSet *alphabet = [NSCharacterSet characterSetWithCharactersInString:
         @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"];
     if (video.length != 11 || [video rangeOfCharacterFromSet:alphabet.invertedSet].location != NSNotFound || preset >= formats.count) {

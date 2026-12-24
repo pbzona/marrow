@@ -79,7 +79,7 @@ test "A/B exchanges only the selected voice at the same position in the backing"
         e.pool.bank = [Sample { key: "a",data: Vec.filled<f32>(2000,0.25) },Sample { key: "b",data: Vec.filled<f32>(2000,-0.5) }]
         let before = std.json.encode(e.p)
         e.r = plan(e.p,e.pool.bank,false)
-        e.swap = Swap { ready: true, draft: Clip { id: 7,track: 1,asset: 6,tick: 0,end: 1000,target: 40 } }
+        e.swap = Swap { sources: e.p.clone(),ready: true, draft: Clip { id: 7,track: 1,asset: 6,tick: 0,end: 1000,target: 40 } }
         switch_voice(mut e)
         let _ = render(e.r,e.pool.bank,500,mut e.block)
         assert e.block[0] == -0.25
@@ -98,7 +98,7 @@ test "exclude short measured phrases rather than slowing them to fill the slot" 
     let _ = p.add_cue(6,0,50000,"long enough")
     let _ = p.add_cue(6,12000,22000,"too short")
     let b: Vec<Sample> = [Sample { key: "new", data: [] }]
-    let options = swap_choices(p,b,"",old)
+    let options = swap_choices(p,b,"",old,p.assets.len())
     assert options.len() == 2 && options[1].cue == 2
     assert replacement(p,old,p.assets[1],0,12000,false,false).is_none()
 }
