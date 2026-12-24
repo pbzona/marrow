@@ -12,6 +12,7 @@ pub struct Chop {
     pub active: bool = false, pub running: bool = false, pub backing: bool = false
     pub source: Plan = Plan {}, pub loop_mix: Plan = Plan {}
     pub click: bool = false, pub cue: Vec<f32> = [], pub bpm: f64 = 120.0, pub left: u64 = 0
+    pub cue_cuts: Vec<u64> = []
     pub cuts: Vec<u64> = [], pub grid: u64 = 0, pub dragging: u64 = 0
     pub current: Strike = Strike {}, pub queued: Strike = Strike {}
     pub now: u64 = 0, pub cursor: u64 = 0, pub scratch: Vec<f32> = []
@@ -143,6 +144,25 @@ pub fn chop_plan(p: Project,bank: Vec<Sample>,asset: u64,focus: u64) -> Chop {
             d.cue.push((0.13*tail*tail*std.f64.sin(i.to_f64()*0.19)).to_f32())
         }
         d.scratch = Vec.filled<f32>(256,0.0)
+        // Cue locations are native source frames, not rendered pad offsets.
+        // Translate through the selected clip's trim and warp map.
+        let duration = d.length()
+        for cue in a.cues {
+            if cue.first <= d.clip.first || cue.first >= d.clip.end { continue }
+            let at = if d.clip.target == 0 {
+                ((cue.first-d.clip.first)*48000+a.rate/2)/a.rate
+            } else {
+                let tick = d.clip.tick_at(cue.first,d.clip.target)
+                frame(d.clip.tick+tick,p.bpm,48000)-d.source.voices[0].start
+            }
+            if at > 0 && at < duration && !d.cue_cuts.contains(at) { d.cue_cuts.push(at) }
+            if d.cue_cuts.len() > 15 { d.cue_cuts.clear(); break }
+        }
+        if !d.cue_cuts.is_empty() {
+            d.cue_cuts.push(0)
+            d.cue_cuts.push(duration)
+            d.cue_cuts.sort()
+        }
         d.divide(8)
         d.active = true
         return d

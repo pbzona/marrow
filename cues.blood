@@ -1,0 +1,241 @@
+namespace marrow
+
+pub fn Asset.accepts_cue(a: Asset,first: u64,end: u64) -> bool {
+    first < a.frames && (end == 0 || (first < end && end <= a.frames))
+}
+
+// Chips retain creation order. Only a strictly later start bounds a point:
+// a saved trim and a point can share a start without silencing each other.
+pub fn Asset.cue_end(a: Asset,i: u64) -> u64 {
+    let c = a.cues[i]
+    if c.end != 0 { return c.end }
+    let end = a.frames
+    for other in a.cues { if other.first > c.first { end = std.num.min(end,other.first) } }
+    end
+}
+
+priv fn cue_color(i: u64) -> u64 {
+    match i%5 { 0 => 0x72dfc1, 1 => 0xa79aff, 2 => 0xf5b266, 3 => 0x74bafe, _ => 0xeba4be }
+}
+
+pub fn Project.add_cue(mut p: Project,asset: u64,first: u64,end: u64,name: str) -> u64 {
+    if p.next >= 1000000000 || name.trim().is_empty() { return 0 }
+    for a in mut p.assets {
+        if a.id != asset || !a.accepts_cue(first,end) { continue }
+        let id = p.next
+        p.next += 1
+        let color = cue_color(a.cues.len())
+        a.cues.push(Cue { id,first,end,name: name.trim(),color })
+        return id
+    }
+    0
+}
+
+priv fn Cue.clamp_start(c: Cue,frames: u64,at: u64) -> u64 {
+    let length = if c.end == 0 { 1 } else { c.end-c.first }
+    std.num.min(at,frames-length)
+}
+
+pub fn Asset.move_cue(mut a: Asset,id: u64,at: u64) {
+    for c in mut a.cues {
+        if c.id != id { continue }
+        let start = c.clamp_start(a.frames,at)
+        if c.end != 0 { c.end = start+(c.end-c.first) }
+        c.first = start
+        return
+    }
+}
+
+@derive(Copy)
+pub struct CueView { pub selected: u64 = 0 }
+
+priv fn cue_at(w: f64,frames: u64,x: f64) -> u64 {
+    std.num.min(frames-1,(std.num.clamp((x-14.0)/(w-28.0),0.0,1.0)*frames.to_f64()).to_u64())
+}
+
+pub fn Asset.delete_cue(mut a: Asset,id: u64) { a.cues.retain { q => q.id != id } }
+
+priv fn cue_columns(w: f64) -> u64 { std.num.max<u64>(1,(std.num.max<f64>(0.0,w-492.0)/112.0).to_u64()) }
+
+priv fn cue_marker(e: Editor,a: Asset,i: u64,mut hits: Vec<Hit>,y: f64,active: bool) needs { Desktop } {
+    let c = a.cues[i]
+    let scale = (e.w-28.0)/a.frames.to_f64()
+    let moving = e.drag.action == "cueMove" && e.drag.id == c.id && e.moved()
+    let start = if moving { c.clamp_start(a.frames,cue_at(e.w,a.frames,e.mx)) } else { c.first }
+    let x = 14.0+start.to_f64()*scale
+    let grip = std.num.clamp(x-6.0,14.0,e.w-26.0)
+    box(x,y,if active { 2.0 } else { 1.0 },60.0,c.color)
+    if active {
+        let end = if c.end != 0 { start+(c.end-c.first) } else { a.cue_end(i) }
+        if end > start { box(x,y,(end-start).to_f64()*scale,3.0,c.color) }
+    }
+    Desktop.rect(grip,y+47.0,12.0,13.0,c.color,2.0)
+    if active { box(grip+5.0,y+50.0,2.0,7.0,BG) }
+    hit(mut hits,grip-2.0,y+44.0,16.0,16.0,"cueMove",c.id)
+}
+
+pub fn draw_cues(e: Editor,a: Asset,mut hits: Vec<Hit>,y: f64) needs { Desktop } {
+    let w = e.w-28.0
+    let scale = w/a.frames.to_f64()
+    let top = y+35.0
+    let row = y+120.0
+    box(14.0,top,w,60.0,BG)
+    let slot = find_sample(e.pool.bank,a.hash)
+    if slot < e.pool.bank.len() {
+        wave(e.pool.bank[slot],0,a.frames,14.0,top+3.0,w,54.0,14.0,e.w-14.0,MINT)
+    }
+    hit(mut hits,14.0,top,w,60.0,"cueOrigin",a.id)
+    let origin = 14.0+a.origin.to_f64()*scale
+    if a.tempo() > 0.0 {
+        let step = std.num.max<f64>(1.0,scale*a.rate.to_f64()*60.0/a.tempo())
+        let mark = origin
+        while mark > 14.0 { mark -= step }
+        while mark < e.w-14.0 {
+            if mark >= 14.0 { box(mark,top,1.0,10.0,DIM) }
+            mark += step
+        }
+    }
+    box(origin,top,2.0,60.0,AMBER)
+    for c in e.p.clips {
+        if c.id != e.focus() || c.asset != a.id { continue }
+        box(14.0+c.first.to_f64()*scale,top,2.0,60.0,FG)
+        box(12.0+c.end.to_f64()*scale,top,2.0,60.0,FG)
+        button(mut hits,14.0,row,86.0,"Save trim","cueTrim",c.id,false)
+    }
+    label(14.0,y+98.0,675.0,DIM,"Click wave: downbeat    ·    ⇧ Click: add cue    ·    Drag flag: move    ·    Click chip: preview    ·    Drag chip to lane")
+    let n = a.cues.len()
+    if n == 0 {
+        label(114.0,row+5.0,w-104.0,FG,"⇧ Click the waveform to create your first cue")
+        return
+    }
+    let selected = a.active_cue(e.cues.selected)
+    for i in 0..n { if i != selected { cue_marker(e,a,i,mut hits,top,false) } }
+    cue_marker(e,a,selected,mut hits,top,true)
+    let c = a.cues[selected]
+    let kind = if c.end == 0 { "Point" } else { "Region" }
+    label(696.0,y+98.0,e.w-710.0,c.color,"${selected+1}/$n    $kind    ${c.first} – ${a.cue_end(selected)} fr    ${c.name}")
+    let columns = cue_columns(e.w)
+    let start = selected/columns*columns
+    if start > 0 { button(mut hits,105.0,row,26.0,"‹","cuePage",a.cues[start-columns].id,false) }
+    if start+columns < n { button(mut hits,e.w-303.0,row,26.0,"›","cuePage",a.cues[start+columns].id,false) }
+    for i in start..std.num.min(n,start+columns) {
+        let chip = a.cues[i]
+        let x = 136.0+(i-start).to_f64()*112.0
+        let active = i == selected
+        Desktop.rect(x,row,108.0,25.0,if active { chip.color } else { KEY },5.0)
+        box(x+5.0,row+5.0,3.0,15.0,if active { BG } else { chip.color })
+        label(x+13.0,row+5.0,91.0,if active { BG } else { FG },chip.name)
+        hit(mut hits,x,row,108.0,25.0,"cueDrag",chip.id)
+    }
+    button(mut hits,e.w-268.0,row,71.0,"Rename","cueName",c.id,false)
+    button(mut hits,e.w-193.0,row,55.0,"Color","cueColor",c.id,false)
+    button(mut hits,e.w-134.0,row,55.0,"Move","cueFrame",c.id,false)
+    button(mut hits,e.w-75.0,row,61.0,"Delete","cueDelete",c.id,false)
+}
+
+priv fn Asset.active_cue(a: Asset,id: u64) -> u64 {
+    for i in 0..a.cues.len() { if a.cues[i].id == id { return i } }
+    0
+}
+
+priv fn Editor.new_cue(mut e: Editor,first: u64,end: u64) needs { Device, Media, std.sys.Clock } {
+    let before = e.p.clone()
+    let asset = e.asset
+    let kind = if end == 0 { "Cue" } else { "Region" }
+    let n = e.p.next
+    let id = e.p.add_cue(asset,first,end,"$kind $n")
+    if id == 0 { return }
+    e.cues.selected = id
+    e.commit(before)
+}
+
+priv fn Editor.edit_cue(mut e: Editor,action: str,id: u64,x: f64) needs { Desktop, Device, Media, std.sys.Clock } {
+    let before = e.p.clone()
+    for a in mut e.p.assets {
+        if a.id != e.asset { continue }
+        let at = cue_at(e.w,a.frames,x)
+        if action == "cueOrigin" && id == a.id { a.origin = at; a.anchored = true; break }
+        let i = a.active_cue(id)
+        if i >= a.cues.len() || a.cues[i].id != id { return }
+        let c = a.cues[i].clone()
+        match action {
+            "cueMove" => a.move_cue(id,at),
+            "cueFrame" => {
+                let frame = integer("Cue start • source frame",c.first,0,c.clamp_start(a.frames,a.frames))
+                a.move_cue(id,frame)
+            },
+            "cueDelete" => {
+                a.delete_cue(id)
+                e.cues.selected = if a.cues.is_empty() { 0 } else { a.cues[std.num.min(i,a.cues.len()-1)].id }
+            },
+            "cueName" => {
+                let name = dialog(0,"Cue name",c.name).trim()
+                if !name.is_empty() { a.cues[i].name = name }
+            },
+            "cueColor" => {
+                let next: u64 = 0
+                for k in 0..5 { if cue_color(k) == c.color { next = k+1 } }
+                a.cues[i].color = cue_color(next)
+            },
+            _ => return
+        }
+        break
+    }
+    e.commit(before)
+}
+
+pub fn cue_event(mut e: Editor,phase: str,action: str,id: u64,x: f64,y: f64,mods: u64) needs { Desktop, Device, Media, std.sys.Clock } {
+    if phase == "down" {
+        if action == "cueTrim" {
+            for c in e.p.clips {
+                if c.asset == e.asset && c.id == id && id == e.focus() {
+                    let first = c.first
+                    let end = c.end
+                    e.new_cue(first,end)
+                    return
+                }
+            }
+            return
+        }
+        if action == "cuePage" { e.cues.selected = id; return }
+        if action == "cueDrag" || action == "cueMove" || action == "cueOrigin" {
+            if action != "cueOrigin" { e.cues.selected = id }
+            let add = action == "cueOrigin" && mods & 1 != 0
+            e.drag = Hit { action: if add { "cueAdd" } else { action.clone() },id }
+            return
+        }
+        if action == "cueName" || action == "cueFrame" { e.flush() }
+        e.edit_cue(action,id,x)
+        return
+    }
+    if phase != "up" { return }
+    let h = std.mem.replace(mut e.drag,Hit {})
+    if h.action == "cueAdd" {
+        for a in e.p.assets {
+            if a.id == h.id && a.id == e.asset {
+                let first = cue_at(e.w,a.frames,x)
+                e.new_cue(first,0)
+                return
+            }
+        }
+    } else if h.action == "cueDrag" {
+        for a in e.p.assets {
+            if a.id != e.asset { continue }
+            let i = a.active_cue(h.id)
+            if i >= a.cues.len() || a.cues[i].id != h.id { return }
+            let asset = a.id
+            let first = a.cues[i].first
+            let end = a.cue_end(i)
+            if !e.moved() { e.preview_range(asset,first,end); return }
+            let lane = e.lane(y)
+            if lane == 0 || x < e.origin() || x >= e.w { return }
+            let before = e.p.clone()
+            let tick = e.tick(x)
+            e.place_range(asset,lane,tick,first,end)
+            e.commit(before)
+            return
+        }
+    } else if h.action == "cueOrigin" || (h.action == "cueMove" && e.moved()) {
+        e.edit_cue(h.action,h.id,x)
+    }
+}

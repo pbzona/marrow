@@ -6,6 +6,7 @@ pub struct Hit {
 }
 
 pub struct Editor {
+    pub cues: CueView = CueView {}
     pub chop: Chop = Chop {}
     pub p: Project, pub history: History = History {}, pub pool: Pool = Pool {}
     pub tr: Transport = Transport {}, pub parked: Transport = Transport {}, pub r: Plan = Plan {}, pub device: bool = false
@@ -42,7 +43,7 @@ pub fn Editor.magnify(mut e: Editor,px: f64,scale: f64) {
 pub fn Editor.now(e: Editor) -> u64 { ticks(e.tr.position,e.p.bpm,48000) }
 pub fn Editor.warping(e: Editor) -> bool { e.focus() != 0 && !e.warp.source }
 pub fn Editor.bottom(e: Editor) -> f64 {
-    e.h - if e.warping() { std.num.clamp(e.h*0.31,204.0,320.0) } else { 190.0 }
+    e.h - if e.warping() { std.num.clamp(e.h*0.31,204.0,320.0) } else { 216.0 }
 }
 
 pub fn Editor.lane(e: Editor,y: f64) -> u64 {
@@ -93,18 +94,32 @@ pub fn Editor.play(mut e: Editor) needs { Device, Media } {
 }
 
 pub fn Editor.listen(mut e: Editor,sync: bool) needs { Device } {
+    let asset = e.asset
+    for a in e.p.assets {
+        if a.id != asset { continue }
+        let start = if sync { a.origin } else { 0 }
+        let end = a.frames
+        e.audition(asset,start,end,sync)
+        return
+    }
+}
+
+pub fn Editor.preview_range(mut e: Editor,asset: u64,first: u64,end: u64) needs { Device } {
+    e.audition(asset,first,end,false)
+}
+
+priv fn Editor.audition(mut e: Editor,asset: u64,first: u64,end: u64,sync: bool) needs { Device } {
     if !e.device { e.status = "No device • Space to retry"; return }
     for a in e.p.assets {
-        if a.id != e.asset { continue }
+        if a.id != asset || first >= end || end > a.frames { continue }
         let p = if sync { e.p.clone() } else { fresh() }
         if !sync { p.assets.push(a.clone()) }
         let at = if sync { p.left } else { 0 }
-        let first = if sync { a.origin } else { 0 }
-        let target = if sync && a.tempo() > 0.0 { ticks(a.frames-first,a.tempo(),a.rate) } else { 0 }
+        let target = if sync && a.tempo() > 0.0 { ticks(end-first,a.tempo(),a.rate) } else { 0 }
         let solo = false
         for t in p.tracks { if t.solo { solo = true } }
         p.tracks.push(Track { id: p.next,name: "Preview",color: 0,solo })
-        p.clips.push(Clip { id: p.next+1, asset: a.id, track: p.next, tick: at, first, end: a.frames, target })
+        p.clips.push(Clip { id: p.next+1, asset: a.id, track: p.next, tick: at, first, end, target })
         if e.preview == 0 { e.parked = e.tr }
         e.r = plan(p,e.pool.bank,sync)
         e.pending_warp = false

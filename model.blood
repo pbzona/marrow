@@ -1,7 +1,13 @@
 namespace marrow
 
 @derive(std.Json)
+pub struct Cue {
+    pub id: u64, pub first: u64, pub end: u64 = 0, pub name: str, pub color: u64
+}
+
+@derive(std.Json)
 pub struct Asset {
+    pub cues: Vec<Cue> = []
     pub id: u64, pub path: str, pub hash: str, pub label: str
     pub rate: u64, pub frames: u64, pub channels: u64 = 2
     pub artist: str = "", pub tags: str = "", pub source: str = "", pub parent: u64 = 0

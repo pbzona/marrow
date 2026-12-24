@@ -86,6 +86,7 @@ priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64) needs { Desktop, Dev
     e.dx = 0.0
     e.down_x = x
     e.down_y = y
+    if h.action.starts_with("cue") { cue_event(mut e,"down",h.action,h.id,x,y,mods); return }
     match h.action {
         "pin" => begin_pin(mut e,h.id,x,mods),
         "clip" => {
@@ -113,7 +114,7 @@ priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64) needs { Desktop, Dev
             e.drag = move h
         },
         "asset" => { e.asset = h.id; e.selected.clear(); e.drag = move h },
-        "origin" | "handle" => e.drag = move h,
+        "handle" => e.drag = move h,
         "seek" => {
             if e.preview != 0 { e.rebuild() }
             let at = e.tick(x)
@@ -127,7 +128,7 @@ priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64) needs { Desktop, Dev
 priv fn pointer_up(mut e: Editor,x: f64,y: f64) needs { Media, Device, std.sys.Clock } {
     let h = std.mem.replace(mut e.drag,Hit {})
     if h.action == "" { return }
-    if h.action != "origin" && !e.moved() { return }
+    if !e.moved() { return }
     let before = e.p.clone()
     let t = e.tick(x-e.dx)
     let track = e.lane(y)
@@ -141,11 +142,6 @@ priv fn pointer_up(mut e: Editor,x: f64,y: f64) needs { Media, Device, std.sys.C
         "handle" => {
             if h.id == 0 && t < e.p.right { e.p.left = t }
             if h.id == 1 && t > e.p.left { e.p.right = t }
-        },
-        "origin" => {
-            for a in mut e.p.assets {
-                if a.id == h.id { a.anchored = true; a.origin = (std.num.clamp((x-14.0)/h.w,0.0,1.0)*(a.frames-1).to_f64()).to_u64() }
-            }
         },
         _ => ()
     }
@@ -203,6 +199,12 @@ pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery
     e.free_drag = mods & 1 != 0
     e.mx = x
     e.my = y
+    if e.drag.action.starts_with("cue") && (parts[0] == "drag" || parts[0] == "up") {
+        let action = e.drag.action.clone()
+        let id = e.drag.id
+        cue_event(mut e,parts[0],action,id,x,y,mods)
+        return true
+    }
     match parts[0] {
         "down" => pointer_down(mut e,x,y,mods),
         "up" => pointer_up(mut e,x,y),

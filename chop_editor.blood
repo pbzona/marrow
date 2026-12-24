@@ -63,6 +63,7 @@ priv fn chop_action(mut e: Editor,action: str,id: u64) needs { Device } {
         match action {
             "pad" => { e.chop.running = true; e.chop.trigger(e.p,id,now) },
             "divide" => e.chop.divide(id),
+            "cues" => { e.chop.silence(); e.chop.cuts = e.chop.cue_cuts.clone() },
             "grid" => { e.chop.grid = id; e.chop.queued = Strike {} },
             "click" => {
                 e.chop.click = !e.chop.click

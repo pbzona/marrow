@@ -223,7 +223,7 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     }
     let playhead = e.x(e.now())
     if playhead >= x { box(playhead,92.0,2.0,bottom-92.0,0xff806e) }
-    if e.moved() && (e.drag.action == "clip" || e.drag.action == "asset") {
+    if e.moved() && (e.drag.action == "clip" || e.drag.action == "asset" || e.drag.action == "cueDrag") {
         drop_preview(e)
     } else if e.drag.action == "trimL" || e.drag.action == "trimR" || e.drag.action == "handle" {
         let dest = e.x(e.tick(e.mx-e.dx))
@@ -256,37 +256,13 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         button(mut hits,e.w-248.0,y+3.0,75.0,"Source","source",a.id,false)
         button(mut hits,e.w-169.0,y+3.0,76.0,"Relink","relink",a.id,false)
         button(mut hits,e.w-89.0,y+3.0,75.0,"Retry","retry",a.id,false)
-        let w = e.w-28.0
-        box(14.0,y+35.0,w,78.0,BG)
         let slot = find_sample(e.pool.bank,a.hash)
-        let scale = w/a.frames.to_f64()
-        if !e.warping() && slot < e.pool.bank.len() {
-            wave(e.pool.bank[slot],0,a.frames,14.0,y+38.0,w,70.0,14.0,e.w-14.0,MINT)
-            hit(mut hits,14.0,y+35.0,w,78.0,"origin",a.id)
-            let px = 14.0+a.origin.to_f64()*scale
-            if a.tempo() > 0.0 {
-                let step = std.num.max<f64>(1.0,scale*a.rate.to_f64()*60.0/a.tempo())
-                let mark = px
-                while mark > 14.0 { mark -= step }
-                while mark < e.w-14.0 {
-                    if mark >= 14.0 { box(mark,y+35.0,1.0,12.0,DIM) }
-                    mark += step
-                }
-            }
-            box(px,y+35.0,2.0,78.0,AMBER)
-        }
-        if id == 0 { label(14.0,y+127.0,e.w-30.0,DIM,"Drag to a lane • click waveform to set downbeat • ${a.tags}   ${a.source}") }
+        if !e.warping() { draw_cues(e,a,mut hits,y) }
         for original in e.p.clips {
             if original.id != id || original.asset != a.id { continue }
             let c = e.warp.show(original)
             if e.warping() {
                 if slot < e.pool.bank.len() { warp_lane(e,c,e.pool.bank[slot],mut hits) }
-            } else {
-            box(14.0+c.first.to_f64()*scale,y+35.0,2.0,78.0,FG)
-            box(14.0+c.end.to_f64()*scale-2.0,y+35.0,2.0,78.0,FG)
-            let ratio = std.f64.round(1000.0*span(e.p,c,a).to_f64()*a.rate.to_f64()/48000.0/(c.end-c.first).to_f64())/1000.0
-            Desktop.rect(20.0,y+40.0,200.0,20.0,PANEL,3.0)
-            label(24.0,y+42.0,193.0,FG,"×$ratio duration   •   ${span(e.p,c,a)} fr")
             }
             let row = e.h-69.0
             button(mut hits,14.0,row,114.0,"In ${c.first}","first",id,false)
@@ -415,6 +391,18 @@ priv fn drop_preview(e: Editor) needs { Desktop } {
     let y = 117.0+((e.my-112.0)/88.0).to_u64().to_f64()*88.0
     let duration: u64 = 0
     let asset = e.drag.id
+    let title = ""
+    if e.drag.action == "cueDrag" {
+        asset = e.asset
+        for a in e.p.assets {
+            if a.id != asset { continue }
+            for i in 0..a.cues.len() {
+                if a.cues[i].id != e.drag.id { continue }
+                title = a.cues[i].name.clone()
+                duration = std.num.max(1,ticks(a.cue_end(i)-a.cues[i].first,e.p.bpm,a.rate))
+            }
+        }
+    }
     if e.drag.action == "clip" {
         for c in e.p.clips {
             if c.id == e.drag.id { asset = c.asset; duration = e.p.duration(c); break }
@@ -432,9 +420,10 @@ priv fn drop_preview(e: Editor) needs { Desktop } {
         box(left,y+75.0,w,2.0,AMBER)
         box(left,y,2.0,77.0,AMBER)
         box(right-2.0,y,2.0,77.0,AMBER)
+        if title == "" { title = a.label.clone() }
         let badge = std.num.min(left,e.w-216.0)
         Desktop.rect(badge,y+24.0,212.0,28.0,AMBER,5.0)
-        label(badge+8.0,y+30.0,198.0,BG,"${at/3840+1}.${at/960%4+1} + ${at%960}    ${a.label}")
+        label(badge+8.0,y+30.0,198.0,BG,"${at/3840+1}.${at/960%4+1} + ${at%960}    $title")
         return
     }
 }

@@ -57,6 +57,37 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     assert event(mut e,"key\tz\t2")
     assert event(mut e,"key\tz\t2")
     assert e.p.clips[0].first == 24000
+    // Save the focused trim, then add and audition a cue independently.
+    assert event(mut e,"key\tw\t0")
+    draw(mut e)
+    let row = e.bottom()+132.0
+    let wave_y = e.bottom()+56.0
+    let half = e.w/2.0
+    assert event(mut e,"down\t48\t$row\t0")
+    assert e.p.assets[0].cues[0].first == 24000 && e.p.assets[0].cues[0].end == 192000
+    draw(mut e)
+    assert event(mut e,"down\t$half\t$wave_y\t1")
+    assert event(mut e,"up\t$half\t$wave_y\t1")
+    assert e.p.assets[0].cues[1].first == 96000
+    draw(mut e)
+    assert event(mut e,"down\t270\t$row\t0")
+    assert event(mut e,"up\t270\t$row\t0")
+    assert e.preview == e.asset && e.r.length == 96000
+    dispatch(mut e,"stop",0)
+    assert event(mut e,"down\t270\t$row\t0")
+    assert event(mut e,"drag\t460\t315\t0")
+    draw(mut e)
+    assert event(mut e,"up\t460\t315\t0")
+    assert e.p.clips[2].track == 3 && e.p.clips[2].first == 96000 && e.p.clips[2].end == 192000
+    dispatch(mut e,"undo",0)
+    draw(mut e)
+    assert event(mut e,"down\t550\t150\t0")
+    assert event(mut e,"up\t550\t150\t0")
+    assert event(mut e,"key\tw\t0")
+    assert event(mut e,"key\tc\t0")
+    assert e.chop.cue_cuts.len() == 3 && e.chop.cue_cuts[1] == 72000
+    assert event(mut e,"key\tescape\t0")
+    draw(mut e)
     assert event(mut e,"down\t616\t100\t0")
     assert event(mut e,"key\ts\t0")
     assert e.p.clips.len() == 3

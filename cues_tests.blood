@@ -1,0 +1,79 @@
+namespace marrow
+
+priv fn cue_project() -> Project {
+    let p = fresh()
+    p.assets.push(Asset { id: 5, label: "beat", rate: 48000, frames: 1000, path: "/beat.wav",
+        hash: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" })
+    p.next = 6
+    p
+}
+
+test "cue points resolve in time order, independent of chip order or coincident starts" {
+    let p = cue_project()
+    assert p.add_cue(5,700,0,"Tail") == 6
+    assert p.add_cue(5,0,0,"Intro") == 7
+    assert p.add_cue(5,0,900,"Loop") == 8
+    assert p.add_cue(5,300,0,"Verse") == 9
+    assert p.valid() && p.next == 10
+    let a = p.assets[0].clone()
+    assert a.cue_end(0) == 1000 && a.cue_end(1) == 300 && a.cue_end(2) == 900 && a.cue_end(3) == 700
+    a.move_cue(9,900)
+    assert a.cue_end(1) == 700 && a.cue_end(0) == 900 && a.cues[3].end == 0
+    a.move_cue(8,700)
+    assert a.cues[2].first == 100 && a.cue_end(2) == 1000 && a.cue_end(1) == 100
+    a.move_cue(6,1000)
+    assert a.cues[0].first == 999 && a.cue_end(0) == 1000
+    a.delete_cue(8)
+    assert a.cues.len() == 3 && a.cue_end(1) == 900
+}
+
+test "cue ranges and identities must be valid in the whole project" {
+    let p = cue_project()
+    assert p.add_cue(1,0,0,"Unknown asset") == 0
+    assert p.add_cue(5,1000,0,"Outside") == 0
+    assert p.add_cue(5,300,300,"Empty") == 0
+    assert p.add_cue(5,300,1001,"Beyond") == 0
+    assert p.add_cue(5,300,0,"  ") == 0 && p.next == 6
+    assert p.add_cue(5,300,1000,"Loop") == 6 && p.valid()
+    let invalid: Vec<u64> = [0,1,5,7]
+    for id in invalid {
+        p.assets[0].cues[0].id = id
+        assert !p.valid()
+    }
+    p.assets[0].cues[0].id = 6
+    p.assets[0].cues[0].end = 200
+    assert !p.valid()
+    p.assets[0].cues[0].end = 0
+    p.clips.push(Clip { id: 6, asset: 5, track: 1, tick: 0, end: 800 })
+    assert !p.valid()
+}
+
+test "cue deletion updates point extents but not placed clips, and history restores it" {
+    let p = cue_project()
+    let history = History {}
+    assert p.add_cue(5,0,0,"Start") == 6
+    assert p.add_cue(5,400,0,"Chorus") == 7
+    let end = p.assets[0].cue_end(0)
+    p.clips.push(Clip { id: 8, asset: 5, track: 1, tick: 0, end })
+    p.next = 9
+    history.record(p)
+    p.assets[0].delete_cue(7)
+    assert p.valid() && p.assets[0].cue_end(0) == 1000 && p.clips[0].end == 400
+    assert history.undo(mut p) && p.assets[0].cue_end(0) == 400
+    assert history.redo(mut p) && p.assets[0].cue_end(0) == 1000
+}
+
+test "cue project round trip and legacy asset without cues" {
+    provide { std.sys.MemFs } {
+        let p = cue_project()
+        let old = std.json.encode(p).replace("\"cues\":[],","")
+        assert !old.contains("\"cues\"")
+        let .Ok(q) = try std.json.decode<Project>(old) else { assert false; return }
+        assert q.valid() && q.assets[0].cues.is_empty()
+        assert p.add_cue(5,80,0,"Début") == 6
+        assert p.add_cue(5,200,600,"Loop") == 7
+        assert save_project(p,"/set.json")
+        let .Some(r) = load_project("/set.json") else { assert false; return }
+        assert std.json.encode(r) == std.json.encode(p)
+    }
+}

@@ -1,12 +1,22 @@
 namespace marrow
 
 pub fn Editor.place(mut e: Editor,asset: u64,track: u64,tick: u64) {
-    if track == 0 { return }
     for a in e.p.assets {
-        if a.id != asset { continue }
+        if a.id == asset {
+            let end = a.frames
+            e.place_range(asset,track,tick,0,end)
+            return
+        }
+    }
+}
+
+pub fn Editor.place_range(mut e: Editor,asset: u64,track: u64,tick: u64,first: u64,end: u64) {
+    if track == 0 || first >= end { return }
+    for a in e.p.assets {
+        if a.id != asset || end > a.frames { continue }
         let id = e.p.next
         e.p.next += 1
-        e.p.clips.push(Clip { id,asset,track,tick,end: a.frames })
+        e.p.clips.push(Clip { id,asset,track,tick,first,end })
         e.asset = asset
         e.selected = [id]
         return

@@ -24,6 +24,10 @@ pub fn Project.valid(p: Project) -> bool {
     for a in p.assets {
         if a.id == 0 || a.id >= p.next || !ids.insert(a.id) || a.rate == 0 || a.rate > 768000 || a.frames == 0 || a.frames > 500000000 || a.origin >= a.frames || a.tempo() < 0.0 || a.tempo() > 999.0 { return false }
         if a.hash.len() != 64 || !std.enc.is_lower_hex(a.hash) || a.path.is_empty() { return false }
+        for c in a.cues {
+            if c.id == 0 || c.id >= p.next || !ids.insert(c.id) || !a.accepts_cue(c.first,c.end) { return false }
+            if c.name.trim().is_empty() || c.color > 0xffffff { return false }
+        }
         sizes.insert(a.id,a.frames)
     }
     for a in p.assets { if a.parent != 0 && !sizes.contains(a.parent) { return false } }
