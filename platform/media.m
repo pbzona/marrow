@@ -3,6 +3,19 @@
 #import <Accelerate/Accelerate.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <Foundation/Foundation.h>
+#import <fcntl.h>
+#import <sys/stat.h>
+#import <time.h>
+#import <unistd.h>
+
+@interface MMediaJob : NSObject
+@property(atomic) BOOL cancelled;
+@property(atomic, strong) NSTask *task;
+@property(nonatomic, copy) NSString *result;
+@property(nonatomic) BOOL failed;
+@end
+@implementation MMediaJob
+@end
 
 static const size_t maxFrames = 64 * 1024 * 1024; // 512 MiB of stereo PCM
 static NSFileManager *files(void) { return NSFileManager.defaultManager; }
@@ -17,15 +30,31 @@ static NSString *localPath(const char *bytes, size_t count) {
     return path ? [NSURL fileURLWithPath:path].path : nil;
 }
 
-static NSString *digest(NSString *path) {
+static BOOL sameSource(const struct stat *a, const struct stat *b) {
+    return a->st_dev == b->st_dev && a->st_ino == b->st_ino && a->st_size == b->st_size &&
+           a->st_mtimespec.tv_sec == b->st_mtimespec.tv_sec && a->st_mtimespec.tv_nsec == b->st_mtimespec.tv_nsec &&
+           a->st_ctimespec.tv_sec == b->st_ctimespec.tv_sec && a->st_ctimespec.tv_nsec == b->st_ctimespec.tv_nsec;
+}
+
+static BOOL unchanged(NSString *path, const struct stat *source) {
+    struct stat now;
+    return stat(path.fileSystemRepresentation, &now) == 0 && sameSource(source, &now);
+}
+
+static NSString *digest(NSString *path, MMediaJob *job, const struct stat *source) {
     FILE *src = fopen(path.fileSystemRepresentation, "rb");
     if (!src) return nil;
+    struct stat opened;
+    if (source && (fstat(fileno(src), &opened) || !sameSource(source, &opened))) {
+        fclose(src);
+        return nil;
+    }
     CC_SHA256_CTX ctx;
     CC_SHA256_Init(&ctx);
     unsigned char block[65536], hash[CC_SHA256_DIGEST_LENGTH];
     size_t n;
-    while ((n = fread(block, 1, sizeof block, src))) CC_SHA256_Update(&ctx, block, (CC_LONG)n);
-    BOOL ok = !ferror(src);
+    while (!job.cancelled && (n = fread(block, 1, sizeof block, src))) CC_SHA256_Update(&ctx, block, (CC_LONG)n);
+    BOOL ok = !job.cancelled && !ferror(src) && (!source || (!fstat(fileno(src), &opened) && sameSource(source, &opened)));
     fclose(src);
     if (!ok) return nil;
     CC_SHA256_Final(hash, &ctx);
@@ -34,34 +63,83 @@ static NSString *digest(NSString *path) {
     return hex;
 }
 
+// Serial worker only. Retain one verified digest, never PCM or an open file.
+// Expiry is measured from the last full hash, not extended on hits.
+static NSString *workerDigest(NSString *path, MMediaJob *job, const struct stat *source) {
+    static struct stat previous;
+    static NSString *verified;
+    static uint64_t verifiedAt;
+    if (verified && sameSource(source, &previous) &&
+        clock_gettime_nsec_np(CLOCK_MONOTONIC) - verifiedAt < 5*NSEC_PER_SEC) return verified;
+    NSString *actual = digest(path, job, source);
+    if (actual && unchanged(path, source)) {
+        previous = *source;
+        verified = actual;
+        verifiedAt = clock_gettime_nsec_np(CLOCK_MONOTONIC);
+        return actual;
+    }
+    return nil;
+}
+
 static AVAudioFile *audio(NSString *path) {
     if (!path || ![[files() attributesOfItemAtPath:path error:nil].fileType isEqual:NSFileTypeRegular]) return nil;
     return [[AVAudioFile alloc] initForReading:[NSURL fileURLWithPath:path]
                                   commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:nil];
 }
 
+static BOOL writePCM(int fd, const char *bytes, size_t left, MMediaJob *job) {
+    while (left && !job.cancelled) {
+        ssize_t n = write(fd, bytes, left);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return NO;
+        bytes += n;
+        left -= n;
+    }
+    return left == 0;
+}
+
+// Each job has a fresh reader. Only linear PCM guarantees sample-exact random
+// access. Other codecs decode from zero as on import, discarding the prefix.
+// Import/analysis supply a destination; transforms stream to the descriptor.
+static int64_t readPCM(AVAudioFile *file, int64_t first, int64_t end, MMediaJob *job,
+                       float *out, int fd) {
+    enum { capacity = 16384 };
+    unsigned channels = file.processingFormat.channelCount;
+    AVAudioPCMBuffer *block = [[AVAudioPCMBuffer alloc] initWithPCMFormat:file.processingFormat frameCapacity:capacity];
+    if (!block) return -1;
+    int64_t pos = 0;
+    if (first && file.fileFormat.streamDescription->mFormatID == kAudioFormatLinearPCM) {
+        file.framePosition = first;
+        if (file.framePosition != first) return -1;
+        pos = first;
+    }
+    NSMutableData *scratch = fd >= 0 ? [NSMutableData dataWithLength:capacity*8] : nil;
+    while (pos < end && !job.cancelled) {
+        if (![file readIntoBuffer:block frameCount:(unsigned)MIN(end-pos, capacity) error:nil]) return -1;
+        if (!block.frameLength) break;
+        unsigned skip = (unsigned)MIN(block.frameLength, MAX(0, first-pos));
+        pos += block.frameLength;
+        if (skip == block.frameLength) continue;
+        if (scratch) out = scratch.mutableBytes;
+        float *l = block.floatChannelData[0], *r = block.floatChannelData[channels-1];
+        for (unsigned i = skip; i < block.frameLength; i++) {
+            *out++ = isfinite(l[i]) ? l[i] : 0;
+            *out++ = isfinite(r[i]) ? r[i] : 0;
+        }
+        if (scratch && !writePCM(fd, scratch.bytes, (block.frameLength-skip)*8, job)) return -1;
+    }
+    return job.cancelled ? -1 : pos-first;
+}
+
 // Analysis owns a separate decode. No worker ever reads the import slot or a Blood pointer.
-static int64_t decode(AVAudioFile *file, NSData **pcm) {
+static int64_t decode(AVAudioFile *file, NSData **pcm, MMediaJob *job) {
     AVAudioFramePosition frames = file.length;
     unsigned channels = file.processingFormat.channelCount;
     if (frames <= 0 || !channels || channels > 2 || file.processingFormat.sampleRate <= 0) return -1;
     if ((size_t)frames > maxFrames) return -2;
-    AVAudioPCMBuffer *block = [[AVAudioPCMBuffer alloc] initWithPCMFormat:file.processingFormat frameCapacity:16384];
-    if (!block) return -1;
     NSMutableData *data = [NSMutableData dataWithLength:(size_t)frames * 8];
-    float *out = data.mutableBytes;
-    int64_t used = 0;
-    while (used < frames) {
-        if (![file readIntoBuffer:block frameCount:(unsigned)MIN(frames - used, block.frameCapacity) error:nil]) return -1;
-        if (!block.frameLength) break;
-        float *l = block.floatChannelData[0], *r = block.floatChannelData[channels-1];
-        for (unsigned i = 0; i < block.frameLength; i++) {
-            *out++ = isfinite(l[i]) ? l[i] : 0;
-            *out++ = isfinite(r[i]) ? r[i] : 0;
-        }
-        used += block.frameLength;
-    }
-    if (!used) return -1;
+    int64_t used = readPCM(file, 0, frames, job, data.mutableBytes, -1);
+    if (used <= 0) return -1;
     data.length = used * 8;
     *pcm = data;
     return used;
@@ -79,9 +157,9 @@ int64_t mm_load(const char *path, size_t n) {
         NSString *source = localPath(path, n);
         AVAudioFile *file = audio(source);
         NSData *pcm;
-        int64_t count = decode(file, &pcm);
+        int64_t count = decode(file, &pcm, nil);
         if (count <= 0) return count;
-        loadedHash = digest(source);
+        loadedHash = digest(source, nil, NULL);
         if (!loadedHash) return -1;
         loadedRate = llround(file.processingFormat.sampleRate);
         sourceChannels = file.processingFormat.channelCount;
@@ -100,15 +178,6 @@ uint64_t mm_hash(char *dst, size_t cap) {
     if (dst && loadedHash && cap >= loadedHash.length) memcpy(dst, loadedHash.UTF8String, loadedHash.length);
     return loadedHash.length;
 }
-
-@interface MMediaJob : NSObject
-@property(atomic) BOOL cancelled;
-@property(atomic, strong) NSTask *task;
-@property(nonatomic, copy) NSString *result;
-@property(nonatomic) BOOL failed;
-@end
-@implementation MMediaJob
-@end
 
 // Pool spectral peaks by pitch class and correlate against major/minor key profiles.
 static NSString *estimateKey(const float *pcm, size_t frames, double rate, MMediaJob *job) {
@@ -210,7 +279,7 @@ static NSString *executable(NSString *name) {
     return nil;
 }
 
-static BOOL run(MMediaJob *job, NSString *name, NSArray *args, NSFileHandle *input, NSString **error) {
+static BOOL run(MMediaJob *job, NSString *name, NSArray *args, BOOL (^feed)(int), NSString **error) {
     NSString *tool = executable(name);
     if (!tool) {
         *error = [name stringByAppendingString:@" not installed"];
@@ -222,7 +291,14 @@ static BOOL run(MMediaJob *job, NSString *name, NSArray *args, NSFileHandle *inp
     NSMutableDictionary *environment = [NSProcessInfo.processInfo.environment mutableCopy];
     [environment removeObjectForKey:@"YOUTUBE_API_KEY"];
     task.environment = environment;
-    task.standardInput = input ?: NSFileHandle.fileHandleWithNullDevice;
+    NSPipe *pipe = feed ? [NSPipe pipe] : nil;
+    // A cancelled or failed ffmpeg can close stdin during a write. Suppress
+    // SIGPIPE on this descriptor alone, leaving the host's signal policy intact.
+    if (feed && (!pipe || fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) < 0)) {
+        *error = @"Cannot open audio pipe";
+        return NO;
+    }
+    task.standardInput = pipe ? (id)pipe : NSFileHandle.fileHandleWithNullDevice;
     task.standardOutput = NSFileHandle.fileHandleWithNullDevice;
     task.standardError = NSFileHandle.fileHandleWithNullDevice;
     if (job.cancelled) return NO;
@@ -233,8 +309,17 @@ static BOOL run(MMediaJob *job, NSString *name, NSArray *args, NSFileHandle *inp
     }
     job.task = task;
     if (job.cancelled) [task terminate];
+    BOOL sent = YES;
+    if (feed) {
+        sent = !job.cancelled && feed(pipe.fileHandleForWriting.fileDescriptor);
+        [pipe.fileHandleForWriting closeFile];
+    }
     [task waitUntilExit];
     job.task = nil;
+    if (!sent && !task.terminationStatus) {
+        *error = @"Cannot decode requested interval";
+        return NO;
+    }
     if (task.terminationStatus) {
         *error = [NSString stringWithFormat:@"%@ failed (status %d)", name, task.terminationStatus];
         return NO;
@@ -247,7 +332,7 @@ static BOOL rendered(NSString *path, uint64_t target) {
     return file && file.length == (int64_t)target && file.processingFormat.sampleRate == 48000 && file.processingFormat.channelCount == 2;
 }
 
-static NSString *transform(MMediaJob *job, AVAudioFile *file, NSString *root,
+static NSString *transform(MMediaJob *job, AVAudioFile *file, NSString *root, const struct stat *source,
                            uint64_t first, uint64_t end, uint64_t target, double pitch, NSString **error) {
     if (end <= first || end > (uint64_t)file.length || !target || target > maxFrames || !isfinite(pitch) || fabs(pitch) > 48) {
         *error = @"Invalid trim, output length or pitch";
@@ -262,20 +347,6 @@ static NSString *transform(MMediaJob *job, AVAudioFile *file, NSString *root,
     NSString *name = [NSString stringWithFormat:@"%llu-%llu-%llu-%ld.wav", first, end, target, rate];
     NSString *output = [root stringByAppendingPathComponent:name];
     if (rendered(output, target)) return output;
-    // AVFoundation and ffmpeg can disagree about MP3 encoder delay/padding.
-    // Feed only the editor's decoded interval through an unnamed, seekable file.
-    NSData *pcm;
-    if (decode(file, &pcm) < (int64_t)end || job.cancelled) {
-        *error = @"Cannot decode requested interval";
-        return nil;
-    }
-    FILE *scratch = tmpfile();
-    if (!scratch || fwrite((const float *)pcm.bytes + 2*first, 8, end-first, scratch) != end-first || fseek(scratch, 0, SEEK_SET)) {
-        if (scratch) fclose(scratch);
-        *error = @"Cannot stage clip audio";
-        return nil;
-    }
-    NSFileHandle *input = [[NSFileHandle alloc] initWithFileDescriptor:fileno(scratch) closeOnDealloc:NO];
     NSMutableString *filter = [NSMutableString stringWithFormat:@"asetrate=%ld,aresample=48000", rate];
     // Give atempo a complete window even on short cuts; final trim removes the tail.
     if (tempo != 1) [filter appendString:@",apad=pad_len=4096"];
@@ -286,8 +357,13 @@ static NSString *transform(MMediaJob *job, AVAudioFile *file, NSString *root,
     NSString *temp = [root stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".wav"]];
     NSArray *args = @[@"-nostdin",@"-v",@"error",@"-f",@"f32le",@"-ar",@(file.processingFormat.sampleRate).stringValue,
                       @"-ac",@"2",@"-i",@"pipe:0",@"-af",filter,@"-ar",@"48000",@"-ac",@"2",@"-c:a",@"pcm_f32le",temp];
-    BOOL ok = run(job, @"ffmpeg", args, input, error) && rendered(temp, target);
-    fclose(scratch);
+    BOOL ok = run(job, @"ffmpeg", args, ^BOOL(int fd) {
+        return readPCM(file, first, end, job, NULL, fd) == (int64_t)(end-first);
+    }, error) && rendered(temp, target);
+    if (ok && !unchanged(file.url.path, source)) {
+        *error = @"Source changed; reimport audio";
+        ok = NO;
+    }
     if (ok && !job.cancelled && rename(temp.fileSystemRepresentation, output.fileSystemRepresentation) == 0) return output;
     [files() removeItemAtPath:temp error:nil];
     return nil;
@@ -320,13 +396,18 @@ static NSString *separate(MMediaJob *job, NSString *source, NSString *root, NSSt
 
 static NSString *process(MMediaJob *job, NSString *path, NSString *hash, uint64_t first, uint64_t end,
                          uint64_t target, double pitch, uint64_t kind, NSString **error) {
-    AVAudioFile *file = audio(path);
-    if (file.length <= 0 || file.processingFormat.channelCount > 2) {
+    struct stat source;
+    if (stat(path.fileSystemRepresentation, &source) || !S_ISREG(source.st_mode)) {
         *error = @"Missing or unsupported audio";
         return nil;
     }
-    NSString *actual = digest(path);
-    if (!actual || (hash && ![hash isEqual:actual])) {
+    AVAudioFile *file = audio(path);
+    if (file.length <= 0 || !file.processingFormat.channelCount || file.processingFormat.channelCount > 2) {
+        *error = @"Missing or unsupported audio";
+        return nil;
+    }
+    NSString *actual = workerDigest(path, job, &source);
+    if (!actual || (hash && ![hash isEqual:actual]) || !unchanged(path, &source)) {
         *error = @"Source changed; reimport audio";
         return nil;
     }
@@ -338,14 +419,14 @@ static NSString *process(MMediaJob *job, NSString *path, NSString *hash, uint64_
         *error = @"Cannot create media cache";
         return nil;
     }
-    if (kind == 0) return transform(job, file, root, first, end, target, pitch, error);
+    if (kind == 0) return transform(job, file, root, &source, first, end, target, pitch, error);
     if (kind == 2) return separate(job, path, root, error);
     if (kind != 1) { *error = @"Unknown media job"; return nil; }
     NSString *output = [root stringByAppendingPathComponent:@"analysis.tsv"];
     NSString *result = [NSString stringWithContentsOfFile:output encoding:NSUTF8StringEncoding error:nil];
     if ([result componentsSeparatedByString:@"\t"].count == 3) return result;
     NSData *pcm;
-    int64_t frames = decode(file, &pcm);
+    int64_t frames = decode(file, &pcm, job);
     if (frames <= 0) { *error = @"Cannot decode audio for analysis"; return nil; }
     result = analyse(pcm.bytes, frames, file.processingFormat.sampleRate, job);
     if (!job.cancelled && ![result writeToFile:output atomically:YES encoding:NSUTF8StringEncoding error:nil]) {
