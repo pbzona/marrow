@@ -1,0 +1,87 @@
+namespace marrow
+
+@derive(std.Json)
+pub struct Pad {
+    pub name: str = "", pub asset: u64 = 0, pub first: u64 = 0, pub end: u64 = 0
+    pub gain: f64 = 0.0, pub pan: f64 = 0.0, pub pitch: f64 = 0.0, pub speed: f64 = 1.0
+    pub attack: u64 = 0, pub decay: u64 = 1, pub choke: u64 = 0
+    pub reverse: bool = false, pub hold: bool = false, pub mute: bool = false, pub solo: bool = false
+}
+
+@derive(std.Json)
+pub struct Kit { pub name: str = "My Kit", pub pads: Vec<Pad> = [] }
+
+@derive(Copy,std.Json)
+pub struct BeatNote {
+    pub pad: u64, pub step: u64, pub velocity: u64 = 100, pub shift: i64 = 0, pub gate: u64 = 0
+}
+
+@derive(std.Json)
+pub struct Pattern {
+    pub id: u64, pub name: str = "Pattern 1", pub steps: u64 = 16, pub swing: f64 = 50.0
+    pub notes: Vec<BeatNote> = []
+}
+
+@derive(Copy,std.Json)
+pub struct BeatBlock { pub id: u64, pub pattern: u64, pub track: u64, pub tick: u64, pub repeats: u64 = 1 }
+
+pub fn note_tick(pat: Pattern,n: BeatNote) -> u64 {
+    let late = if n.step%2 == 1 { std.f64.round((pat.swing-50.0)*4.8).to_i64() } else { 0 }
+    std.num.clamp<i64>((n.step*240).to_i64()+late+n.shift,0,(pat.steps*240).to_i64()-1).to_u64()
+}
+
+pub fn duplicate_pattern(mut p: Project,index: u64) -> u64 {
+    let pat = p.patterns[index].clone()
+    pat.id = p.next
+    p.next += 1
+    pat.name = "${pat.name} copy"
+    p.patterns.push(move pat)
+    p.patterns.len()-1
+}
+
+pub fn new_pattern(mut p: Project) -> u64 {
+    let index = p.patterns.len()
+    p.patterns.push(Pattern { id: p.next,name: "Pattern ${index+1}" })
+    p.next += 1
+    index
+}
+
+pub fn Project.ensure_kit(mut p: Project) {
+    if p.kit.pads.is_empty() { for _ in 0..16 { p.kit.pads.push(Pad {}) } }
+    if p.patterns.is_empty() { let _ = new_pattern(mut p) }
+}
+
+pub fn beats_valid(p: Project,mut ids: Set<u64>,tracks: Set<u64>,sizes: Map<u64,u64>) -> bool {
+    if p.kit.pads.is_empty() { return p.patterns.is_empty() && p.blocks.is_empty() }
+    if p.kit.pads.len() != 16 { return false }
+    for pad in p.kit.pads {
+        if pad.asset == 0 {
+            if pad.first != 0 || pad.end != 0 { return false }
+        } else if pad.first >= pad.end || pad.end > (sizes.get(pad.asset) ?? 0) { return false }
+        if !(pad.gain >= -90.0 && pad.gain <= 24.0 && pad.pan >= -1.0 && pad.pan <= 1.0 && pad.pitch >= -24.0 && pad.pitch <= 24.0 && pad.speed >= 0.25 && pad.speed <= 4.0) { return false }
+        if pad.attack > 60000 || pad.decay > 60000 || pad.choke > 16 { return false }
+    }
+    let patterns: Map<u64,u64> = Map.new()
+    for i in 0..p.patterns.len() {
+        let pat = p.patterns[i]
+        if pat.id == 0 || pat.id >= p.next || !ids.insert(pat.id) { return false }
+        if pat.steps != 16 && pat.steps != 32 && pat.steps != 64 { return false }
+        if !(pat.swing >= 50.0 && pat.swing <= 75.0) { return false }
+        patterns.insert(pat.id,i)
+        let cells: Set<u64> = Set.new()
+        for n in pat.notes {
+            if n.step >= pat.steps || n.pad >= 16 || n.velocity == 0 || n.velocity > 127 || n.shift < -240 || n.shift > 240 || n.gate > 15360 { return false }
+            if !cells.insert(n.pad*64+n.step) { return false }
+        }
+    }
+    let total: u64 = 0
+    for b in p.blocks {
+        if b.id == 0 || b.id >= p.next || !ids.insert(b.id) || !tracks.contains(b.track) { return false }
+        let .Some(i) = patterns.lookup(b.pattern) else { return false }
+        let pat = p.patterns[i]
+        if b.repeats == 0 || b.repeats > 128 || b.tick > 1000000000 || b.tick+pat.steps*240*b.repeats > 1000000000 { return false }
+        total += pat.notes.len()*b.repeats
+        if total > 65536 { return false }
+    }
+    true
+}

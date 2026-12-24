@@ -40,6 +40,7 @@ pub struct Project {
     pub clips: Vec<Clip> = [], pub left: u64 = 0, pub right: u64 = 15360, pub looping: bool = false
     pub master: f64 = 0.0
     pub bookmarks: Vec<Candidate> = []
+    pub kit: Kit = Kit {}, pub patterns: Vec<Pattern> = [], pub blocks: Vec<BeatBlock> = []
 }
 
 pub fn frame(tick: u64, bpm: f64, rate: u64) -> u64 {

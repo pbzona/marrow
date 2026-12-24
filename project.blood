@@ -37,7 +37,7 @@ pub fn Project.valid(p: Project) -> bool {
         if !c.ordered() { return false }
         if c.tick > 1000000000 || c.target > 1000000000 || c.fade_in > 1000000000 || c.fade_out > 1000000000 || c.gain < -90.0 || c.gain > 24.0 || c.pitch < -24.0 || c.pitch > 24.0 || (!c.preserve && c.pitch != 0.0) { return false }
     }
-    true
+    beats_valid(p,mut ids,tracks,sizes)
 }
 
 pub fn load_project(path: str) -> Option<Project> needs { std.sys.Fs } {

@@ -160,6 +160,7 @@ pub fn delete_track(mut p: Project, id: u64) {
     if p.tracks.len() <= 1 { return }
     p.tracks.retain { track => track.id != id }
     p.clips.retain { c => c.track != id }
+    p.blocks.retain { b => b.track != id }
 }
 
 pub fn reorder(mut p: Project, id: u64, up: bool) {
