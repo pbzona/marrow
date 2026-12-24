@@ -23,6 +23,7 @@ pub fn dispatch(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Discove
     e.pool.error = ""
     match cmd {
         "prevFrame" | "nextFrame" | "prevGrid" | "nextGrid" => nudge(mut e,cmd.starts_with("next"),cmd.ends_with("Grid")),
+        "apiKey" => { e.flush(); manage_key(mut e.search) },
         "swap" => enter_swap(mut e),
         "chop" => enter_chop(mut e),
         "warp" => if e.focus() != 0 { e.warp.source = !e.warp.source },

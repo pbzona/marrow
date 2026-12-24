@@ -137,9 +137,10 @@ priv fn library(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     } else {
         if e.tab == 1 {
             button(mut hits,9.0,87.0,174.0,if e.term == "" { "Search YouTube…" } else { e.term.clone() },"search",0,false)
-            if e.search.next != "" { button(mut hits,187.0,87.0,58.0,"Next","next",0,false) }
-            label(12.0,y,231.0,DIM,e.search.status)
-            y += 22.0
+            button(mut hits,187.0,87.0,58.0,"API Key","apiKey",0,false)
+            if e.search.next != "" { button(mut hits,187.0,y,58.0,"Next","next",0,false) }
+            label(12.0,y+4.0,if e.search.next == "" { 231.0 } else { 170.0 },DIM,e.search.status)
+            y += 32.0
         } else { label(12.0,91.0,232.0,DIM,"Link uses selected local asset") }
         let rows = if e.tab == 1 { e.search.results.clone() } else { e.p.bookmarks.clone() }
         for i in std.num.min(e.skip,rows.len())..rows.len() {

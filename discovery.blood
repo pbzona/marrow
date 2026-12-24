@@ -17,6 +17,7 @@ pub struct Search {
 }
 
 pub extern service Discovery {
+    fn manage_key() -> i64 = "mm_search_manage_key"
     fn start(query: [u8], page: [u8]) -> i64 = "mm_search_start"
     fn size() -> i64 = "mm_search_size"
     fn take(mut dst: [u8]) = "mm_search_take"
@@ -78,13 +79,36 @@ priv fn read_page(mut s: Search, body: str) fails { std.json.Bad } {
 
 priv fn search_error(code: i64) -> str {
     match code {
-        -1 => "Set YOUTUBE_API_KEY and restart",
+        -1 => "Click API Key to set up search",
+        -5 => "Cannot access macOS Keychain",
+        -6 => "Paste only the API key and retry",
+        -7 => "Could not save key to Keychain",
+        -8 => "Could not remove saved key",
         -2 => "YouTube unavailable. Check your connection",
         -3 => "YouTube response too large",
         -4 => "Invalid YouTube response",
-        -400 | -401 | -403 => "Check YouTube API key, access and quota",
+        -400 | -401 | -403 => "Check API key, access and quota",
         -429 => "YouTube rate limit. Try again later",
         _ => "YouTube request failed (HTTP ${-code})",
+    }
+}
+
+// Credential changes are app settings, not project commands. Invalidate
+// outstanding requests so a delayed response cannot replace the feedback.
+pub fn manage_key(mut s: Search) needs { Discovery } {
+    let code = Discovery.manage_key()
+    if code != 0 && s.busy { let _ = Discovery.start("","") }
+    key_feedback(mut s,code)
+}
+
+priv fn key_feedback(mut s: Search,code: i64) {
+    if code == 0 { return }
+    s.busy = false
+    s.status = match code {
+        1 => "Saved in macOS Keychain",
+        2 => "Key removed from Keychain",
+        3 => "Removed • using environment key",
+        _ => search_error(code)
     }
 }
 

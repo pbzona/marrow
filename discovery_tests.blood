@@ -42,7 +42,7 @@ test "discovery handles HTTP, network and malformed responses" {
 test "discovery without credentials" {
     let s = Search {}
     begin_search(mut s, "test", -1)
-    assert !s.busy && s.status.contains("YOUTUBE_API_KEY")
+    assert !s.busy && s.status.contains("API Key")
 }
 
 test "discovery can cancel without credentials" {
@@ -52,5 +52,23 @@ test "discovery can cancel without credentials" {
         assert !s.busy && s.next.is_empty()
         assert !poll_search(mut s)
         browse(Candidate { title: "bad", creator: "", source: "bad?x=1" })
+    }
+}
+
+
+test "key management stays outside project state and ignores stale replies" {
+    let s = Search { busy: true, status: "Searching", results: [Candidate { title: "test", creator: "", source: "12345678901" }] }
+    key_feedback(mut s,0)
+    assert s.busy && s.status == "Searching"
+    key_feedback(mut s,1)
+    assert !s.busy && s.status.contains("Keychain") && s.results.len() == 1
+    key_feedback(mut s,2)
+    assert s.status.contains("removed")
+    key_feedback(mut s,3)
+    assert s.status.contains("environment")
+    let errors: Vec<i64> = [-5,-6,-7,-8]
+    for code in errors {
+        key_feedback(mut s,code)
+        assert !s.status.contains("HTTP") && !s.busy
     }
 }
