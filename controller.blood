@@ -29,9 +29,8 @@ pub fn dispatch(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Discove
         "retry" => e.rebuild(),
         "snap" => e.grid = match e.grid { 960 => 480, 480 => 240, 240 => 0, 0 => 3840, _ => 960 },
         "in" | "out" => {
-            let old = e.zoom
-            e.zoom = std.num.clamp(old*if cmd == "in" { 1.5 } else { 1.0/1.5 },6.0,768.0)
-            e.offset = e.offset*e.zoom/old
+            let px = e.x(e.now())
+            e.magnify(px,if cmd == "in" { 1.5 } else { 1.0/1.5 })
         },
         "left" | "right" => {
             if e.preview != 0 { e.rebuild() }
@@ -113,7 +112,7 @@ priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64) needs { Desktop, Dev
 priv fn pointer_up(mut e: Editor,x: f64,y: f64) needs { Media, Device, std.sys.Clock } {
     let h = std.mem.replace(mut e.drag,Hit {})
     if h.action == "" { return }
-    if h.action != "origin" && std.f64.abs(x-e.down_x) < 3.0 && std.f64.abs(y-e.down_y) < 3.0 { return }
+    if h.action != "origin" && !e.moved() { return }
     let before = e.p.clone()
     let t = e.tick(x-e.dx)
     let track = e.lane(y)
@@ -144,9 +143,11 @@ priv fn scroll(mut e: Editor,x: f64,y: f64,dx: f64,dy: f64,mods: u64) {
         let scale = std.f64.pow(2.0,std.num.clamp(dy/120.0,-1.0,1.0))
         e.warp.scroll(at,scale,dx/(e.w-28.0))
     } else if x < e.side() {
-        let n = if e.tab == 0 { catalog(e.p,e.query,e.asset).len() } else if e.tab == 1 { e.search.results.len() } else { e.p.bookmarks.len() }
+        let n = if e.tab == 0 { e.listing.rows.len() } else if e.tab == 1 { e.search.results.len() } else { e.p.bookmarks.len() }
         if dy < 0.0 && e.skip+1 < n { e.skip += 1 }
         if dy > 0.0 && e.skip > 0 { e.skip -= 1 }
+    } else if x >= e.origin() && mods & 2 != 0 {
+        e.magnify(x,std.f64.pow(2.0,std.num.clamp(dy/120.0,-1.0,1.0)))
     } else if x < e.origin() || mods & 4 != 0 {
         if dy < 0.0 && e.top+1 < e.p.tracks.len() { e.top += 1 }
         if dy > 0.0 && e.top > 0 { e.top -= 1 }
@@ -170,12 +171,14 @@ pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery
             return true
         }
     }
+    if text.starts_with("key\tescape") && e.drag.action != "" { e.drag = Hit {}; return true }
     if text == "close" { e.flush(); return !discard_ok(e) }
     if parts.len() == 3 && parts[0] == "key" { dispatch(mut e,shortcut(parts[1],std.num.parse_u64(parts[2]) ?? 0),0) }
     if parts.len() < 4 { return true }
     let x = std.num.parse_f64(parts[1]) ?? 0.0
     let y = std.num.parse_f64(parts[2]) ?? 0.0
     let mods = std.num.parse_u64(parts[3]) ?? 0
+    e.free_drag = mods & 1 != 0
     e.mx = x
     e.my = y
     match parts[0] {

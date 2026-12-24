@@ -54,7 +54,9 @@ priv fn run_editor() needs { Desktop, Device, Media, Discovery, std.sys.Clock, s
             if !e.pool.jobs.is_empty() && e.drag.action != "pin" {
                 // Only stem registration can add editable project records.
                 let before = if (e.pool.jobs.any { j => j.kind == 2 }) { e.p.clone() } else { Project {} }
+                let analyzing = e.pool.jobs.any { j => j.kind == 1 }
                 if e.pool.update(mut e.p) {
+                    if analyzing { e.listing.stale = true }
                     if !before.tracks.is_empty() && before.assets.len() != e.p.assets.len() { e.commit(before) }
                     else { e.publish() }
                     redraw = true

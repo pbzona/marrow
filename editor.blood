@@ -13,6 +13,7 @@ pub struct Editor {
     pub selected: Vec<u64> = [], pub clipboard: Vec<Clip> = [], pub asset: u64 = 0
     pub grid: u64 = 960, pub zoom: f64 = 52.0, pub offset: f64 = 0.0, pub top: u64 = 0
     pub tab: u64 = 0, pub query: str = "", pub search: Search = Search {}, pub term: str = "", pub skip: u64 = 0
+    pub listing: Listing = Listing {}, pub free_drag: bool = false
     pub collapsed: bool = false, pub drag: Hit = Hit {}, pub dx: f64 = 0.0, pub down_x: f64 = 0.0, pub down_y: f64 = 0.0, pub mx: f64 = 0.0, pub my: f64 = 0.0
     pub warp: WarpView = WarpView {}, pub pending_warp: bool = false
     pub hits: Vec<Hit> = [], pub w: f64 = 0.0, pub h: f64 = 0.0
@@ -22,7 +23,21 @@ pub fn editor() -> Editor { Editor { p: fresh(), block: Vec.filled<f32>(256,0.0)
 pub fn Editor.side(e: Editor) -> f64 { if e.collapsed { 0.0 } else { 256.0 } }
 pub fn Editor.origin(e: Editor) -> f64 { e.side() + 152.0 }
 pub fn Editor.x(e: Editor,t: u64) -> f64 { e.origin() + t.to_f64() * e.zoom / 960.0 - e.offset }
-pub fn Editor.tick(e: Editor,x: f64) -> u64 { snap((std.num.max<f64>(0.0,x-e.origin()+e.offset)*960.0/e.zoom+0.5).to_u64(),e.grid) }
+pub fn Editor.tick(e: Editor,x: f64) -> u64 {
+    let t = (std.num.max<f64>(0.0,x-e.origin()+e.offset)*960.0/e.zoom+0.5).to_u64()
+    if e.free_drag { t } else { snap(t,e.grid) }
+}
+
+pub fn Editor.moved(e: Editor) -> bool {
+    std.f64.abs(e.mx-e.down_x) >= 3.0 || std.f64.abs(e.my-e.down_y) >= 3.0
+}
+
+pub fn Editor.magnify(mut e: Editor,px: f64,scale: f64) {
+    let old = e.zoom
+    let anchor = if px >= e.origin() && px < e.w { px-e.origin() } else { (e.w-e.origin())/2.0 }
+    e.zoom = std.num.clamp(old*scale,6.0,768.0)
+    e.offset = std.num.max<f64>(0.0,(e.offset+anchor)*e.zoom/old-anchor)
+}
 pub fn Editor.now(e: Editor) -> u64 { ticks(e.tr.position,e.p.bpm,48000) }
 pub fn Editor.warping(e: Editor) -> bool { e.focus() != 0 && !e.warp.source }
 pub fn Editor.bottom(e: Editor) -> f64 {
@@ -32,7 +47,7 @@ pub fn Editor.bottom(e: Editor) -> f64 {
 pub fn Editor.lane(e: Editor,y: f64) -> u64 {
     if y < 112.0 || y >= e.bottom() { return 0 }
     let i = e.top + ((y-112.0)/88.0).to_u64()
-    if i < e.p.tracks.len() { e.p.tracks[i].id } else { 0 }
+    if i < e.p.tracks.len() && 112.0+(i-e.top+1).to_f64()*88.0 <= e.bottom() { e.p.tracks[i].id } else { 0 }
 }
 pub fn Editor.focus(e: Editor) -> u64 { if e.selected.is_empty() { 0 } else { e.selected[0] } }
 
@@ -43,6 +58,7 @@ pub fn Editor.flush(mut e: Editor) needs { Device } {
 }
 
 pub fn Editor.rebuild(mut e: Editor) needs { Device, Media } {
+    e.listing.stale = true
     e.pending_warp = false
     if e.preview != 0 { e.tr = e.parked; e.tr.pause() }
     e.preview = 0

@@ -111,8 +111,8 @@ priv fn library(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     if e.tab == 0 {
         button(mut hits,9.0,87.0,156.0,if e.query == "" { "Search / filter…" } else { e.query.clone() },"filter",0,false)
         button(mut hits,169.0,87.0,76.0,"＋ Import","import",0,false)
-        let rows = catalog(e.p,e.query,e.asset)
-        if rows.is_empty() { label(14.0,132.0,230.0,DIM,"Drop files or import a folder") }
+        let rows = e.listing.rows
+        if rows.is_empty() { label(14.0,132.0,230.0,DIM,if e.query == "" { "Drop files or import a folder" } else { "No matches • edit the filter" }) }
         for k in std.num.min(e.skip,rows.len())..rows.len() {
             if y+68.0 > bottom-38.0 { break }
             let a = e.p.assets[rows[k]]
@@ -223,7 +223,9 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     }
     let playhead = e.x(e.now())
     if playhead >= x { box(playhead,92.0,2.0,bottom-92.0,0xff806e) }
-    if e.drag.action == "clip" || e.drag.action == "asset" || e.drag.action == "trimL" || e.drag.action == "trimR" || e.drag.action == "handle" {
+    if e.moved() && (e.drag.action == "clip" || e.drag.action == "asset") {
+        drop_preview(e)
+    } else if e.drag.action == "trimL" || e.drag.action == "trimR" || e.drag.action == "handle" {
         let dest = e.x(e.tick(e.mx-e.dx))
         if dest >= x { box(dest,86.0,2.0,bottom-86.0,MINT) }
     }
@@ -321,6 +323,10 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
 pub fn draw(mut e: Editor) needs { Desktop, Device } {
     e.w = Desktop.width().to_f64()
     e.h = Desktop.height().to_f64()
+    if e.tab == 0 && !e.collapsed {
+        e.listing.refresh(e.p,e.query,e.asset)
+        if e.skip >= e.listing.rows.len() { e.skip = 0 }
+    }
     let focus = e.focus()
     if e.warp.owner != focus { e.warp.fit(focus) }
     let hits: Vec<Hit> = []
@@ -395,4 +401,36 @@ priv fn warp_lane(e: Editor,c: Clip,s: Sample,mut hits: Vec<Hit>) needs { Deskto
     }
     label(20.0,top+h-18.0,w-185.0,DIM,"Click to pin  ·  Drag to stretch  ·  ⇧ Free  ·  ⌥ Remove  ·  ⌘ Seek  ·  Scroll to zoom  ·  W Source")
     label(e.w-174.0,top+h-18.0,154.0,AMBER,"${c.markers.len()} pins    ${std.f64.round(e.warp.zoom*10.0)/10.0}× zoom")
+}
+
+priv fn drop_preview(e: Editor) needs { Desktop } {
+    let lane = e.lane(e.my)
+    if lane == 0 || e.mx < e.origin() { return }
+    let at = e.tick(e.mx-e.dx)
+    let start = e.x(at)
+    let y = 117.0+((e.my-112.0)/88.0).to_u64().to_f64()*88.0
+    let duration: u64 = 0
+    let asset = e.drag.id
+    if e.drag.action == "clip" {
+        for c in e.p.clips {
+            if c.id == e.drag.id { asset = c.asset; duration = e.p.duration(c); break }
+        }
+    }
+    for a in e.p.assets {
+        if a.id != asset { continue }
+        if duration == 0 { duration = ticks(a.frames,e.p.bpm,a.rate) }
+        let left = std.num.max(start,e.origin())
+        let right = std.num.min(e.w,std.num.max(start+4.0,e.x(at+duration)))
+        if left >= right { return }
+        let w = right-left
+        if start >= e.origin() { box(start,86.0,1.0,e.bottom()-86.0,AMBER) }
+        box(left,y,w,2.0,AMBER)
+        box(left,y+75.0,w,2.0,AMBER)
+        box(left,y,2.0,77.0,AMBER)
+        box(right-2.0,y,2.0,77.0,AMBER)
+        let badge = std.num.min(left,e.w-216.0)
+        Desktop.rect(badge,y+24.0,212.0,28.0,AMBER,5.0)
+        label(badge+8.0,y+30.0,198.0,BG,"${at/3840+1}.${at/960%4+1} + ${at%960}    ${a.label}")
+        return
+    }
 }

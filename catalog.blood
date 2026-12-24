@@ -145,3 +145,18 @@ pub fn catalog(p: Project, query: str, reference: u64) -> Vec<u64> {
     for hit in hits { indices.push(hit.index) }
     indices
 }
+
+// Metadata and the ranking reference change much less often than the playhead.
+// Keep sorted indices until a document change, analysis, selection or new query.
+pub struct Listing {
+    pub rows: Vec<u64> = [], pub stale: bool = true
+    priv query: str = "", priv reference: u64 = 0
+}
+
+pub fn Listing.refresh(mut list: Listing,p: Project,query: str,reference: u64) {
+    if !list.stale && reference == list.reference && query == list.query { return }
+    list.rows = catalog(p,query,reference)
+    list.reference = reference
+    list.query = query.clone()
+    list.stale = false
+}

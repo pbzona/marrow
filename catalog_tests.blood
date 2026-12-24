@@ -60,3 +60,19 @@ test "catalog handles empty and malformed filters" {
         assert catalog(p, q, 0).is_empty()
     }
 }
+
+test "listing refreshes on filter, reference and analysis changes" {
+    let p = Project { assets: [catalog_asset(1,100.0,"",""), catalog_asset(2,120.0,"","")] }
+    let list = Listing {}
+    list.refresh(p,"",0)
+    assert list.rows[0] == 1
+    list.refresh(p,"",1)
+    assert list.rows[0] == 0
+    list.refresh(p,"bpm:115-125",1)
+    assert list.rows.len() == 1 && list.rows[0] == 1
+    p.assets[0].bpm = 0.0
+    p.assets[0].estimated = 121.0
+    list.stale = true
+    list.refresh(p,"bpm:115-125",1)
+    assert list.rows.len() == 2 && list.rows[0] == 0
+}
