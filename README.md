@@ -84,7 +84,7 @@ Rate mode is immediate and changes pitch with speed. **P** toggles Preserve; **K
 Split out a phrase with **S**, then drag the **↔** grip at the upper-right of the audio clip until the readout says **4 beats** for one bar, **8 beats** for two, etc. The waveform resizes without changing the source In/Out frames. The opposite edge stays fixed. Other clips don't move, so make room if you don't want them to overlap.
 
 - **⌘-drag either edge** to stretch from that side, including when the clip is too narrow to show the grip. An ordinary edge drag below the grip still trims.
-- **Snap** rounds the length relative to the fixed edge, even for an off-grid start. Hold **Shift** to adjust freely. **Esc** cancels; **⌘Z** undoes a completed stretch.
+- **Option-drag the ↔ grip** to land the end on the nearest timeline grid line, even if the clip starts off-grid. Use **⌘⌥-drag** on either edge. This uses the current Snap division, or whole beats if Snap is off. Without Option, Snap rounds the length relative to the fixed edge. Hold **Shift** to adjust freely. **Esc** cancels; **⌘Z** undoes a completed stretch.
 - Natural clips switch to **Preserve** (FFmpeg) on release. Existing **Rate** clips stay in Rate, so their pitch changes with speed. Warp pins scale with the length. This works without setting a source BPM.
 
 ## Move the playhead

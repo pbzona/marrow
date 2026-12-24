@@ -103,7 +103,7 @@ Press **Esc** during the drag to cancel. Press **Delete** to remove the selected
 ## Fit a break to the grid
 
 1. Drag the recording onto a lane. Press **G** to cycle snap. Select the clip, seek to the first cut on the numbered ruler and press **S**. Select the right-hand piece, seek to the end of the phrase and press **S** again. Select the middle piece. Move or remove the surrounding pieces if needed.
-2. Drag the upper-right **↔** grip to **4 beats** for one bar or **8 beats** for two. **⌘-drag** either edge also stretches. A plain edge drag trims. Hold Shift to bypass snap.
+2. Drag the upper-right **↔** grip to **4 beats** for one bar or **8 beats** for two. **⌘-drag** either edge also stretches. A plain edge drag trims. To land the end on a grid line instead of rounding the clip length, hold **Option** while dragging the ↔ grip. Use **G** before dragging to choose the division. Option uses whole beats when Snap is off. Hold Shift to bypass snap.
 3. Set the red loop handles around the phrase, enable **Loop** with **L** and play. Use **Rate** for a pitch change with speed or **Preserve** for pitch-preserving stretch. Preserve requires [FFmpeg](../README.md#build-and-run).
 
 To align a hit inside a clip, park the playhead on the target beat. Grab the clip body near the hit and drag until the peak in the amber waveform meets the pale playhead. Hold **Shift** to move freely if snap pulls the start to the grid. Release to place it, or press **Esc** to cancel.

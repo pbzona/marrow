@@ -46,3 +46,34 @@ test "stretch rejects inverted edges, impossible pinned lengths, negative starts
     assert result.ordered() && result.target == 60 && result.fade_out == 60
     assert result.gain == c.gain && result.pitch == c.pitch && result.preserve
 }
+
+
+test "Option snaps either moving edge in song time without changing the opposite edge or source" {
+    let c = Clip { id: 4,asset: 3,track: 1,tick: 1360,target: 1920,first: 12000,end: 60000 }
+    let right = stretch_clip(c,1920,500.0,false,960,true)
+    assert right.tick == 1360 && right.tick+right.target == 3840
+    assert right.first == c.first && right.end == c.end
+    let left = stretch_clip(c,1920,520.0,true,960,true)
+    assert left.tick == 1920 && left.tick+left.target == 3280
+    let zero = stretch_clip(c,1920,-1500.0,true,960,true)
+    assert zero.tick == 0 && zero.target == 3280
+    assert stretch_clip(c,1920,-1900.0,false,960,true).target == 1920
+}
+
+test "stretch grip supports Option from mouse down, subdivisions, Shift bypass and snap off" {
+    provide { std.sys.Host, Device, Desktop, Media, Discovery } {
+        let e = editor()
+        e.p = warped_edit_fixture()
+        e.p.clips[0].tick = 400
+        e.zoom = 960.0
+        e.grid = 240
+        hit(mut e.hits,1784.0,135.0,24.0,22.0,"stretchR",4)
+        assert event(mut e,"down\t1796\t143\t4") && e.drag.action == "stretchR"
+        assert event(mut e,"drag\t1920\t143\t4") && e.warp.draft.target == 1040
+        assert event(mut e,"drag\t1920\t143\t5") && e.warp.draft.target == 1124
+        assert event(mut e,"drag\t1920\t143\t0") && e.warp.draft.target == 1200
+        e.grid = 0
+        assert event(mut e,"drag\t1920\t143\t4") && e.warp.draft.target == 1520
+        assert event(mut e,"key\tescape\t0") && e.p.clips[0].target == 1000 && !e.dirty
+    }
+}

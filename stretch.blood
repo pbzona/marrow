@@ -1,11 +1,23 @@
 namespace marrow
 
-// Measure the length from the fixed edge, not from the song's downbeat.
+// Normally snap the length. With Option, snap the moving edge in song time.
 // Always retime the original so rounding a pin never accumulates over a drag.
-pub fn stretch_clip(c: Clip,duration: u64,change: f64,left: bool,grid: u64) -> Clip {
+priv fn stretch_clip(c: Clip,duration: u64,change: f64,left: bool,grid: u64,edge_snap: bool = false) -> Clip {
     let wanted = duration.to_f64()+if left { -change } else { change }
     if wanted <= 0.0 || wanted > EDIT_LIMIT.to_f64() { return c.clone() }
-    let length = snap((wanted+0.5).to_u64(),grid)
+    let length = (wanted+0.5).to_u64()
+    if edge_snap && grid != 0 {
+        if left {
+            let stop = c.tick+duration
+            let start = snap(stop-std.num.min(stop,length),grid)
+            if start >= stop { return c.clone() }
+            length = stop-start
+        } else {
+            let stop = snap(c.tick+length,grid)
+            if stop <= c.tick { return c.clone() }
+            length = stop-c.tick
+        }
+    } else { length = snap(length,grid) }
     if length == duration || length <= c.markers.len() || length > EDIT_LIMIT { return c.clone() }
     let next = c.clone()
     if left {
@@ -30,16 +42,18 @@ priv fn beat_length(duration: u64) -> str {
 
 priv fn move_stretch(mut e: Editor,x: f64,mods: u64) {
     let left = e.drag.action == "stretchL"
-    let grid: u64 = if mods & 1 != 0 { 0 } else { e.grid }
+    let edge_snap = mods & 4 != 0 && mods & 1 == 0
+    let grid: u64 = if mods & 1 != 0 { 0 } else if edge_snap && e.grid == 0 { 960 } else { e.grid }
     let delta = x-e.down_x
     for c in e.p.clips {
         if c.id != e.drag.id { continue }
         let original = e.p.duration(c)
         let draft = if std.f64.abs(delta) < 3.0 { c.clone() }
-            else { stretch_clip(c,original,delta*960.0/e.zoom,left,grid) }
+            else { stretch_clip(c,original,delta*960.0/e.zoom,left,grid,edge_snap) }
         let duration = e.p.duration(draft)
         let mode = if draft.preserve || draft.target == 0 { "Preserve pitch" } else { "Rate" }
-        e.status = "Stretch   ${beat_length(duration)}  ·  $duration ticks  ·  $mode  ·  ⇧ free  ·  Esc cancel"
+        let snapping = if edge_snap { if e.grid == 0 { "Edge: beat" } else { "Edge: grid" } } else if grid == 0 { "Free" } else { "Snap length" }
+        e.status = "Stretch   ${beat_length(duration)}  ·  $duration ticks  ·  $mode  ·  $snapping  ·  ⌥ snap edge  ·  ⇧ free  ·  Esc cancel"
         e.warp.draft = move draft
         return
     }

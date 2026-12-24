@@ -145,7 +145,7 @@ priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64,double: bool) needs {
                 let edge = std.num.min(9.0,(end-px)/2.0)
                 let left = x-px < edge
                 let right = end-x <= edge
-                if mods & 4 == 0 && (h.action == "stretchR" || (mods & 2 != 0 && (left || right))) {
+                if h.action == "stretchR" || (mods & 2 != 0 && (left || right)) {
                     e.selected = [c.id]
                     e.asset = c.asset
                     e.beat.selected = 0
