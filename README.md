@@ -91,7 +91,7 @@ Select a library recording or an arrangement clip and press **C** (or click **Ch
 
 ## Optional services
 
-[Discovery](docs/discovery.md) uses YouTube Data API **metadata only**. Set `YOUTUBE_API_KEY` in the launching environment if desired. Search, paginate, open or bookmark results. Notes can include timestamps and estimated BPM/key. Select a local sample, switch to Bookmarks and **Link**. No audio extraction or automatic download is provided. Mounted, authorized folders work like other local paths.
+[Discovery](docs/discovery.md) uses YouTube Data API **metadata only**. Click **Discovery → API Key**, paste the key into the masked field and click **Save**. Marrow stores it in macOS Keychain for all projects. Use the same button to replace or remove it; no restart is needed. Search, paginate, open or bookmark results. Notes can include timestamps and estimated BPM/key. Select a local sample, switch to Bookmarks and **Link**. No audio extraction or automatic download is provided. Mounted, authorized folders work like other local paths.
 
 **Stems** launches a separately installed `demucs` with `htdemucs` on an imported file. Prepare weights locally before offline use. The command may otherwise download its model. Outputs are imported with a parent ID; keep the cache or copy and relink them. See [worker setup, cache, licenses and limits](docs/media.md).
 
