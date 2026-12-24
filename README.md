@@ -52,7 +52,7 @@ To reuse hits in another kit, press **K → Browse chops**. Choose a pad, click 
 Point at a transient in **Source**, **Warp**, **Chop** or either **Swap** waveform. Pinch or scroll vertically to zoom there. Swipe horizontally or Shift-scroll to pan. The **‹ − All + ›** buttons pan half a screen, zoom out, reset the view, zoom in and pan right. Swap keeps A and B aligned. In the arrangement, pinch or ⌘-scroll to zoom and scroll to pan.
 
 - **Keep a sample:** Select the song in the library. Zoom in, then Shift-drag across the Source waveform in either direction to save a region. Click its chip to hear it, drag it to a track, or choose **Chop cue** to play just that region on pads.
-- **Try a phrase quickly:** Press **C**, choose a pad count, zoom and pan until the phrase fills the waveform, then click **Slice view**. That replaces the temporary cuts with equal slices of the visible interval. Zoom in again to fine-tune a gold divider. **All** changes only the view; **4 / 8 / 16** redivide the full input.
+- **Try a phrase quickly:** Press **C**, zoom and pan until the phrase fills the waveform, then press **V** (**Fit cuts to view**). This evenly spaces the current pads across just the visible audio, replacing manual cuts. **4 / 8 / 16** also divide the visible range. Drag the gold markers to fine-tune. **All** changes only the view; press **All** then **V** to redivide the whole input.
 
 ## Try slip, cues and swapping
 

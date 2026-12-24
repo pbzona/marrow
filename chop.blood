@@ -33,6 +33,14 @@ pub fn Chop.silence(mut d: Chop) {
 }
 
 pub fn Chop.divide(mut d: Chop,count: u64) {
+    if d.dragging != 0 { return }
+    let first = d.view.position(0.0,d.length())
+    let end = d.view.position(1.0,d.length())
+    let n = std.num.min(count,d.length())
+    if count != 0 && end-first < n {
+        d.message = "Zoom out a little • need at least $n frames for $n slices"
+        return
+    }
     d.silence()
     d.selected = 0
     d.message = ""
@@ -43,25 +51,15 @@ pub fn Chop.divide(mut d: Chop,count: u64) {
         d.cuts.push(d.length())
         return
     }
-    let end = d.length()
-    d.partition(count,0,end)
-}
-
-priv fn Chop.partition(mut d: Chop,count: u64,first: u64,end: u64) {
-    let total = end-first
-    let n = std.num.min(count,total)
-    for i in 0..=n { d.cuts.push(first+i*total/n) }
+    for i in 0..=n { d.cuts.push(first+i*(end-first)/n) }
+    if d.view.zoom > 1.0 { d.message = "$n slices in view • drag the gold markers to fine-tune" }
 }
 
 pub fn Chop.slice_view(mut d: Chop) {
-    let first = d.view.position(0.0,d.length())
-    let end = d.view.position(1.0,d.length())
     let n = d.cuts.len()-1
-    if end-first < n { return }
-    d.message = ""
-    d.silence()
-    d.cuts.clear()
-    d.partition(n,first,end)
+    let selected = d.selected
+    d.divide(n)
+    d.selected = selected
 }
 
 pub fn Chop.cut(mut d: Chop,i: u64,at: u64) {

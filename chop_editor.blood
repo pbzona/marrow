@@ -49,6 +49,7 @@ pub fn Editor.pump_chop(mut e: Editor) needs { Device } {
 
 priv fn chop_action(mut e: Editor,action: str,id: u64) needs { Device, Media } {
     if action == "exit" { leave_chop(mut e); return }
+    if e.chop.dragging != 0 && (action == "sliceView" || action == "divide" || action == "cues") { return }
     if action == "backing" && e.chop.loop_mix.error != "" { return }
     if action == "stop" || action == "backing" {
         let backing = action == "backing" && !e.chop.backing
@@ -128,6 +129,7 @@ pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Desktop, Device, Media,
             "c" | "escape" => chop_action(mut e,"exit",0),
             "space" => chop_action(mut e,"backing",0),
             "return" => chop_action(mut e,"stop",0),
+            "v" => chop_action(mut e,"sliceView",0),
             "m" => chop_action(mut e,"click",0),
             "1" => chop_action(mut e,"grid",0),
             "2" => chop_action(mut e,"grid",960),

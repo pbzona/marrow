@@ -84,9 +84,7 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     navigation_buttons(mut hits,448.0,88.0)
     let first = d.view.position(0.0,d.length())
     let end_frame = d.view.position(1.0,d.length())
-    if d.view.zoom > 1.0 && end_frame-first >= n {
-        button(mut hits,620.0,88.0,105.0,"Slice view","sliceView",0,false)
-    }
+    button(mut hits,620.0,88.0,137.0,"Fit cuts to view   V","sliceView",0,d.view.zoom > 1.0)
     let end = e.h-if n > 8 { 302.0 } else { 252.0 }
     label(40.0,end-19.0,e.w-80.0,DIM,"${first/48} – ${end_frame/48} ms    ·    Scroll or pinch to zoom    ·    Click or drag the strip to jump    ·    Drag gold lines to move starts, including A")
     let phase = d.phase(d.now)

@@ -335,7 +335,13 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     assert event(mut e,"scroll\t$center\t151\t0\t0\t120")
     assert e.chop.view.zoom == 2.0 && e.chop.view.pan == 0.25
     draw(mut e)
-    assert event(mut e,"down\t654\t98\t0")
+    assert event(mut e,"key\tv\t0")
+    assert e.chop.cuts[0] == 10000 && e.chop.cuts[8] == 30000
+    tap(mut e,"divide",16)
+    assert e.chop.cuts.len() == 17 && e.chop.cuts[0] == 10000 && e.chop.cuts[16] == 30000
+    tap(mut e,"divide",8)
+    e.chop.cut(0,11000)
+    tap(mut e,"sliceView",0)
     assert e.chop.cuts[0] == 10000 && e.chop.cuts[8] == 30000
     draw(mut e)
     let first_cut = 32.0+(e.w-64.0)/16.0
