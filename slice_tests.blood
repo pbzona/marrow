@@ -1,0 +1,85 @@
+namespace marrow
+
+test "float slice matches a dry warped strike across blocks, without backing or click" {
+    provide { std.sys.MemFs } {
+        let p = pad_project()
+        p.clips[0].first = 3000
+        p.clips[0].target = 1920
+        p.clips[0].markers = [Marker { tick: 480,source: 36000 }]
+        p.clips[0].gain = 15.0
+        p.tracks[0].pan = 0.5
+        let bank = pad_bank()
+        let d = chop_plan(p,bank,5,6)
+        d.divide(4)
+        d.cut(0,3000)
+        d.cut(1,13217)
+        d.click = true
+        d.backing = true
+        assert (slice_wav(d,bank,0,"/a.wav",{ _ => true }) ?? "failed") == ""
+        let bytes = std.sys.Fs.read("/a.wav") ?? []
+        let n = d.cuts[1]-d.cuts[0]
+        assert bytes.len() == 58+8*n && std.bytes.load_u32_le(bytes,4).to_u64() == bytes.len()-8
+        assert bytes[20] == 3 && bytes[22] == 2 && bytes[34] == 32
+        assert std.bytes.load_u32_le(bytes,24) == 48000 && std.bytes.load_u32_le(bytes,46).to_u64() == n
+        d.click = false
+        d.backing = false
+        d.trigger(p,0,0)
+        let out = Vec.filled<f32>(256,0.0)
+        let offset: u64 = 0
+        while offset < n {
+            d.mix(bank,offset,mut out)
+            for i in 0..std.num.min(n-offset,128)*2 {
+                assert std.bytes.load_u32_le(bytes,58+offset*8+i*4) == std.f32.to_bits(out[i])
+            }
+            offset += 128
+        }
+    }
+}
+
+test "cancelled or invalid slice export preserves a destination and selection" {
+    provide { std.sys.MemFs } {
+        let p = pad_project()
+        let bank = pad_bank()
+        let d = chop_plan(p,bank,5,6)
+        d.grid = 240
+        d.trigger(p,6,12)
+        d.advance(20000)
+        assert d.selected == 6 && d.current.end == 0 && d.queued.end == 0
+        assert (try std.sys.write_text("/a.wav","old")).is_ok()
+        assert (slice_wav(d,bank,6,"/a.wav",{ pct => pct == 0 }) ?? "") == "Export cancelled"
+        assert (slice_wav(d,bank,8,"/a.wav",{ _ => true }) ?? "") != ""
+        assert (std.sys.Fs.read_text("/a.wav") ?? "") == "old"
+        d.divide(4)
+        assert d.selected < 4
+    }
+}
+
+test "export all numbers dry WAVs, skips existing files and cleans up on cancellation" {
+    provide { std.sys.MemFs } {
+        let e = editor()
+        e.pool.bank = pad_bank()
+        e.chop = chop_plan(pad_project(),e.pool.bank,5,6)
+        e.chop.name = "Beat.WAV"
+        e.chop.divide(4)
+        assert (try std.sys.write_text("/01 A - Beat.wav","keep")).is_ok()
+        let partial = write_slices(e,"/",{ pct => pct < 25 })
+        assert partial.contains("1 of 4")
+        assert (std.sys.Fs.read_text("/01 A - Beat.wav") ?? "") == "keep"
+        assert std.sys.Fs.exists("/01 A - Beat (2).wav") ?? false
+        assert !(std.sys.Fs.exists("/02 S - Beat.wav") ?? true)
+        assert write_slices(e,"/",{ _ => true }).starts_with("Exported 4")
+        assert std.sys.Fs.exists("/04 F - Beat.wav") ?? false
+    }
+}
+
+test "managed slice filenames stay in their directory and do not replace prior exports" {
+    provide { std.sys.MemFs } {
+        let d = Chop { name: "../song:loop\nA/B" }
+        let name = slice_name(d,0)
+        assert !name.contains("/") && !name.contains(":") && !name.contains("\n")
+        let first = reserve_slice("/",name)
+        let second = reserve_slice("/",name)
+        assert first != "" && second != "" && first != second
+        assert std.sys.Fs.exists(first) ?? false
+    }
+}

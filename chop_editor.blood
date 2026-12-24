@@ -21,10 +21,11 @@ pub fn start_chop(mut e: Editor,cue: u64) needs { Device, Media } {
     e.pump_chop()
 }
 
-priv fn leave_chop(mut e: Editor) needs { Device } {
+priv fn leave_chop(mut e: Editor) needs { Device, Media } {
+    let changed = e.chop.changed
     e.chop = Chop {}
     e.hits.clear()
-    e.flush()
+    if changed { e.rebuild() } else { e.flush() }
     e.status = "Back in arrangement • temporary slices discarded"
 }
 
@@ -46,7 +47,7 @@ pub fn Editor.pump_chop(mut e: Editor) needs { Device } {
     }
 }
 
-priv fn chop_action(mut e: Editor,action: str,id: u64) needs { Device } {
+priv fn chop_action(mut e: Editor,action: str,id: u64) needs { Device, Media } {
     if action == "exit" { leave_chop(mut e); return }
     if action == "backing" && e.chop.loop_mix.error != "" { return }
     if action == "stop" || action == "backing" {
@@ -65,7 +66,7 @@ priv fn chop_action(mut e: Editor,action: str,id: u64) needs { Device } {
             "pad" => { e.chop.running = true; e.chop.trigger(e.p,id,now) },
             "sliceView" => e.chop.slice_view(),
             "divide" => e.chop.divide(id),
-            "cues" => { e.chop.silence(); e.chop.cuts = e.chop.cue_cuts.clone() },
+            "cues" => { e.chop.silence(); e.chop.selected = 0; e.chop.message = ""; e.chop.cuts = e.chop.cue_cuts.clone() },
             "grid" => { e.chop.grid = id; e.chop.queued = Strike {} },
             "click" => {
                 e.chop.click = !e.chop.click
@@ -95,6 +96,8 @@ pub fn Chop.cut_x(d: Chop,i: u64,width: f64) -> Option<f64> {
 pub fn Chop.begin_cut(mut d: Chop,i: u64,x: f64,width: f64) {
     let .Some(center) = d.cut_x(i,width) else { return }
     if std.f64.abs(x-center) > CUT_RADIUS { return }
+    d.selected = i
+    d.message = ""
     d.dragging = i+1
     d.grab = x-center
 }
@@ -109,11 +112,18 @@ pub fn Chop.drag_cut(mut d: Chop,x: f64,width: f64,release: bool) {
     d.cut(index,frame)
 }
 
-pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Device } {
+pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Desktop, Device, Media, std.sys.Fs, std.sys.Clock } {
     if parts.len() == 3 && parts[0] == "key" {
         let mods = std.num.parse_u64(parts[2]) ?? 0
-        if mods & 6 != 0 { return }
         let key = parts[1]
+        if e.chop.menu {
+            e.chop.menu = false
+            e.hits.clear()
+            if key == "escape" { return }
+        }
+        if mods == 2 && key == "s" { slice_action(mut e,"sliceSave"); return }
+        if mods == 2 && key == "k" { leave_chop(mut e); enter_kit(mut e); return }
+        if mods & 6 != 0 { return }
         match key {
             "c" | "escape" => chop_action(mut e,"exit",0),
             "space" => chop_action(mut e,"backing",0),
@@ -134,7 +144,7 @@ pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Device } {
     if parts.len() < 4 { return }
     let x = std.num.parse_f64(parts[1]) ?? 0.0
     let y = std.num.parse_f64(parts[2]) ?? 0.0
-    if parts[0] == "down" {
+    if parts[0] == "down" || parts[0] == "right" {
         let h = Hit {}
         for t in e.hits {
             if x < t.x || x >= t.x+t.w || y < t.y || y >= t.y+t.h { continue }
@@ -142,7 +152,26 @@ pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Device } {
             if h.action == "cut" && t.action == "cut" && std.f64.abs(x-h.x-CUT_RADIUS) <= std.f64.abs(x-t.x-CUT_RADIUS) { continue }
             h = t.clone()
         }
+        if e.chop.menu {
+            e.chop.menu = false
+            e.hits.clear()
+            if parts[0] == "down" && h.action.starts_with("slice") { slice_action(mut e,h.action) }
+            return
+        }
+        if parts[0] == "right" {
+            if e.chop.dragging == 0 && (h.action == "pad" || h.action == "cut") && h.id+1 < e.chop.cuts.len() {
+                e.chop.selected = h.id
+                e.chop.message = ""
+                e.chop.menu = true
+                e.chop.menu_x = std.num.clamp(x,8.0,e.w-172.0)
+                e.chop.menu_y = std.num.clamp(y,8.0,e.h-151.0)
+                e.hits.clear()
+            }
+            return
+        }
         if h.action == "cut" { e.chop.begin_cut(h.id,x,e.w) }
+        else if h.action == "openKit" { leave_chop(mut e); enter_kit(mut e) }
+        else if h.action.starts_with("slice") && h.action != "sliceView" { slice_action(mut e,h.action) }
         else if h.action != "" && h.action != "navigate" { chop_action(mut e,h.action,h.id) }
     }
     if parts[0] == "drag" || parts[0] == "up" { e.chop.drag_cut(x,e.w,parts[0] == "up") }

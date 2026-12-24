@@ -1,0 +1,112 @@
+namespace marrow
+
+priv fn remove_slice(path: str) -> str needs { std.sys.Fs } {
+    if (try std.sys.Fs.remove(path)).is_ok() { "" } else { " • Could not remove $path" }
+}
+
+priv fn render_slice(e: Editor,pad: u64,path: str,report: u64 -> bool) -> str needs { std.sys.Fs } {
+    let long = e.chop.cuts[pad+1]-e.chop.cuts[pad] >= 480000
+    slice_wav(e.chop,e.pool.bank,pad,path,{ pct => !long || report(pct) }) ?? "Cannot write WAV: $path"
+}
+
+priv fn export_slices(e: Editor,all: bool) -> str needs { Desktop, std.sys.Fs } {
+    let pad = e.chop.selected
+    if !all {
+        let path = dialog(3,"Export slice WAV","${slice_name(e.chop,pad)}.wav")
+        if path == "" { return "Export cancelled" }
+        let check = beat_target(e,path,false)
+        if check != "" { return check }
+        let err = render_slice(e,pad,path,{ pct => progress(pct) })
+        return if err == "" { "Exported $path" } else { err }
+    }
+    let dir = dialog(6,"Export all slices as WAV files","")
+    if dir == "" { return "Export cancelled" }
+    write_slices(e,dir,{ pct => progress(pct) })
+}
+
+priv fn write_slices(e: Editor,dir: str,report: u64 -> bool) -> str needs { std.sys.Fs } {
+    let n = e.chop.cuts.len()-1
+    for i in 0..n {
+        let path = reserve_slice(dir,slice_name(e.chop,i))
+        if path == "" { return "Cannot create WAV • $i of $n slices exported" }
+        let err = slice_wav(e.chop,e.pool.bank,i,path,{ pct => report((i*100+pct)/n) }) ?? "Cannot write WAV: $path"
+        if err != "" { return "$err • $i of $n slices exported${remove_slice(path)}" }
+    }
+    "Exported $n slices to $dir"
+}
+
+// Imports only append to the bank. Delay rebuilding (which can retire or
+// reorder prepared samples) until both temporary Chop plans have gone away.
+priv fn keep_slice(mut e: Editor,action: str) -> str needs { Desktop, Device, Media, std.sys.Fs, std.sys.Clock } {
+    let pad = e.chop.selected
+    if e.chop.cuts[pad+1]-e.chop.cuts[pad] > 67108864 { return "Too large for the library • export WAV instead" }
+    if action == "sliceKit" && e.p.kit.pads.len() == 16 && !(e.p.kit.pads.any { p => p.asset == 0 }) { return "Kit full • clear a pad first" }
+    let root = std.path.parent(e.library.path) ?? ""
+    if !root.starts_with("/") { return "Library unavailable • export WAV instead" }
+    let dir = std.path.join(root,"Samples")
+    if (try std.sys.Fs.make_dir_all(dir)).is_err() { return "Cannot create Samples folder" }
+    let name = slice_name(e.chop,pad)
+    let path = reserve_slice(dir,name)
+    if path == "" { return "Cannot create sample in $dir" }
+    let err = render_slice(e,pad,path,{ pct => progress(pct) })
+    if err != "" { return "$err${remove_slice(path)}" }
+    let before = e.p.clone()
+    let count = e.pool.bank.len()
+    e.pool.error = ""
+    let id = e.import_sample(path)
+    if id == 0 { return "Cannot import slice • ${e.pool.error}${remove_slice(path)}" }
+    let already = e.p.assets.any { a => a.id == id && a.path != path }
+    if already { e.pool.error = remove_slice(path) }
+    let kit = action == "sliceKit"
+    let send = action == "sliceSend"
+    let selected = e.selected.clone()
+    let asset = e.asset
+    let previous_pad = e.beat.pad
+    let previous_view = e.beat.view
+    let assigned = !kit || assign_hit(mut e,id,name)
+    if send {
+        let track = e.p.tracks[0].id
+        for c in e.p.clips { if c.id == e.focus() { track = c.track; break } }
+        let tick = e.now()
+        e.place(id,track,tick)
+    }
+    if !assigned || !e.p.valid() {
+        e.p = move before
+        e.asset = asset
+        e.selected = move selected
+        e.beat.pad = previous_pad
+        e.beat.view = previous_view
+        if e.pool.bank.len() > count { let _ = e.pool.bank.try_pop() }
+        let reason = if !assigned { "Kit full • clear a pad first" } else { "Slice outside project limits" }
+        return if already { reason } else { "$reason${remove_slice(path)}" }
+    }
+    if std.json.encode(e.p) != std.json.encode(before) {
+        record_change(mut e,before)
+        e.mark()
+        e.chop.changed = true
+    }
+    if send {
+        leave_chop(mut e)
+        e.status = "Sent $name to arrangement"
+        return ""
+    }
+    if kit { return "Added $name to kit pad ${e.beat.pad+1} • ⌘ K opens kit" }
+    if already { "Slice already in library" } else { "Saved to library • $name" }
+}
+
+pub fn slice_action(mut e: Editor,action: str) needs { Desktop, Device, Media, std.sys.Fs, std.sys.Clock } {
+    if !e.chop.active || e.chop.dragging != 0 || e.chop.selected+1 >= e.chop.cuts.len() { return }
+    // Freeze the consumed clock before any blocking dialog, render or decode.
+    // Resume from the same frame, never from the ring buffer's lookahead.
+    if e.chop.running {
+        let now = Device.recue()
+        e.chop.cursor = now
+        e.chop.advance(now)
+    }
+    let message = if action == "sliceExport" || action == "sliceAll" { export_slices(e,action == "sliceAll") }
+        else { keep_slice(mut e,action) }
+    if e.chop.active {
+        e.chop.message = move message
+        e.pump_chop()
+    }
+}

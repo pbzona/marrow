@@ -54,6 +54,7 @@ priv fn pads(e: Editor,mut hits: Vec<Hit>,y: f64) needs { Desktop } {
         let top = if n > 8 && i < 8 { y+h+8.0 } else { y }
         let color = pad_color(d,i)
         let ink = if color == KEY { FG } else { BG }
+        if i == d.selected { Desktop.rect(x-2.0,top-2.0,w-3.0,h+4.0,FG,10.0) }
         Desktop.rect(x,top,w-7.0,h,color,8.0)
         Desktop.text(x+14.0,top+10.0,w-29.0,26.0,ink,pad_name(i))
         let ms = (d.cuts[i+1]-d.cuts[i])/48
@@ -68,8 +69,9 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     let n = d.cuts.len()-1
     box(0.0,0.0,e.w,70.0,PANEL)
     Desktop.text(32.0,22.0,110.0,19.0,MINT,"CHOP")
-    Desktop.text(130.0,23.0,e.w-505.0,16.0,FG,d.name)
-    label(e.w-355.0,28.0,190.0,DIM,"Temporary  /  not recording")
+    Desktop.text(119.0,23.0,e.w-846.0,16.0,FG,d.name)
+    label(e.w-713.0,27.0,80.0,FG,"Slice ${pad_name(d.selected)}")
+    slice_buttons(mut hits,e.w-653.0,22.0,false)
     button(mut hits,e.w-148.0,22.0,116.0,"Exit    Esc","exit",0,false)
     label(32.0,93.0,70.0,DIM,"DIVIDE")
     button(mut hits,100.0,88.0,45.0,"4","divide",4,n == 4)
@@ -107,5 +109,25 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     if d.loop_mix.error == "" { button(mut hits,e.w-342.0,row,184.0,"Backing loop    Space","backing",0,d.backing) }
     button(mut hits,e.w-150.0,row,118.0,"Stop    Return","stop",0,false)
     let hint = if d.too_many_cuts { "Over 16 slices • try Chop cue instead" } else if d.loop_mix.error != "" { "Backing unavailable: ${d.loop_mix.error}" } else { "Tap a key to start • each hit replaces the last • amber waits for the grid • Esc returns to your mix" }
-    label(32.0,e.h-36.0,e.w-64.0,DIM,hint)
+    let message = if d.message == "" { hint } else { d.message.clone() }
+    label(32.0,e.h-36.0,e.w-220.0,if d.message == "" { DIM } else { FG },message)
+    button(mut hits,e.w-150.0,e.h-42.0,118.0,"Open kit   ⌘ K","openKit",0,false)
+    if d.menu {
+        // No modal click or wheel gesture should reach the waveform behind it.
+        hits.clear()
+        Desktop.rect(d.menu_x-5.0,d.menu_y-5.0,174.0,152.0,PANEL,6.0)
+        slice_buttons(mut hits,d.menu_x,d.menu_y,true)
+    }
+}
+
+priv fn slice_buttons(mut hits: Vec<Hit>,left: f64,top: f64,menu: bool) needs { Desktop } {
+    let titles = ["Save slice  ⌘ S","Add to kit","Send to arrangement","Export WAV","Export all"]
+    let actions = ["sliceSave","sliceKit","sliceSend","sliceExport","sliceAll"]
+    let widths: Vec<f64> = [101.0,77.0,145.0,91.0,67.0]
+    let x = left
+    let y = top
+    for i in 0..actions.len() {
+        button(mut hits,x,y,if menu { 164.0 } else { widths[i] },titles[i],actions[i],0,i == 0)
+        if menu { y += 29.0 } else { x += widths[i]+4.0 }
+    }
 }

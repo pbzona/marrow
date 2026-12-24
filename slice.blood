@@ -1,0 +1,87 @@
+namespace marrow
+
+// A slice is one dry strike, not a crop of the source PCM. Stream the exact
+// pad mix (including the edge ramp) as IEEE float so there's no quantization
+// or clipping when the clip or track gain pushes a peak above unity.
+priv fn slice_header(n: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_str("RIFF")
+    b.push_u32_le((50+n*8).to_u32())
+    b.push_str("WAVEfmt ")
+    b.push_u32_le(18)
+    b.push_u16_le(3)
+    b.push_u16_le(2)
+    b.push_u32_le(48000)
+    b.push_u32_le(384000)
+    b.push_u16_le(8)
+    b.push_u16_le(32)
+    b.push_u16_le(0)
+    b.push_str("fact")
+    b.push_u32_le(4)
+    b.push_u32_le(n.to_u32())
+    b.push_str("data")
+    b.push_u32_le((n*8).to_u32())
+    b
+}
+
+priv fn write_slice(file: std.sys.AtomicFile,source: Plan,bank: Vec<Sample>,s: Strike,report: u64 -> bool) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let count = s.end-s.first
+    file.write_all(slice_header(count))?
+    let block = Vec.filled<f32>(8192,0.0)
+    let scratch = Vec.filled<f32>(8192,0.0)
+    let data = std.bytes.Bytes.with_capacity(32768)
+    let pos: u64 = 0
+    let last: u64 = 101
+    while pos < count {
+        let pct = pos*100/count
+        if last != pct && !report(pct) { return false }
+        last = pct
+        let n = std.num.min(4096,count-pos)
+        for x in mut block { x = 0.0 }
+        mix_strike(s,source,bank,pos,pos+n,mut scratch,mut block)
+        data.clear()
+        for i in 0..n*2 { data.push_u32_le(std.f32.to_bits(block[i])) }
+        file.write_all(data)?
+        pos += n
+    }
+    true
+}
+
+pub fn slice_wav(d: Chop,bank: Vec<Sample>,pad: u64,path: str,report: u64 -> bool) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !d.active || pad >= d.cuts.len() || pad+1 == d.cuts.len() { return "Select a slice first" }
+    let s = Strike { pad,first: d.cuts[pad],end: d.cuts[pad+1] }
+    if s.first >= s.end || s.end > d.length() || s.end-s.first > 536870905 { return "Invalid slice or exceeds WAV size limit" }
+    let file = std.sys.AtomicFile.create(path,420)?
+    let ok = try { write_slice(file,d.source,bank,s,report)? } catch { err => {
+        std.sys.AtomicFile.abort(move file)
+        fail err
+    } }
+    if !ok { std.sys.AtomicFile.abort(move file); return "Export cancelled" }
+    std.sys.AtomicFile.commit(move file)?
+    ""
+}
+
+priv fn slice_name(d: Chop,pad: u64) -> str {
+    let title = d.name.replace("/","-").replace(":","-").replace("\n"," ").replace("\r"," ").trim()
+    let end = title.floor_char_boundary(std.num.min<u64>(title.len(),100))
+    let lower = std.text.lower(title)
+    for ext in [".wav",".aiff",".aif",".mp3",".flac",".m4a"] {
+        if lower.ends_with(ext) { end = std.num.min(end,title.len()-ext.len()); break }
+    }
+    let number = if pad < 9 { "0${pad+1}" } else { "${pad+1}" }
+    "$number ${pad_name(pad)} - ${title[0..end]}"
+}
+
+// Reserve before writing: generated filenames never replace an existing
+// sample, even when a second window is exporting into the same directory.
+priv fn reserve_slice(dir: str,name: str) -> str needs { std.sys.Fs } {
+    for i in 1..=10000 {
+        let leaf = if i == 1 { "$name.wav" } else { "$name ($i).wav" }
+        let path = std.path.join(dir,leaf)
+        if std.sys.Fs.exists(path) ?? false { continue }
+        let .Ok(fd) = try std.sys.Fs.open(path,.CreateNew) else { return "" }
+        std.sys.Fs.close_quiet(move fd)
+        return path
+    }
+    ""
+}

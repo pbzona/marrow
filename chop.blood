@@ -14,7 +14,9 @@ pub struct Chop {
     pub source: Plan = Plan {}, pub loop_mix: Plan = Plan {}
     pub click: bool = false, pub cue: Vec<f32> = [], pub bpm: f64 = 120.0, pub left: u64 = 0
     pub cue_cuts: Vec<u64> = [], pub too_many_cuts: bool = false
-    pub cuts: Vec<u64> = [], pub grid: u64 = 0
+    pub cuts: Vec<u64> = [], pub grid: u64 = 0, pub selected: u64 = 0
+    pub menu: bool = false, pub menu_x: f64 = 0.0, pub menu_y: f64 = 0.0
+    pub message: str = "", pub changed: bool = false
     // One-based so zero remains idle for viewport navigation, even on pad A.
     pub dragging: u64 = 0, pub grab: f64 = 0.0
     pub current: Strike = Strike {}, pub queued: Strike = Strike {}
@@ -32,6 +34,8 @@ pub fn Chop.silence(mut d: Chop) {
 
 pub fn Chop.divide(mut d: Chop,count: u64) {
     d.silence()
+    d.selected = 0
+    d.message = ""
     d.cuts.clear()
     if count == 0 {
         let origin = d.source.voices[0].start
@@ -54,6 +58,7 @@ pub fn Chop.slice_view(mut d: Chop) {
     let end = d.view.position(1.0,d.length())
     let n = d.cuts.len()-1
     if end-first < n { return }
+    d.message = ""
     d.silence()
     d.cuts.clear()
     d.partition(n,first,end)
@@ -90,6 +95,8 @@ pub fn Chop.launch(d: Chop,p: Project,now: u64) -> u64 {
 
 pub fn Chop.trigger(mut d: Chop,p: Project,pad: u64,now: u64) {
     if pad+1 >= d.cuts.len() { return }
+    d.selected = pad
+    d.message = ""
     d.advance(now)
     let at = d.launch(p,now)
     d.queued = Strike { pad,at,first: d.cuts[pad],end: d.cuts[pad+1] }
@@ -171,10 +178,7 @@ pub fn chop_range(p: Project,bank: Vec<Sample>,asset: u64,focus: u64,cue_id: u64
         if focus != 0 { d.loop_mix.voices.retain { v => v.clip != focus } }
         d.bpm = p.bpm
         d.left = p.left
-        for i in 0..480 {
-            let tail = 1.0f64-i.to_f64()/480.0
-            d.cue.push((0.13*tail*tail*std.f64.sin(i.to_f64()*0.19)).to_f32())
-        }
+        d.cue = click_wave()
         d.scratch = Vec.filled<f32>(256,0.0)
         // Cue locations are native source frames, not rendered pad offsets.
         // Translate through the selected clip's trim and warp map.
@@ -213,6 +217,15 @@ pub fn Chop.phase(d: Chop,pos: u64) -> u64 {
 pub fn Chop.beat(d: Chop,phase: u64) -> u64 {
     let beat = (ticks(phase,d.bpm,48000)-d.left)/960
     if beat > 0 && frame(d.left+beat*960,d.bpm,48000) > phase { beat-1 } else { beat }
+}
+
+pub fn click_wave() -> Vec<f32> {
+    let samples = Vec.with_capacity<f32>(480)
+    for i in 0..480 {
+        let tail = 1.0f64-i.to_f64()/480.0
+        samples.push((0.13*tail*tail*std.f64.sin(i.to_f64()*0.19)).to_f32())
+    }
+    move samples
 }
 
 priv fn add_click(d: Chop,pos: u64,mut out: [f32]) {
