@@ -6,6 +6,7 @@ For a first session, try [making a beat](#make-a-beat-from-several-recordings) a
 
 | I want to… | Start here |
 |---|---|
+| Set a value by ear or type an exact number | [Adjust controls](#adjust-tempo-gain-and-pitch) |
 | Find a song, import a link or reuse a hit | [Build a library](#build-a-library) |
 | Save a phrase or slice a long song | [Keep a phrase](#keep-a-phrase-from-a-long-song) |
 | Get back to the same cuts from Kit | [Switch views](#switch-views-without-losing-your-place) |
@@ -16,9 +17,18 @@ For a first session, try [making a beat](#make-a-beat-from-several-recordings) a
 | Save a kit, export stems or bounce a song | [Choose an output](#choose-what-to-save-or-export) |
 | Reopen a session or fix missing audio | [Recover a project](#recover-a-project-or-relink-a-file) |
 
+## Adjust tempo, gain and pitch
+
+Drag the displayed number horizontally or vertically. Right and up increase it. Left and down decrease it. You can press or release a modifier during the drag. The same controls work in the arrangement and in Kit.
+
+- Drag the top **BPM** to change the project tempo. Hold **Shift** for whole beats per minute or **Option** for fine adjustments. Double-click and type `93.5`, then press **Return** for an exact tempo. The BPM in the lower inspector describes the source recording. Set that one to `0` to use its estimate.
+- Drag a track’s **dB** value to balance it against another track. Shift snaps to whole dB. Pan runs from `-1` (left) through `0` (center) to `1` (right). Drag the master meter to adjust the full mix.
+- Drag **Pitch** under track gain. Shift snaps to semitones. Changes that need FFmpeg processing take effect after release. A pad’s **Pitch** in Kit changes playback speed as well.
+- For exact trim frames, note gates, or pattern repeats, double-click the value. The hint shows the valid range. Use **Esc** to cancel a drag or text edit. **⌘Z** undoes one complete edit.
+
 ## Build a library
 
-- **Local files:** Press **⌘I** and choose files or a folder. Drag a file straight onto a lane if you also want a clip there. Local files stay at their original paths.
+- **Local files:** Press **⌘I** and choose files or a folder. Drag a file straight onto a lane if you also want a clip there. Local files stay at their original paths. In the file browser, double-click a folder to enter it, or paste a path and click **Go**. Use ⌘-click or Shift-click to select multiple items for import.
 - **YouTube:** For a public recording you have permission to download, choose **Discovery → Import YouTube link…**, paste the video URL, choose a format and click **Download & Import**. A pasted link needs no API key. To search inside Marrow, [set up Discovery](discovery.md), then use **Import** on a result or bookmark.
 - **Saved sounds:** **Songs** holds recordings. **Chops** holds saved slices across projects. Both show new additions first. Press **Tab** if the sidebar is hidden. Click a saved row to load it, then **Preview** to hear it alone or **+ On loop** to hear it against the arrangement. **Stop** ends the preview.
 
@@ -77,7 +87,7 @@ A note cutoff can shorten a sound. To make audio last longer, [stretch a clip](#
 3. Name this pattern `Keys`. Assign a melodic chop to an unused pad via **Browse chops**, then trigger it on step **1**. Try a second hit on **9** and use **To next** on the first if the tails overlap.
 4. Click **Place at playhead**. Marrow creates another track at the same position. Set its repeats, then use each track's **M** and **S** to check the parts separately. Adjust track gain and pan. To place a block on an existing track instead, leave Kit with **Esc** and drag the pattern badge onto that lane.
 
-**Tune one layer:** Click **Pitch** under the track gain. Enter semitones from −24 to 24. Try `-12` for an octave down, `7` for a fifth up or `0.25` for 25 cents up. Enter `0` to reset. The shift applies to every clip and pattern block on that track, including repeats. A linked copy on another track keeps its own tuning. Timing stays fixed. Wait for FFmpeg processing to finish before exporting.
+**Tune one layer:** Double-click **Pitch** under the track gain. Enter semitones from −24 to 24. Try `-12` for an octave down, `7` for a fifth up or `0.25` for 25 cents up. Enter `0` to reset. The shift applies to every clip and pattern block on that track, including repeats. A linked copy on another track keeps its own tuning. Timing stays fixed. Wait for FFmpeg processing to finish before exporting.
 
 **Make a fill:** Select a block and press **⌘D**. The copy follows all repeats and still shares the original notes. Select the copy, choose **Make independent**, set **Repeats** to **1**, then double-click to edit just that pattern. Pad assignments remain shared.
 
@@ -107,7 +117,7 @@ To try another sound in that slot, select the clip and press **B**. Browse candi
 | A section of the arrangement | **Loop WAV** | One pass between the ruler handles, even with Loop off. |
 | The full song | **Export** or **⌘E** in the arrangement | Stereo WAV through the last clip or pattern block. Place patterns first. |
 
-Before a final bounce, stop any preview, check mute and solo buttons and play the loudest section. If the meter shows **CLIP**, lower track gain or click the top meter to lower master gain. Arrangement exports hard-clip at full scale.
+Before a final bounce, stop any preview, check mute and solo buttons and play the loudest section. If the meter shows **CLIP**, lower track gain or drag the top meter to lower master gain. Arrangement exports hard-clip at full scale.
 
 ## Recover a project or relink a file
 

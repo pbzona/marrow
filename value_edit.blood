@@ -1,0 +1,140 @@
+namespace marrow
+
+pub struct ValueEdit {
+    pub hit: Hit = Hit {}, pub typing: bool = false, pub invalid: bool = false
+    pub spec: Numeric = Numeric {}
+    pub x: f64 = 0.0, pub y: f64 = 0.0, pub current: f64 = 0.0
+    pub before: Option<Project> = .None, pub audible_bpm: f64 = 0.0
+}
+
+priv fn drag_value(d: ValueEdit,x: f64,y: f64,mods: u64) -> f64 {
+    let dx = x-d.x
+    let dy = d.y-y
+    let pixels = if std.f64.abs(dx) > std.f64.abs(dy) { dx } else { dy }
+    let n = d.spec
+    if std.f64.abs(pixels) < 3.0 { return n.value }
+    let v = n.value+pixels*n.step*if mods & 4 != 0 { 0.1 } else { 1.0 }
+    if mods & 1 != 0 && n.snap > 0.0 { v = std.f64.round(v/n.snap)*n.snap }
+    v = if n.whole { std.f64.round(v) } else { std.f64.round(v*1000000.0)/1000000.0 }
+    std.num.clamp(v,n.lo,n.hi)
+}
+
+// Each mouse position is relative to the original edit. This avoids rounding
+// drift when the drag retimes a clip with pins or moves a fixed cue region.
+priv fn value_preview(mut e: Editor,v: f64) needs { Device } {
+    if e.value_edit.current == v { return }
+    let h = e.value_edit.hit.clone()
+    if e.value_edit.before is .Some(original) { e.p = original.clone() }
+    else { e.value_edit.before = .Some(e.p.clone()) }
+    if v != e.value_edit.spec.value { set_numeric(mut e,h,v) }
+    e.value_edit.current = v
+    if e.beat.active {
+        if e.beat.playing && e.p.bpm != e.value_edit.audible_bpm {
+            let at = Device.position()
+            Device.reset(std.f64.round(at.to_f64()*e.value_edit.audible_bpm/e.p.bpm).to_u64())
+            e.beat.live.clear()
+            e.beat.held.clear()
+        }
+        refresh_beat(mut e,false)
+        e.value_edit.audible_bpm = e.p.bpm
+        e.pump_kit()
+        return
+    }
+    // Never enqueue a transform per pixel. If new PCM is needed keep the
+    // last audible mix until the gesture commits and the worker finishes.
+    if e.preview != 0 || e.pending_warp || h.action == "trackPitch" || h.action == "pitch" || h.action == "tempo" || h.action == "cueFrame" { return }
+    if !e.p.valid() { return }
+    let next = plan(e.p,e.pool.bank,e.p.looping)
+    if next.error != "" { return }
+    if e.tr.playing { e.tr.sync(Device.recue()) }
+    e.tr.tempo(e.value_edit.audible_bpm,e.p.bpm)
+    e.value_edit.audible_bpm = e.p.bpm
+    e.r = move next
+    e.flush()
+}
+
+priv fn finish_value(mut e: Editor,accept: bool) needs { Desktop, Device, Media, std.sys.Clock } {
+    let d = std.mem.replace(mut e.value_edit,ValueEdit {})
+    if d.typing { Desktop.end_number() }
+    let .Some(before) = d.before else { return }
+    let changed = accept && d.current != d.spec.value && e.p.valid()
+    if !changed {
+        if accept && d.current != d.spec.value { e.status = "Value outside project limits" }
+        e.p = before.clone()
+    }
+    if e.beat.active {
+        if e.beat.playing && e.p.bpm != d.audible_bpm {
+            Device.reset(std.f64.round(Device.position().to_f64()*d.audible_bpm/e.p.bpm).to_u64())
+        }
+        e.tr.tempo(before.bpm,e.p.bpm)
+        e.parked.tempo(before.bpm,e.p.bpm)
+        commit_beat(mut e,before,false)
+        e.pump_kit()
+        return
+    }
+    e.tr.tempo(d.audible_bpm,e.p.bpm)
+    e.parked.tempo(before.bpm,e.p.bpm)
+    if changed {
+        if e.tr.playing && e.preview == 0 {
+            commit_timing(mut e,before)
+            e.listing.stale = true
+            e.status = "Value updated • ⌘Z to undo"
+        } else { e.commit(before) }
+    } else if e.preview == 0 && !e.pending_warp { e.publish(); e.flush() }
+}
+
+priv fn value_event(mut e: Editor,parts: Vec<str>) -> bool needs { Desktop, Device, Media, std.sys.Clock } {
+    let phase = parts[0]
+    if e.value_edit.hit.action == "" {
+        if (phase != "down" && phase != "double") || parts.len() < 4 || e.chop.active || e.swap.active || e.beat.picker.open { return false }
+        if e.drag.action != "" || e.beat.before.is_some() || e.navigator.action != "" { return false }
+        let x = std.num.parse_f64(parts[1]) ?? 0.0
+        let y = std.num.parse_f64(parts[2]) ?? 0.0
+        let h = timeline_hit(e,x,y,0,phase == "double")
+        let .Some(spec) = numeric(e,h) else { return false }
+        let typing = phase == "double"
+        if typing { Desktop.number(h.x,h.y,h.w,h.h,"${spec.value}") }
+        e.value_edit = ValueEdit { hit: move h,typing,spec,x,y,current: spec.value,audible_bpm: e.p.bpm }
+        return true
+    }
+    if phase == "blur" || phase == "resize" || phase == "close" || (phase == "key" && parts.len() >= 2 && parts[1] == "escape") {
+        finish_value(mut e,false)
+        return phase == "key"
+    }
+    if phase == "release" && e.beat.active { return false }
+    if e.value_edit.typing {
+        if phase != "number" { return true }
+        let n = e.value_edit.spec
+        let v = if parts.len() == 2 { std.num.parse_f64(parts[1]) ?? (n.lo-1.0) } else { n.lo-1.0 }
+        if !std.f64.is_finite(v) || v < n.lo || v > n.hi || (n.whole && v != std.f64.round(v)) {
+            e.value_edit.invalid = true
+            Desktop.invalid_number()
+            return true
+        }
+        value_preview(mut e,v)
+        finish_value(mut e,true)
+    } else if (phase == "up" || phase == "drag") && parts.len() >= 4 {
+        let x = std.num.parse_f64(parts[1]) ?? e.value_edit.x
+        let y = std.num.parse_f64(parts[2]) ?? e.value_edit.y
+        let v = drag_value(e.value_edit,x,y,std.num.parse_u64(parts[3]) ?? 0)
+        value_preview(mut e,v)
+        if phase == "up" { finish_value(mut e,true) }
+    }
+    true
+}
+
+priv fn draw_value(e: Editor) needs { Desktop } {
+    let d = e.value_edit
+    let h = d.hit
+    if h.action == "" { return }
+    let y = if h.y+h.h+34.0 < e.h { h.y+h.h+4.0 } else { h.y-31.0 }
+    let x = std.num.clamp(h.x,4.0,e.w-264.0)
+    let n = d.spec
+    let tint = if d.invalid { AMBER } else { SCARLET }
+    let hint = if d.typing { "${n.lo} … ${n.hi}    ·    Return to set    Esc to cancel" }
+        else if d.before.is_none() { "Drag ↕ or ↔    ·    Double-click to type" }
+        else { "${d.current}    ·    ⇧ snap    ⌥ fine    Esc cancel" }
+    Desktop.rect(x,y,260.0,27.0,BG,5.0)
+    label(x+8.0,y+5.0,246.0,if d.invalid { AMBER } else { FG },hint)
+    if !d.typing { box(h.x+3.0,h.y+h.h-2.0,h.w-6.0,2.0,tint) }
+}

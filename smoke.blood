@@ -22,6 +22,15 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     let e = editor()
     e.device = Device.start() == 1
     defer Device.stop()
+    // The editor stays in its normal draw loop during exact entry.
+    draw(mut e)
+    assert event(mut e,"double\t590\t20\t0") && e.value_edit.typing
+    draw(mut e)
+    assert event(mut e,"number\t401") && e.value_edit.invalid && e.p.bpm == 120.0
+    assert event(mut e,"number\t128.75") && !e.value_edit.typing && e.p.bpm == 128.75
+    assert event(mut e,"key\tz\t2") && e.p.bpm == 120.0
+    e = editor()
+    e.device = true
     beat_smoke(root,a,b)
     // Simulate a pre-catalog download, then a local import and a restart.
     let folder = std.path.join(root,"Music/Marrow/YouTube/Test0Abcd_1-0")

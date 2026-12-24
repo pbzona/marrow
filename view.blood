@@ -383,6 +383,7 @@ pub fn draw(mut e: Editor) needs { Desktop, Device } {
         arrangement(e,mut hits)
         inspector(e,mut hits)
     }
+    draw_value(e)
     Desktop.end()
     e.hits = move hits
 }

@@ -1,0 +1,52 @@
+namespace marrow
+
+test "a click does nothing and one full drag is one reversible edit" {
+    provide { std.sys.Host, Desktop, Device, Media, Discovery } {
+        let e = editor()
+        e.w = 1200.0
+        e.h = 800.0
+        hit(mut e.hits,566.0,11.0,90.0,25.0,"bpm",0)
+        e.tr.seek(48000)
+        assert event(mut e,"down\t590\t20\t0") && event(mut e,"up\t591\t20\t0")
+        assert !e.dirty && e.value_edit.hit.action == ""
+        assert event(mut e,"down\t590\t20\t0")
+        assert event(mut e,"drag\t606\t20\t0") && e.p.bpm == 121.6
+        assert event(mut e,"drag\t606\t20\t1") && e.p.bpm == 122.0
+        assert event(mut e,"up\t690\t20\t1") && e.p.bpm == 130.0 && e.dirty
+        assert e.now() == 1920
+        assert event(mut e,"key\tz\t2") && e.p.bpm == 120.0 && e.now() == 1920
+        assert !e.history.undo(mut e.p)
+        assert event(mut e,"key\tz\t3") && e.p.bpm == 130.0
+    }
+}
+
+test "vertical track edits clamp, support fine motion and cancel on blur or Escape" {
+    provide { std.sys.Host, Desktop, Device, Media, Discovery } {
+        let e = editor()
+        hit(mut e.hits,260.0,165.0,70.0,25.0,"volume",2)
+        for cancel in ["blur","resize","key\tescape\t0"] {
+            assert event(mut e,"down\t280\t170\t0")
+            assert event(mut e,"drag\t280\t157\t4") && e.p.tracks[1].gain == 0.13
+            assert event(mut e,"drag\t280\t1800\t0") && e.p.tracks[1].gain == -90.0
+            assert event(mut e,cancel) && e.p.tracks[1].gain == 0.0 && !e.dirty
+        }
+        assert event(mut e,"down\t280\t170\t0") && event(mut e,"up\t280\t227\t1")
+        assert e.p.tracks[1].gain == -6.0 && e.p.tracks[0].gain == 0.0
+    }
+}
+
+test "Kit numeric gestures edit only the selected note and pad" {
+    provide { std.sys.Host, Desktop, Device, Media, Discovery } {
+        let e = kit_file_fixture()
+        e.beat.active = true
+        e.beat.step = 0
+        e.p.patterns[0].notes = [BeatNote { pad: 0,step: 0 }]
+        hit(mut e.hits,30.0,10.0,90.0,25.0,"shift",0)
+        hit(mut e.hits,30.0,50.0,90.0,25.0,"pitch",0)
+        assert event(mut e,"down\t80\t20\t0") && event(mut e,"up\t55\t20\t1")
+        assert e.p.patterns[0].notes[0].shift == -30
+        assert event(mut e,"down\t80\t60\t0") && event(mut e,"up\t125\t60\t0")
+        assert e.p.kit.pads[0].pitch == 3.5 && e.p.kit.pads[15].pitch == 0.0
+        assert e.history.undo(mut e.p) && e.p.kit.pads[0].pitch == -1.0
+    }
+}

@@ -127,18 +127,9 @@ priv fn release_pad(mut e: Editor,i: u64) needs { Device, std.sys.Clock } {
     e.pump_kit()
 }
 
-priv fn edit_pad(mut pad: Pad,cmd: str,frames: u64) needs { Desktop } {
+priv fn edit_pad(mut pad: Pad,cmd: str) needs { Desktop } {
     match cmd {
         "padName" => pad.name = field("Pad name",pad.name),
-        "first" => pad.first = integer("Start frame",pad.first,0,pad.end-1),
-        "end" => pad.end = integer("End frame (exclusive)",pad.end,pad.first+1,frames),
-        "gain" => pad.gain = number("Pad gain • dB",pad.gain,-90.0,24.0),
-        "pan" => pad.pan = number("Pan • left to right",pad.pan,-1.0,1.0),
-        "pitch" => pad.pitch = number("Semitones • changes playback rate",pad.pitch,-24.0,24.0),
-        "speed" => pad.speed = number("Playback speed • multiplier",pad.speed,0.25,4.0),
-        "attack" => pad.attack = integer("Attack • ms",pad.attack,0,60000),
-        "decay" => pad.decay = integer("Fade out • ms",pad.decay,0,60000),
-        "choke" => pad.choke = integer("Choke group • 0 off",pad.choke,0,16),
         "reverse" => pad.reverse = !pad.reverse,
         "hold" => pad.hold = !pad.hold,
         _ => ()

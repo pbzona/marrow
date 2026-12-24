@@ -76,7 +76,7 @@ pub fn dispatch(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Discove
             files(mut e,cmd)
         },
         _ => {
-            if cmd == "name" || cmd == "bpm" || cmd == "rename" || cmd == "remove" || cmd == "volume" || cmd == "pan" || cmd == "filter" || cmd == "search" || cmd == "note" || cmd == "master" || id != 0 { e.flush() }
+            if cmd == "name" || cmd == "rename" || cmd == "remove" || cmd == "filter" || cmd == "search" || cmd == "note" || id != 0 { e.flush() }
             edit_command(mut e,cmd,id)
         }
     }
@@ -213,6 +213,7 @@ priv fn scroll(mut e: Editor,x: f64,y: f64,dx: f64,dy: f64,mods: u64) {
 pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
     let parts = text.split("\t")
     if parts.is_empty() { return true }
+    if value_event(mut e,parts) { return true }
     if e.drag.action.starts_with("seek") && scrub_event(mut e,parts) { return true }
     let double = parts[0] == "double"
     if double { parts[0] = "down" }

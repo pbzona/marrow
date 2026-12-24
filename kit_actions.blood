@@ -1,15 +1,5 @@
 namespace marrow
 
-priv fn note_field(mut pat: Pattern,i: u64,step: u64,cmd: str) needs { Desktop } {
-    let idx = pat.note_index(i,step)
-    if idx == pat.notes.len() { return }
-    let n = pat.notes[idx]
-    if cmd == "velocity" { n.velocity = integer("Note velocity",n.velocity,1,127) }
-    if cmd == "shift" { n.shift = std.f64.round(number("Timing • ticks",n.shift.to_f64(),-240.0,240.0)).to_i64() }
-    if cmd == "gate" { n.gate = integer("Gate • ticks, 0 for full sample",n.gate,0,15360) }
-    pat.notes[idx] = n
-}
-
 priv fn pattern_change(mut e: Editor,cmd: str,id: u64) needs { Desktop } {
     let i = e.beat.pattern
     let n = e.p.patterns.len()
@@ -100,7 +90,7 @@ priv fn kit_action(mut e: Editor,cmd: str,id: u64) needs { Device, Media, Deskto
         _ => ()
     }
     let before = e.p.clone()
-    // Numeric panels block the application loop. Park the output before a
+    // Name fields block the application loop. Park the output before a
     // dialog and resume at the same musical position, not elapsed wall time.
     let was_playing = e.beat.playing
     let at = e.beat.position
@@ -109,14 +99,7 @@ priv fn kit_action(mut e: Editor,cmd: str,id: u64) needs { Device, Media, Deskto
     match cmd {
         "kitName" => e.p.kit.name = field("Kit name",e.p.kit.name),
         "patName" => e.p.patterns[index].name = field("Pattern name",e.p.patterns[index].name),
-        "bpm" => {
-            e.p.bpm = number("Project BPM",e.p.bpm,20.0,400.0)
-            e.tr.tempo(before.bpm,e.p.bpm)
-            e.parked.tempo(before.bpm,e.p.bpm)
-        },
-        "swing" => e.p.patterns[index].swing = number("Sixteenth swing • %",e.p.patterns[index].swing,50.0,75.0),
         "gateNext" | "gateFull" => set_cutoff(mut e.p.patterns[index],pad,e.beat.step,cmd == "gateFull"),
-        "velocity" | "shift" | "gate" => note_field(mut e.p.patterns[index],pad,e.beat.step,cmd),
         "new" | "dup" | "prev" | "next" | "steps" | "clear" => pattern_change(mut e,cmd,id),
         "mutePad" => e.p.kit.pads[id].mute = !e.p.kit.pads[id].mute,
         "soloPad" => e.p.kit.pads[id].solo = !e.p.kit.pads[id].solo,
@@ -130,7 +113,7 @@ priv fn kit_action(mut e: Editor,cmd: str,id: u64) needs { Device, Media, Deskto
         },
         _ => {
             let frames = pad_frames(e)
-            if frames > 0 { edit_pad(mut e.p.kit.pads[pad],cmd,frames) }
+            if frames > 0 { edit_pad(mut e.p.kit.pads[pad],cmd) }
             else { e.status = "Assign a sample to this pad first" }
         }
     }

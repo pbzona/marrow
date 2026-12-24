@@ -1,13 +1,5 @@
 namespace marrow
 
-priv fn number(title: str,value: f64,lo: f64,hi: f64) -> f64 needs { Desktop } {
-    let v = std.num.parse_f64(dialog(0,"$title   ($lo … $hi)","$value")) ?? value
-    if std.f64.is_finite(v) && v >= lo && v <= hi { v } else { value }
-}
-priv fn integer(title: str,value: u64,lo: u64,hi: u64) -> u64 needs { Desktop } {
-    let v = std.num.parse_u64(dialog(0,"$title   ($lo … $hi)","$value")) ?? value
-    if v >= lo && v <= hi { v } else { value }
-}
 priv fn field(title: str,old: str) -> str needs { Desktop } {
     let s = dialog(0,title,old)
     if s == "" { old.clone() } else if s == "-" { "" } else { s }
@@ -26,9 +18,6 @@ priv fn track_command(mut p: Project,cmd: str,id: u64) needs { Desktop } {
             "mute" => t.mute = !t.mute,
             "solo" => t.solo = !t.solo,
             "rename" => t.name = field("Track name",t.name),
-            "volume" => t.gain = number("Track gain • dB",t.gain,-90.0,24.0),
-            "trackPitch" => t.pitch = number("Track pitch • semitones (0 resets)",t.pitch,-24.0,24.0),
-            "pan" => t.pan = number("Pan • left −1 / right +1",t.pan,-1.0,1.0),
             "color" => t.color = match theme_tint(t.color) { SCARLET => 0xa79aff, 0xa79aff => 0xf5b266, 0xf5b266 => 0x74bafe, 0x74bafe => 0xeba4be, _ => SCARLET },
             _ => ()
         }
@@ -39,7 +28,6 @@ priv fn asset_command(mut e: Editor,cmd: str,id: u64) needs { Desktop, Media } {
     for a in mut e.p.assets {
         if a.id != id { continue }
         match cmd {
-            "tempo" => a.bpm = number("Source BPM • 0 uses estimate",a.tempo(),0.0,999.0),
             "key" => a.key = field("Source key • '-' resets",a.tonic()),
             "artist" => a.artist = field("Artist",a.artist),
             "tags" => a.tags = field("Sample tags",a.tags),
@@ -68,20 +56,6 @@ priv fn clip_command(mut e: Editor,cmd: str,id: u64) needs { Desktop } {
             let duration = e.p.duration(c)
             match cmd {
                 "unpin" => c.markers.clear(),
-                "first" => c.first = integer("In • source frame",c.first,0,c.anchor(1).source-1),
-                "end" => c.end = integer("Out • exclusive source frame",c.end,c.anchor(c.markers.len()).source+1,a.frames),
-                "target" => {
-                    let minimum = if c.markers.is_empty() { 0 } else { c.markers.len()+1 }
-                    let next = integer("Duration in ticks • clear pins for natural",duration,minimum,1000000000)
-                    if next != duration { c.retime(next) }
-                },
-                "pitch" => {
-                    c.pitch = number("Pitch • semitones",c.pitch,-24.0,24.0)
-                    if c.pitch != 0.0 { c.preserve = true }
-                },
-                "gain" => c.gain = number("Clip gain • dB",c.gain,-90.0,24.0),
-                "attack" => c.fade_in = integer("Fade in • ticks",c.fade_in,0,duration),
-                "release" => c.fade_out = integer("Fade out • ticks",c.fade_out,0,duration),
                 "silent" => c.mute = !c.mute,
                 "fit" => {
                     if a.tempo() <= 0.0 { e.status = "Set the source BPM first"; return }
@@ -157,13 +131,7 @@ pub fn edit_command(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Med
     let before = e.p.clone()
     let at = e.now()
     match cmd {
-        "bpm" => {
-            e.p.bpm = number("Project BPM",e.p.bpm,20.0,400.0)
-            e.tr.tempo(before.bpm,e.p.bpm)
-            e.parked.tempo(before.bpm,e.p.bpm)
-        },
         "name" => e.p.name = field("Project name",e.p.name),
-        "master" => e.p.master = number("Master • dB",e.p.master,-90.0,24.0),
         "loop" => e.p.looping = !e.p.looping,
         "split" => { for key in e.selected { let _ = split(mut e.p,key,at) } },
         "copy" | "cut" | "dup" | "delete" => {
@@ -180,15 +148,10 @@ pub fn edit_command(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Med
             if cmd == "delete" || cmd == "cut" { remove_clips(mut e.p,e.selected); e.selected.clear() }
         },
         "paste" => e.selected = paste(mut e.p,e.clipboard,snap(at,e.grid)),
-        "track" | "up" | "down" | "remove" | "mute" | "solo" | "volume" | "pan" | "trackPitch" | "rename" | "color" => track_command(mut e.p,cmd,id),
-        "artist" | "tags" | "source" | "key" | "tempo" | "stems" | "relink" => asset_command(mut e,cmd,id),
+        "track" | "up" | "down" | "remove" | "mute" | "solo" | "rename" | "color" => track_command(mut e.p,cmd,id),
+        "artist" | "tags" | "source" | "key" | "stems" | "relink" => asset_command(mut e,cmd,id),
         "tab" | "search" | "browse" | "filter" | "next" | "bookmark" | "unmark" | "link" | "note" => library_command(mut e,cmd,id),
         _ => clip_command(mut e,cmd,id)
-    }
-    if cmd == "trackPitch" && e.preview == 0 && before.track_pitch(id) != e.p.track_pitch(id) {
-        commit_timing(mut e,before)
-        e.status = "Track pitch ${e.p.track_pitch(id)} st • 0 resets"
-        return
     }
     e.commit(before)
     if cmd == "relink" { e.rebuild() }

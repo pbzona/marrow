@@ -182,10 +182,6 @@ priv fn Editor.edit_cue(mut e: Editor,action: str,id: u64,x: f64) needs { Deskto
         let c = a.cues[i].clone()
         match action {
             "cueMove" => a.move_cue(id,at),
-            "cueFrame" => {
-                let frame = integer("Cue start • source frame",c.first,0,c.clamp_start(a.frames,a.frames))
-                a.move_cue(id,frame)
-            },
             "cueDelete" => {
                 a.delete_cue(id)
                 e.cues.selected = if a.cues.is_empty() { 0 } else { a.cues[std.num.min(i,a.cues.len()-1)].id }
@@ -227,7 +223,7 @@ pub fn cue_event(mut e: Editor,phase: str,action: str,id: u64,x: f64,y: f64,mods
             e.drag = Hit { action: if add { "cueAdd" } else { action.clone() },id }
             return
         }
-        if action == "cueName" || action == "cueFrame" { e.flush() }
+        if action == "cueName" { e.flush() }
         e.edit_cue(action,id,x)
         return
     }

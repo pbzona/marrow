@@ -1,0 +1,175 @@
+namespace marrow
+
+@derive(Copy)
+pub struct Numeric {
+    pub value: f64 = 0.0, pub lo: f64 = 0.0, pub hi: f64 = 0.0
+    pub step: f64 = 1.0, pub snap: f64 = 0.0, pub whole: bool = false
+}
+
+priv fn decimal_control(value: f64,lo: f64,hi: f64,step: f64,snap: f64) -> Option<Numeric> {
+    .Some(Numeric { value,lo,hi,step,snap })
+}
+
+priv fn whole_control(value: u64,lo: u64,hi: u64,step: f64,snap: f64) -> Option<Numeric> {
+    .Some(Numeric { value: value.to_f64(),lo: lo.to_f64(),hi: hi.to_f64(),step,snap,whole: true })
+}
+
+// About a millisecond per pixel; Shift selects ten-millisecond increments.
+priv fn frame_control(value: u64,lo: u64,hi: u64,rate: u64) -> Option<Numeric> {
+    whole_control(value,lo,hi,std.num.max(1.0,std.f64.round(rate.to_f64()/1000.0)),
+        std.num.max(1.0,std.f64.round(rate.to_f64()/100.0)))
+}
+
+priv fn kit_numeric(e: Editor,action: str) -> Option<Numeric> {
+    let d = e.beat
+    if action == "swing" || action == "velocity" || action == "shift" || action == "gate" {
+        if d.pattern >= e.p.patterns.len() { return .None }
+        let pat = e.p.patterns[d.pattern]
+        if action == "swing" { return decimal_control(pat.swing,50.0,75.0,0.1,1.0) }
+        let i = pat.note_index(d.pad,d.step)
+        if i == pat.notes.len() { return .None }
+        let n = pat.notes[i]
+        return match action {
+            "velocity" => whole_control(n.velocity,1,127,1.0,10.0),
+            "shift" => .Some(Numeric { value: n.shift.to_f64(),lo: -240.0,hi: 240.0,step: 1.0,snap: 30.0,whole: true }),
+            _ => whole_control(n.gate,0,15360,4.0,240.0)
+        }
+    }
+    if d.pad >= e.p.kit.pads.len() { return .None }
+    let pad = e.p.kit.pads[d.pad]
+    if pad.asset == 0 || pad.end <= pad.first { return .None }
+    for a in e.p.assets {
+        if a.id != pad.asset { continue }
+        return match action {
+            "first" => frame_control(pad.first,0,pad.end-1,a.rate),
+            "end" => frame_control(pad.end,pad.first+1,a.frames,a.rate),
+            "gain" => decimal_control(pad.gain,-90.0,24.0,0.1,1.0),
+            "pan" => decimal_control(pad.pan,-1.0,1.0,0.01,0.1),
+            "pitch" => decimal_control(pad.pitch,-24.0,24.0,0.1,1.0),
+            "speed" => decimal_control(pad.speed,0.25,4.0,0.01,0.25),
+            "attack" => whole_control(pad.attack,0,60000,1.0,10.0),
+            "decay" => whole_control(pad.decay,0,60000,1.0,10.0),
+            "choke" => whole_control(pad.choke,0,16,0.1,0.0),
+            _ => .None
+        }
+    }
+    .None
+}
+
+priv fn clip_numeric(p: Project,h: Hit) -> Option<Numeric> {
+    for c in p.clips {
+        if c.id != h.id { continue }
+        for a in p.assets {
+            if a.id != c.asset { continue }
+            let duration = p.duration(c)
+            let minimum = if c.markers.is_empty() { 0 } else { c.markers.len()+1 }
+            return match h.action {
+                "first" => frame_control(c.first,0,c.anchor(1).source-1,a.rate),
+                "end" => frame_control(c.end,c.anchor(c.markers.len()).source+1,a.frames,a.rate),
+                "target" => whole_control(duration,minimum,1000000000,4.0,240.0),
+                "gain" => decimal_control(c.gain,-90.0,24.0,0.1,1.0),
+                "pitch" => decimal_control(c.pitch,-24.0,24.0,0.1,1.0),
+                "attack" => whole_control(c.fade_in,0,duration,1.0,60.0),
+                "release" => whole_control(c.fade_out,0,duration,1.0,60.0),
+                _ => .None
+            }
+        }
+    }
+    .None
+}
+
+pub fn numeric(e: Editor,h: Hit) -> Option<Numeric> {
+    if h.action == "bpm" { return decimal_control(e.p.bpm,20.0,400.0,0.1,1.0) }
+    // Kit inspector buttons carry zero, not a pad index or an arrangement ID.
+    if e.beat.active { return kit_numeric(e,h.action) }
+    match h.action {
+        "master" => return decimal_control(e.p.master,-90.0,24.0,0.1,1.0),
+        "volume" | "trackPitch" | "pan" => {
+            for t in e.p.tracks {
+                if t.id != h.id { continue }
+                if h.action == "volume" { return decimal_control(t.gain,-90.0,24.0,0.1,1.0) }
+                if h.action == "trackPitch" { return decimal_control(t.pitch,-24.0,24.0,0.1,1.0) }
+                return decimal_control(t.pan,-1.0,1.0,0.01,0.1)
+            }
+        },
+        "tempo" => for a in e.p.assets {
+            if a.id == h.id { return decimal_control(a.tempo(),0.0,999.0,0.1,1.0) }
+        },
+        "cueFrame" => for a in e.p.assets {
+            if a.id != e.asset { continue }
+            for c in a.cues {
+                if c.id != h.id { continue }
+                let length = if c.end == 0 { 1 } else { c.end-c.first }
+                return frame_control(c.first,0,a.frames-length,a.rate)
+            }
+        },
+        "beatRepeats" => for b in e.p.blocks {
+            if b.id == h.id { return whole_control(b.repeats,1,128,0.2,4.0) }
+        },
+        "first" | "end" | "target" | "gain" | "pitch" | "attack" | "release" => return clip_numeric(e.p,h),
+        _ => ()
+    }
+    .None
+}
+
+priv fn set_kit_numeric(mut p: Project,d: BeatSession,action: str,v: f64) {
+    if action == "swing" { p.patterns[d.pattern].swing = v; return }
+    if action == "velocity" || action == "gate" || action == "shift" {
+        let i = p.patterns[d.pattern].note_index(d.pad,d.step)
+        match action {
+            "velocity" => p.patterns[d.pattern].notes[i].velocity = v.to_u64(),
+            "gate" => p.patterns[d.pattern].notes[i].gate = v.to_u64(),
+            _ => p.patterns[d.pattern].notes[i].shift = v.to_i64()
+        }
+        return
+    }
+    match action {
+        "first" => p.kit.pads[d.pad].first = v.to_u64(),
+        "end" => p.kit.pads[d.pad].end = v.to_u64(),
+        "gain" => p.kit.pads[d.pad].gain = v,
+        "pan" => p.kit.pads[d.pad].pan = v,
+        "pitch" => p.kit.pads[d.pad].pitch = v,
+        "speed" => p.kit.pads[d.pad].speed = v,
+        "attack" => p.kit.pads[d.pad].attack = v.to_u64(),
+        "decay" => p.kit.pads[d.pad].decay = v.to_u64(),
+        "choke" => p.kit.pads[d.pad].choke = v.to_u64(),
+        _ => ()
+    }
+}
+
+/// Apply only the document change. Reject stale hits and invalid typed values;
+/// gesture snapping, transport and history belong to the caller.
+pub fn set_numeric(mut e: Editor,h: Hit,value: f64) {
+    let .Some(control) = numeric(e,h) else { return }
+    if !std.f64.is_finite(value) || value < control.lo || value > control.hi { return }
+    let v = if control.whole { std.f64.round(value) } else { value }
+    if h.action == "bpm" { e.p.bpm = v; return }
+    if e.beat.active { set_kit_numeric(mut e.p,e.beat,h.action,v); return }
+    match h.action {
+        "master" => e.p.master = v,
+        "volume" | "trackPitch" | "pan" => for t in mut e.p.tracks {
+            if t.id != h.id { continue }
+            match h.action {
+                "volume" => t.gain = v,
+                "trackPitch" => t.pitch = v,
+                _ => t.pan = v
+            }
+        },
+        "tempo" => for a in mut e.p.assets { if a.id == h.id { a.bpm = v } },
+        "cueFrame" => for a in mut e.p.assets { if a.id == e.asset { a.move_cue(h.id,v.to_u64()) } },
+        "beatRepeats" => { let _ = change_beat_block(mut e.p,h.id,"beatRepeats",v.to_u64()) },
+        _ => for c in mut e.p.clips {
+            if c.id != h.id { continue }
+            match h.action {
+                "first" => c.first = v.to_u64(),
+                "end" => c.end = v.to_u64(),
+                "target" => if v != control.value { c.retime(v.to_u64()) },
+                "pitch" => { c.pitch = v; if v != 0.0 { c.preserve = true } },
+                "gain" => c.gain = v,
+                "attack" => c.fade_in = v.to_u64(),
+                "release" => c.fade_out = v.to_u64(),
+                _ => ()
+            }
+        }
+    }
+}

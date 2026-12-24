@@ -42,6 +42,16 @@ The same pad scheduling logic builds Kit preview, stems, arrangement and CLI ren
 
 Playback skips muted or solo-excluded unavailable voices but preserves their arrangement length. Both WAV writers still validate excluded audio. CLI regression tests check that output cannot replace project or recording targets through aliases. `fixtures/practice.json` is a manually playable cue, slip and swap example using the same local pulse fixture.
 
+## In-window controls
+
+`blood test value_edit_tests.blood` covers dragging, snapping, cancellation and undo. Test the actual macOS text editor and prompt keyboard routing in a logged-in desktop session:
+
+```sh
+testdir=$(mktemp -d)
+clang -Wall -Werror -fobjc-arc -framework AppKit -framework CoreGraphics tests/controls_test.m -o "$testdir/controls"
+"$testdir/controls"
+```
+
 ## Measured checks
 
 Apple M4 Pro, macOS 27.2.1, Apple Clang 21.0.0. Clean `git archive` build, Blood 0.0.20. No claim of hard realtime or listening quality.
