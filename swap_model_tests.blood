@@ -69,3 +69,23 @@ test "swap rejects invalid spans, rates and unavailable originals" {
     assert replacement(p, old, p.assets[1], 0, 1, false, false).is_none()
     assert swap_pitch(p, old, p.assets[1]).is_none()
 }
+
+test "A/B exchanges only the selected voice at the same position in the backing" {
+    provide { Device } {
+        let e = editor()
+        e.p.assets = [Asset { id: 5,hash: "a",path: "a",label: "A",frames: 1000,rate: 48000 },
+                      Asset { id: 6,hash: "b",path: "b",label: "B",frames: 1000,rate: 48000 }]
+        e.p.clips = [Clip { id: 7,track: 1,asset: 5,tick: 0,end: 1000 }, Clip { id: 8,track: 2,asset: 5,tick: 0,end: 1000 }]
+        e.pool.bank = [Sample { key: "a",data: Vec.filled<f32>(2000,0.25) },Sample { key: "b",data: Vec.filled<f32>(2000,-0.5) }]
+        let before = std.json.encode(e.p)
+        e.r = plan(e.p,e.pool.bank,false)
+        e.swap = Swap { ready: true, draft: Clip { id: 7,track: 1,asset: 6,tick: 0,end: 1000,target: 40 } }
+        switch_voice(mut e)
+        let _ = render(e.r,e.pool.bank,500,mut e.block)
+        assert e.block[0] == -0.25
+        e.swap.original = true
+        switch_voice(mut e)
+        let _ = render(e.r,e.pool.bank,500,mut e.block)
+        assert e.block[0] == 0.5 && std.json.encode(e.p) == before
+    }
+}

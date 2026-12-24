@@ -38,6 +38,8 @@ static void key(NSEvent *event) {
         case NSBackspaceCharacter: case NSDeleteCharacter: case NSDeleteFunctionKey: name = @"delete"; break;
         case NSCarriageReturnCharacter: case NSEnterCharacter: name = @"return"; break;
         case 27: name = @"escape"; break;
+        case NSUpArrowFunctionKey: name = @"up"; break;
+        case NSDownArrowFunctionKey: name = @"down"; break;
         case NSLeftArrowFunctionKey: name = @"left"; break;
         case NSRightArrowFunctionKey: name = @"right"; break;
         case NSTabCharacter: case NSBackTabCharacter: name = @"tab"; break;

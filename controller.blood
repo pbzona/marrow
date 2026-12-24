@@ -13,7 +13,7 @@ priv fn shortcut(key: str,mods: u64) -> str {
         if key == "right" { return if mods & 1 == 0 { "nextFrame" } else { "nextGrid" } }
     }
     match key {
-        "c" => "chop", "w" => "warp", "space" => "play", "return" | "escape" => "stop", "l" => "loop", "s" => "split", "delete" => "delete",
+        "b" => "swap", "c" => "chop", "w" => "warp", "space" => "play", "return" | "escape" => "stop", "l" => "loop", "s" => "split", "delete" => "delete",
         "=" | "+" => "in", "-" => "out", "tab" => "side", "g" => "snap", "left" => "left", "right" => "right", _ => ""
     }
 }
@@ -23,6 +23,7 @@ pub fn dispatch(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Discove
     e.pool.error = ""
     match cmd {
         "prevFrame" | "nextFrame" | "prevGrid" | "nextGrid" => nudge(mut e,cmd.starts_with("next"),cmd.ends_with("Grid")),
+        "swap" => enter_swap(mut e),
         "chop" => enter_chop(mut e),
         "warp" => if e.focus() != 0 { e.warp.source = !e.warp.source },
         "overview" => { let focus = e.focus(); e.warp.fit(focus) },
@@ -170,6 +171,10 @@ priv fn scroll(mut e: Editor,x: f64,y: f64,dx: f64,dy: f64,mods: u64) {
 
 pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
     let parts = text.split("\t")
+    if e.swap.active {
+        if text == "close" { leave_swap(mut e,false) }
+        else { swap_event(mut e,parts); return true }
+    }
     if e.chop.active {
         if text == "close" { leave_chop(mut e) }
         else { chop_event(mut e,parts); return true }

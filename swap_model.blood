@@ -25,7 +25,7 @@ priv fn swap_tempo(bpm: f64, tempo: f64) -> f64 {
 }
 
 /// Fit the candidate's native frames in [first, end) to the same timeline slot.
-pub fn replacement(p: Project, original: Clip, candidate: Asset, first: u64, end: u64, preserve: bool, match_key: bool) -> Option<Clip> {
+priv fn replacement(p: Project, original: Clip, candidate: Asset, first: u64, end: u64, preserve: bool, match_key: bool) -> Option<Clip> {
     if first >= end || end > candidate.frames || candidate.frames > 500000000 { return .None }
     if candidate.id == 0 || candidate.rate == 0 || candidate.rate > 768000 { return .None }
     if !(p.bpm >= 20.0 && p.bpm <= 400.0 && candidate.tempo() >= 0.0 && candidate.tempo() <= 999.0) { return .None }

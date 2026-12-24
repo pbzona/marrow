@@ -25,7 +25,7 @@ priv fn slip_message(c: Clip,delta: i64) -> str {
     "Slip  $sign$delta frames    •    In ${c.first}    Out ${c.end}    •    $sound    ⇧ free    Esc cancel"
 }
 
-pub fn nudge(mut e: Editor,right: bool,by_grid: bool) needs { Media,Device,std.sys.Clock } {
+priv fn nudge(mut e: Editor,right: bool,by_grid: bool) needs { Media,Device,std.sys.Clock } {
     let id = e.focus()
     if id == 0 { e.status = "Select a trimmed clip to slip"; return }
     if e.preview != 0 { e.rebuild() }

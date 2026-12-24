@@ -88,6 +88,43 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     assert e.chop.cue_cuts.len() == 3 && e.chop.cue_cuts[1] == 72000
     assert event(mut e,"key\tescape\t0")
     draw(mut e)
+    // A/B changes only the selected voice, not the document or undo chain.
+    e.p.assets[0].key = "D minor"
+    e.p.assets[1].key = "C minor"
+    let before_swap = std.json.encode(e.p)
+    let parked = e.tr.position
+    assert event(mut e,"key\tb\t0")
+    assert e.swap.active && e.swap.ready && e.swap.rows.len() == 3
+    assert e.tr.playing && e.r.right-e.r.left == 168000
+    assert event(mut e,"key\tright\t0")
+    assert e.swap.row == 1
+    draw(mut e)
+    assert event(mut e,"key\ttab\t0")
+    assert e.swap.original && e.r.voices[0].regions[0].first == 24000
+    assert event(mut e,"key\tescape\t0")
+    assert !e.swap.active && !e.tr.playing && e.tr.position == parked && std.json.encode(e.p) == before_swap
+    assert event(mut e,"key\tb\t0")
+    for i in 0..e.swap.rows.len() {
+        if e.swap.rows[i].index == 1 { swap_action(mut e,"pick",i); break }
+    }
+    assert e.swap.draft.asset == e.p.assets[1].id
+    assert e.r.voices[0].regions[0].slot == e.r.voices[1].regions[0].slot
+    assert event(mut e,"key\tk\t0")
+    assert e.swap.draft.pitch == 2.0 && e.swap.job != 0 && !e.swap.ready
+    let started = std.sys.Clock.now()
+    while e.swap.job != 0 && std.sys.Clock.now()-started < 10000000000 {
+        e.pump()
+        let _ = poll_swap(mut e)
+        std.sys.Clock.sleep(std.time.millis(2))
+    }
+    assert e.swap.ready && e.tr.playing && std.json.encode(e.p) == before_swap
+    draw(mut e)
+    assert event(mut e,"key\treturn\t0")
+    assert !e.swap.active && !e.tr.playing && e.p.clips[0].pitch == 2.0 && e.p.clips[0].target == 6720
+    assert e.p.clips[0].asset == e.p.assets[1].id && e.r.error == ""
+    assert event(mut e,"key\tz\t2")
+    assert std.json.encode(e.p) == before_swap && e.asset == e.p.clips[0].asset
+    draw(mut e)
     assert event(mut e,"down\t616\t100\t0")
     assert event(mut e,"key\ts\t0")
     assert e.p.clips.len() == 3

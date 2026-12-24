@@ -1,0 +1,184 @@
+namespace marrow
+
+// References are stable while the audition owns input and worker publication.
+@derive(Copy)
+pub struct Choice { pub index: u64, pub first: u64, pub end: u64, pub cue: u64 = 0 }
+
+pub struct Swap {
+    pub active: bool = false, pub clip: u64 = 0, pub voice: u64 = 0, pub bank_size: u64 = 0
+    pub rows: Vec<Choice> = [], pub row: u64 = 0, pub top: u64 = 0
+    pub draft: Clip = Clip { id: 0,asset: 0,track: 0,tick: 0,end: 1 }
+    pub preserve: bool = false, pub tune: bool = false, pub original: bool = false
+    pub ready: bool = false, pub job: u64 = 0, pub key: str = "", pub message: str = ""
+}
+
+pub fn swap_choices(p: Project,bank: Vec<Sample>,query: str,reference: u64) -> Vec<Choice> {
+    let rows: Vec<Choice> = []
+    for i in catalog(p,query,reference) {
+        let a = p.assets[i]
+        if find_sample(bank,a.hash) == bank.len() { continue }
+        if a.id != reference { rows.push(Choice { index: i,first: a.origin,end: a.frames }) }
+        for j in 0..a.cues.len() {
+            rows.push(Choice { index: i,first: a.cues[j].first,end: a.cue_end(j),cue: j+1 })
+        }
+    }
+    rows
+}
+
+// Only exchange the selected voice. Keep all other voices and the loop
+// phase intact, and never rewrite the document to audition a candidate.
+priv fn switch_voice(mut e: Editor) needs { Device } {
+    let original = e.p.clips[e.swap.clip]
+    let c = if e.swap.original || !e.swap.ready { original } else { e.swap.draft }
+    for a in e.p.assets {
+        if a.id != c.asset { continue }
+        let pieces = regions(e.p,c,a,e.pool.bank)
+        if pieces.is_empty() { e.swap.ready = false; e.swap.message = "Sample unavailable"; return }
+        e.r.voices[e.swap.voice].regions = move pieces
+        e.r.voices[e.swap.voice].stop = frame(c.tick,e.p.bpm,48000)+span(e.p,c,a)
+        if e.tr.playing {
+            e.cursor = Device.recue()
+            e.tr.sync(e.cursor)
+        }
+        return
+    }
+}
+
+priv fn finish_candidate(mut e: Editor) needs { Device } {
+    e.swap.ready = true
+    e.swap.message = ""
+    switch_voice(mut e)
+}
+
+pub fn poll_swap(mut e: Editor) -> bool needs { Device, Media } {
+    if e.swap.job == 0 { return false }
+    let bytes = Vec.filled<u8>(8192,0)
+    let n = Media.poll(e.swap.job,mut bytes)
+    if n == 0 { return false }
+    if n > 8192 || n < -8192 { Media.cancel(e.swap.job); e.swap.message = "Worker response too long" }
+    else if n < 0 { e.swap.message = utf8(bytes,(0-n).to_u64()) }
+    else if e.pool.read(utf8(bytes,n.to_u64()),e.swap.key).is_some() { finish_candidate(mut e) }
+    else { e.swap.message = e.pool.error.clone(); e.pool.error = "" }
+    e.swap.job = 0
+    return true
+}
+
+priv fn request_candidate(mut e: Editor) needs { Device, Media } {
+    if e.swap.job != 0 { Media.cancel(e.swap.job); e.swap.job = 0 }
+    e.swap.ready = false
+    e.swap.original = false
+    // Detach the temporary PCM before retiring it. For immediate rate
+    // changes we can switch straight to B without an intermediate reset.
+    if e.pool.bank.len() > e.swap.bank_size { switch_voice(mut e) }
+    // Discard only the previous temporary buffer, never project-owned PCM.
+    while e.pool.bank.len() > e.swap.bank_size { let _ = e.pool.bank.try_pop() }
+    let choice = e.swap.rows[e.swap.row]
+    let asset = e.p.assets[choice.index]
+    let .Some(draft) = replacement(e.p,e.p.clips[e.swap.clip],asset,choice.first,choice.end,e.swap.preserve,e.swap.tune) else {
+        switch_voice(mut e)
+        e.swap.message = "Cannot fit this selection"
+        return
+    }
+    e.swap.draft = move draft
+    if e.swap.preserve {
+        let seg = segment(e.p,e.swap.draft,asset,0)
+        let key = seg.key(e.swap.draft,asset)
+        if find_sample(e.pool.bank,key) == e.pool.bank.len() {
+            switch_voice(mut e)
+            e.swap.key = move key
+            e.swap.job = Media.job(asset.path,asset.hash,seg.first,seg.end,seg.stop-seg.start,e.swap.draft.pitch,0)
+            e.swap.message = if e.swap.job == 0 { "Worker unavailable" } else { "Preparing B • listening to A" }
+            return
+        }
+    }
+    finish_candidate(mut e)
+}
+
+pub fn enter_swap(mut e: Editor) needs { Device, Media } {
+    if e.preview != 0 { e.rebuild() }
+    if e.drag.action != "" || e.pending_warp || e.r.error != "" { e.status = "Finish the current edit first"; return }
+    let id = e.focus()
+    if id == 0 { e.status = "Select a clip to swap"; return }
+    let d = Swap { active: true, bank_size: e.pool.bank.len() }
+    for i in 0..e.p.clips.len() { if e.p.clips[i].id == id { d.clip = i; break } } else { return }
+    for i in 0..e.r.voices.len() { if e.r.voices[i].clip == id { d.voice = i; break } } else {
+        e.status = "Enable the clip and track before comparing samples"
+        return
+    }
+    let c = e.p.clips[d.clip]
+    d.rows = swap_choices(e.p,e.pool.bank,e.query,c.asset)
+    if d.rows.is_empty() { e.status = "No replacements • import another sample, add cues or clear the library filter"; return }
+    if !e.device { e.device = Device.start() == 1 }
+    if !e.device { e.status = "Cannot open CoreAudio output"; return }
+    e.tr.sync(Device.position())
+    e.parked = e.tr
+    let start = frame(c.tick,e.p.bpm,48000)
+    let stop = frame(c.tick+e.p.duration(c),e.p.bpm,48000)
+    if !e.p.looping || e.r.left >= stop || e.r.right <= start { e.r.left = start; e.r.right = stop }
+    if !e.tr.playing || e.tr.position < e.r.left || e.tr.position >= e.r.right { e.tr.seek(e.r.left) }
+    e.swap = move d
+    e.flush()
+    request_candidate(mut e)
+    e.tr.play(true)
+}
+
+pub fn leave_swap(mut e: Editor,accept: bool) needs { Device, Media, std.sys.Clock } {
+    if accept && (!e.swap.ready || e.swap.original) { return }
+    if e.swap.job != 0 { Media.cancel(e.swap.job) }
+    let d = std.mem.replace(mut e.swap,Swap {})
+    e.tr = e.parked
+    if accept && std.json.encode(e.p.clips[d.clip]) != std.json.encode(d.draft) {
+        let before = e.p.clone()
+        e.asset = d.draft.asset
+        e.p.clips[d.clip] = move d.draft
+        e.commit(before)
+        e.status = "Replacement applied • ⌘Z restores the original"
+    } else {
+        e.rebuild()
+        e.status = "Returned to original clip"
+    }
+    e.hits.clear()
+}
+
+priv fn swap_action(mut e: Editor,action: str,index: u64) needs { Device, Media, std.sys.Clock } {
+    match action {
+        "cancel" => { leave_swap(mut e,false); return },
+        "keep" => { leave_swap(mut e,true); return },
+        "compare" => { if e.swap.ready { e.swap.original = !e.swap.original; switch_voice(mut e) }; return },
+        "play" => { if e.tr.playing { e.tr.pause() } else { e.tr.play(true) }; e.flush(); return },
+        "prev" => e.swap.row = (e.swap.row+e.swap.rows.len()-1)%e.swap.rows.len(),
+        "next" => e.swap.row = (e.swap.row+1)%e.swap.rows.len(),
+        "pick" => if index < e.swap.rows.len() { e.swap.row = index },
+        "preserve" => { e.swap.preserve = !e.swap.preserve; if !e.swap.preserve { e.swap.tune = false } },
+        "tune" => { e.swap.tune = !e.swap.tune; if e.swap.tune { e.swap.preserve = true } },
+        _ => return
+    }
+    let count = swap_count(e.h)
+    if e.swap.row < e.swap.top { e.swap.top = e.swap.row }
+    if e.swap.row >= e.swap.top+count { e.swap.top = e.swap.row+1-count }
+    request_candidate(mut e)
+}
+
+pub fn swap_event(mut e: Editor,parts: Vec<str>) needs { Device, Media, std.sys.Clock } {
+    if parts.len() == 3 && (parts[0] == "key" || parts[0] == "repeat") {
+        if parts[2] != "0" { return }
+        let action = match parts[1] {
+            "escape" => "cancel", "return" => "keep", "tab" => "compare", "space" => "play",
+            "left" | "up" => "prev", "right" | "down" => "next", "p" => "preserve", "k" => "tune", _ => ""
+        }
+        if parts[0] == "repeat" && action != "next" && action != "prev" { return }
+        swap_action(mut e,action,0)
+    }
+    if parts.len() == 4 && parts[0] == "down" {
+        let x = std.num.parse_f64(parts[1]) ?? 0.0
+        let y = std.num.parse_f64(parts[2]) ?? 0.0
+        let h = Hit {}
+        for t in e.hits { if x >= t.x && x < t.x+t.w && y >= t.y && y < t.y+t.h { h = t.clone() } }
+        swap_action(mut e,h.action,h.id)
+    }
+    if parts.len() == 6 && parts[0] == "scroll" {
+        let dy = std.num.parse_i64(parts[5]) ?? 0
+        if dy > 0 && e.swap.top > 0 { e.swap.top -= 1 }
+        if dy < 0 && e.swap.top+swap_count(e.h) < e.swap.rows.len() { e.swap.top += 1 }
+    }
+}

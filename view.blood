@@ -95,8 +95,9 @@ priv fn toolbar(e: Editor,mut hits: Vec<Hit>) needs { Desktop, Device } {
     button(mut hits,sx+358.0,54.0,28.0,"−","out",0,false)
     button(mut hits,sx+390.0,54.0,28.0,"+","in",0,false)
     let name = if e.preview != 0 { "PREVIEW" } else { e.p.name.clone() }
-    label(sx+433.0,59.0,e.w-sx-670.0,if e.preview != 0 { MINT } else { DIM },name)
-    hit(mut hits,sx+433.0,54.0,e.w-sx-670.0,25.0,"name",0)
+    button(mut hits,sx+423.0,54.0,78.0,"Swap   B","swap",0,false)
+    label(sx+515.0,59.0,e.w-sx-745.0,if e.preview != 0 { MINT } else { DIM },name)
+    hit(mut hits,sx+515.0,54.0,e.w-sx-745.0,25.0,"name",0)
     label(e.w-224.0,59.0,220.0,if e.device { DIM } else { AMBER },if e.device { "CoreAudio • 48 kHz   ${Device.underruns()} underruns" } else { "No device • Space to retry" })
 }
 
@@ -309,7 +310,8 @@ pub fn draw(mut e: Editor) needs { Desktop, Device } {
     let hits: Vec<Hit> = []
     Desktop.begin()
     box(0.0,0.0,e.w,e.h,BG)
-    if e.chop.active { draw_chop(e,mut hits) }
+    if e.swap.active { draw_swap(e,mut hits) }
+    else if e.chop.active { draw_chop(e,mut hits) }
     else {
         toolbar(e,mut hits)
         library(e,mut hits)

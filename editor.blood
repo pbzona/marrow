@@ -6,6 +6,7 @@ pub struct Hit {
 }
 
 pub struct Editor {
+    pub swap: Swap = Swap {}
     pub cues: CueView = CueView {}
     pub chop: Chop = Chop {}
     pub p: Project, pub history: History = History {}, pub pool: Pool = Pool {}

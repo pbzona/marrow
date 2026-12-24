@@ -1,0 +1,76 @@
+namespace marrow
+
+priv fn swap_label(a: Asset,row: Choice) -> str {
+    if row.cue == 0 { a.label.clone() } else { "${a.cues[row.cue-1].name}   /   ${a.label}" }
+}
+
+priv fn swap_count(height: f64) -> u64 { ((height-200.0)/54.0).to_u64() }
+
+priv fn compare_wave(e: Editor,c: Clip,title: str,y: f64,h: f64,active: bool) needs { Desktop } {
+    let x: f64 = 370.0
+    let w = e.w-x-26.0
+    let tint = if active { MINT } else { DIM }
+    box(x,y,w,h,PANEL)
+    box(x,y,3.0,h,tint)
+    Desktop.text(x+15.0,y+9.0,w-36.0,15.0,tint,title)
+    for a in e.p.assets {
+        if a.id != c.asset { continue }
+        let slot = find_sample(e.pool.bank,a.hash)
+        let time = if c.preserve { "Preserve" } else if c.target > 0 { "Rate" } else { "Natural" }
+        label(x+15.0,y+33.0,w-26.0,DIM,"${a.tempo()} BPM   •   ${a.tonic()}   •   $time   ${c.pitch} st     |     ${c.first} – ${c.end} fr")
+        let left = x+16.0
+        let width = w-32.0
+        let start = frame(c.tick,e.p.bpm,48000)
+        let length = span(e.p,c,a)
+        if slot < e.pool.bank.len() {
+            clip_wave(e.pool.bank[slot],c,left,y+66.0,width,h-85.0,left,left+width,tint,false)
+        }
+        if e.tr.position >= start && e.tr.position < start+length {
+            box(left+width*(e.tr.position-start).to_f64()/length.to_f64(),y+53.0,2.0,h-63.0,AMBER)
+        }
+        break
+    }
+}
+
+pub fn draw_swap(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
+    let d = e.swap
+    let old = e.p.clips[d.clip]
+    let choice = d.rows[d.row]
+    let candidate = e.p.assets[choice.index]
+    let playing_a = d.original || !d.ready
+    box(0.0,0.0,e.w,68.0,PANEL)
+    Desktop.text(24.0,21.0,90.0,19.0,MINT,"SWAP")
+    label(120.0,27.0,315.0,FG,"${e.p.bpm} BPM     •     ${e.p.duration(old)} ticks     •     ${d.row+1} / ${d.rows.len()} candidates")
+    button(mut hits,e.w-651.0,21.0,90.0,if e.tr.playing { "Ⅱ  Pause" } else { "▶  Play" },"play",0,false)
+    if d.ready { button(mut hits,e.w-553.0,21.0,126.0,if playing_a { "Hear B     Tab" } else { "Hear A     Tab" },"compare",0,true) }
+    button(mut hits,e.w-264.0,21.0,108.0,"Cancel    Esc","cancel",0,false)
+    if !playing_a { button(mut hits,e.w-149.0,21.0,123.0,"Keep B    Return","keep",0,true) }
+    label(24.0,87.0,322.0,DIM,if e.query == "" { "LIBRARY    /    COMPATIBILITY" } else { "FILTER    /    ${e.query}" })
+    let stop = std.num.min(d.rows.len(),d.top+swap_count(e.h))
+    for i in d.top..stop {
+        let row = d.rows[i]
+        let a = e.p.assets[row.index]
+        let y = 111.0+54.0*(i-d.top).to_f64()
+        let selected = d.row == i
+        Desktop.rect(22.0,y,326.0,50.0,if selected { 0x274640 } else { PANEL },4.0)
+        let color = if row.cue == 0 { DIM } else { a.cues[row.cue-1].color }
+        box(22.0,y+4.0,3.0,42.0,color)
+        label(35.0,y+7.0,300.0,if selected { MINT } else { FG },swap_label(a,row))
+        let kind = if row.cue == 0 { "Downbeat" } else { "Cue" }
+        label(35.0,y+26.0,300.0,DIM,"$kind    •    ${a.tempo()} BPM    •    ${a.tonic()}")
+        hit(mut hits,22.0,y,326.0,50.0,"pick",i)
+    }
+    button(mut hits,22.0,e.h-69.0,153.0,"←  Previous","prev",0,false)
+    button(mut hits,183.0,e.h-69.0,165.0,"Next  →","next",0,false)
+    button(mut hits,370.0,82.0,126.0,"Preserve    P","preserve",0,d.preserve)
+    button(mut hits,504.0,82.0,130.0,"Match key    K","tune",0,d.tune)
+    let note = if d.message != "" { d.message.clone() } else if d.tune && swap_pitch(e.p,old,candidate).is_none() { "Unknown key • no shift" } else if d.preserve { "Pitch preserved" } else { "Rate match • pitch follows speed" }
+    label(649.0,87.0,e.w-680.0,if d.message == "" { DIM } else { AMBER },note)
+    let height = (e.h-220.0)/2.0
+    for a in e.p.assets {
+        if a.id == old.asset { compare_wave(e,old,"A    /    ${a.label}",122.0,height,playing_a) }
+    }
+    if d.draft.id != 0 { compare_wave(e,d.draft,"B    /    ${swap_label(candidate,choice)}",134.0+height,height,!playing_a) }
+    label(370.0,e.h-68.0,e.w-400.0,FG,"Arrows browse    •    Tab compares    •    Space pauses    •    Return keeps B    •    Esc restores A")
+    label(370.0,e.h-42.0,e.w-400.0,DIM,"Placement, length, gain and fades stay fixed. Source-specific warp pins are removed on replacement.")
+}
