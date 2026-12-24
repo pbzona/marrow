@@ -101,6 +101,16 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     assert event(mut e,"down\t48\t$row\t0")
     assert e.p.assets[0].cues[0].first == 24000 && e.p.assets[0].cues[0].end == 192000
     draw(mut e)
+    let quarter = 14.0+(e.w-28.0)/4.0
+    assert event(mut e,"pinch\t$half\t$wave_y\t0\t1")
+    assert e.cues.view.zoom == 2.0 && e.offset == 0.0
+    assert event(mut e,"down\t$half\t$wave_y\t1")
+    assert event(mut e,"drag\t$quarter\t$wave_y\t1")
+    draw(mut e)
+    assert event(mut e,"up\t$quarter\t$wave_y\t1")
+    assert e.p.assets[0].cues[1].first == 72000 && e.p.assets[0].cues[1].end == 96000
+    dispatch(mut e,"undo",0)
+    draw(mut e)
     assert event(mut e,"down\t$half\t$wave_y\t1")
     assert event(mut e,"up\t$half\t$wave_y\t1")
     assert e.p.assets[0].cues[1].first == 96000
@@ -133,6 +143,9 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     assert e.tr.playing && e.r.right-e.r.left == 168000
     assert event(mut e,"key\tright\t0")
     assert e.swap.row == 1
+    draw(mut e)
+    assert event(mut e,"scroll\t600\t200\t0\t0\t120")
+    assert e.swap.view.zoom == 2.0 && e.swap.row == 1
     draw(mut e)
     assert event(mut e,"key\ttab\t0")
     assert e.swap.original && e.r.voices[0].regions[0].first == 24000
@@ -204,8 +217,10 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     assert e.p.clips[0].markers.is_empty()
     assert event(mut e,"key\tz\t2")
     assert event(mut e,"scroll\t$center\t$y\t0\t0\t120")
-    assert e.warp.zoom == 2.0 && e.warp.local(center,e.w,1920) == 960
-    dispatch(mut e,"overview",0)
+    assert e.warp.view.zoom == 2.0 && e.warp.local(center,e.w,1920) == 960
+    let controls = e.bottom()+12.0
+    assert event(mut e,"down\t170\t$controls\t0")
+    assert e.warp.view.zoom == 1.0
     e.p.assets[0].bpm = 100.0
     let id = e.p.clips[0].id
     dispatch(mut e,"fit",id)
@@ -243,6 +258,20 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     let cue = e.tr.position
     assert event(mut e,"key\tc\t0")
     assert e.chop.active && e.chop.cuts.len() == 9
+    draw(mut e)
+    assert event(mut e,"scroll\t$center\t151\t0\t0\t120")
+    assert e.chop.view.zoom == 2.0 && e.chop.view.pan == 0.25
+    draw(mut e)
+    assert event(mut e,"down\t654\t98\t0")
+    assert e.chop.cuts[0] == 10000 && e.chop.cuts[8] == 30000
+    draw(mut e)
+    assert event(mut e,"down\t$center\t151\t0")
+    let dest = center+(e.w-64.0)/16.0
+    assert event(mut e,"up\t$dest\t151\t0")
+    assert e.chop.cuts[4] == 21250
+    assert event(mut e,"down\t525\t98\t0")
+    assert e.chop.view.zoom == 1.0 && e.chop.cuts[4] == 21250
+    assert event(mut e,"down\t170\t98\t0")
     draw(mut e)
     let divider = 32.0+(e.w-64.0)/8.0
     let shifted = divider+17.0

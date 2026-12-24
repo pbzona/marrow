@@ -24,6 +24,13 @@ blood build -o marrow
 
 Install **FFmpeg** (`brew install ffmpeg`) for pitch-preserving stretch, independent pitch shifting and the native smoke test. No FFmpeg is needed for basic editing, rate changes, playback or WAV export of unprocessed samples. No Python or Node runtime is needed by the editor. The optional Demucs CLI has its own Python and model dependencies.
 
+## Sample a few seconds of a song
+
+Point at a transient in **Source**, **Warp**, **Chop** or either **Swap** waveform. Pinch or scroll vertically to zoom there. Swipe horizontally or Shift-scroll to pan. The **‹ − All + ›** buttons pan half a screen, zoom out, reset the view, zoom in and pan right. Swap keeps A and B aligned. In the arrangement, pinch or ⌘-scroll to zoom and scroll to pan.
+
+- **Keep a sample:** Select the song in the library. Zoom in, then Shift-drag across the Source waveform in either direction to save a region. Click its chip to hear it, drag it to a track, or choose **Chop cue** to play just that region on pads.
+- **Try a phrase quickly:** Press **C**, choose a pad count, zoom and pan until the phrase fills the waveform, then click **Slice view**. That replaces the temporary cuts with equal slices of the visible interval. Zoom in again to fine-tune a gold divider. **All** changes only the view; **4 / 8 / 16** redivide the full input.
+
 ## Try slip, cues and swapping
 
 Open `fixtures/practice.json` and press Space. The top clip **Try me** plays the middle two beats of the existing pulse test signal over a quieter reference. Select it, then try these edits. Use Save As to keep your own copy.

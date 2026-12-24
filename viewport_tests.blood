@@ -1,0 +1,29 @@
+namespace marrow
+
+test "zoom keeps a transient fixed through frame detail on a twenty minute source" {
+    let frames: u64 = 1200*48000
+    let v = Viewport {}
+    for _ in 0..20 {
+        v.scroll(0.73,2.0,0.0)
+        assert v.position(0.73,frames) == 42048000
+    }
+    assert v.position(1.0,frames)-v.position(0.0,frames) < 500
+    v.scroll(0.5,1.0,-200000.0)
+    assert v.position(1.0,frames) == frames
+    v.scroll(0.5,1.0,200000.0)
+    assert v.position(0.0,frames) == 0
+}
+
+test "pan over a zoomed six minute song then slice and trigger just the visible phrase" {
+    let d = chop_plan(pad_project(),pad_bank(),5,0)
+    d.source.length = 360*48000
+    d.divide(8)
+    d.view.scroll(0.5,128.0,0.0)
+    d.view.scroll(0.5,1.0,-0.5)
+    d.slice_view()
+    assert d.cuts[0] == 8640000 && d.cuts[8] == 8775000
+    d.trigger(pad_project(),0,0)
+    assert d.current.first == 8640000 && d.current.end == 8656875
+    d.view = Viewport {}
+    assert d.cuts[0] == d.current.first
+}
