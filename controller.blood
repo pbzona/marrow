@@ -92,11 +92,21 @@ priv fn reconcile(mut e: Editor) {
     for c in e.p.clips { if c.id == id { e.asset = c.asset; break } }
 }
 
-priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64) needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
+// Resolve overlaps once for clips and pattern blocks. A double-click still
+// opens the block under the head, and modifier edits can reach clip edges.
+priv fn timeline_hit(e: Editor,x: f64,y: f64,mods: u64,double: bool) -> Hit {
     let h = Hit {}
     for target in e.hits {
-        if x >= target.x && x < target.x+target.w && y >= target.y && y < target.y+target.h { h = target.clone() }
+        if x < target.x || x >= target.x+target.w || y < target.y || y >= target.y+target.h { continue }
+        if target.action == "seekLine" && (x < e.origin() || h.action == "stretchR" || mods & 6 != 0 || double) { continue }
+        if target.action == "seekWarp" && mods & 4 != 0 { continue }
+        h = target.clone()
     }
+    move h
+}
+
+priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64,double: bool) needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
+    let h = timeline_hit(e,x,y,mods,double)
     e.drag = Hit {}
     e.dx = 0.0
     e.down_x = x
@@ -111,10 +121,23 @@ priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64) needs { Desktop, Dev
     if h.action.starts_with("cue") { cue_event(mut e,"down",h.action,h.id,x,y,mods); return }
     match h.action {
         "pin" => begin_pin(mut e,h.id,x,mods),
-        "clip" => {
-            if mods & 4 != 0 && e.preview != 0 { e.rebuild() }
+        "clip" | "stretchR" => {
+            if (mods & 6 != 0 || h.action == "stretchR") && e.preview != 0 { e.rebuild() }
             for c in e.p.clips {
                 if c.id != h.id { continue }
+                let px = e.x(c.tick)
+                let end = e.x(c.tick+e.p.duration(c))
+                let edge = std.num.min(9.0,(end-px)/2.0)
+                let left = x-px < edge
+                let right = end-x <= edge
+                if mods & 4 == 0 && (h.action == "stretchR" || (mods & 2 != 0 && (left || right))) {
+                    e.selected = [c.id]
+                    e.asset = c.asset
+                    e.beat.selected = 0
+                    e.drag = Hit { action: if h.action != "stretchR" && left { "stretchL" } else { "stretchR" },id: c.id }
+                    move_stretch(mut e,x,mods)
+                    return
+                }
                 if mods & 4 != 0 {
                     e.selected = [c.id]
                     e.asset = c.asset
@@ -127,8 +150,6 @@ priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64) needs { Desktop, Dev
                 if mods & 1 == 0 { e.selected.clear() }
                 e.selected.push(c.id)
                 if e.selected.len() == 1 { e.asset = c.asset }
-                let px = e.x(c.tick)
-                let end = e.x(c.tick+e.p.duration(c))
                 if x-px < 6.0 && end-px > 14.0 { h.action = "trimL" }
                 else if end-x < 6.0 && end-px > 14.0 { h.action = "trimR" }
                 else { e.dx = x-px }
@@ -137,12 +158,7 @@ priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64) needs { Desktop, Dev
         },
         "asset" => { e.asset = h.id; e.selected.clear(); e.drag = move h },
         "handle" => e.drag = move h,
-        "seek" => {
-            if e.preview != 0 { e.rebuild() }
-            let at = e.tick(x)
-            e.tr.seek(frame(at,e.p.bpm,48000))
-            e.flush()
-        },
+        "seek" | "seekLine" | "seekCount" | "seekWarp" => begin_playhead(mut e,h,x,mods),
         _ => dispatch(mut e,h.action,h.id)
     }
 }
@@ -189,6 +205,7 @@ priv fn scroll(mut e: Editor,x: f64,y: f64,dx: f64,dy: f64,mods: u64) {
 pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
     let parts = text.split("\t")
     if parts.is_empty() { return true }
+    if e.drag.action.starts_with("seek") && scrub_event(mut e,parts) { return true }
     let double = parts[0] == "double"
     if double { parts[0] = "down" }
     if navigation(mut e,parts) { return true }
@@ -204,8 +221,8 @@ pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery
         if text == "close" { leave_chop(mut e) }
         else { chop_event(mut e,parts); return true }
     }
-    if e.drag.action == "pin" || e.drag.action == "slip" {
-        if text == "close" || text == "resize" || text.starts_with("key\tescape") {
+    if e.drag.action == "pin" || e.drag.action == "slip" || e.drag.action.starts_with("stretch") {
+        if text == "close" || text == "resize" || text == "blur" || text.starts_with("key\tescape") {
             finish_draft(mut e,false)
             if text != "close" { return true }
         } else {
@@ -220,6 +237,7 @@ pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery
                         e.warp.preparing = false
                     }
                 }
+                else if e.drag.action.starts_with("stretch") { move_stretch(mut e,px,flags) }
                 else { move_pin(mut e,px,flags) }
                 if parts[0] == "up" { finish_draft(mut e,true) }
             }
@@ -255,7 +273,7 @@ pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery
         return true
     }
     match parts[0] {
-        "down" => pointer_down(mut e,x,y,mods),
+        "down" => pointer_down(mut e,x,y,mods,double),
         "up" => pointer_up(mut e,x,y),
         "drop" => if parts.len() >= 5 {
             e.flush()

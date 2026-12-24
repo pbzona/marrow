@@ -68,8 +68,7 @@ pub fn begin_pin(mut e: Editor,id: u64,x: f64,mods: u64) needs { Device, Media, 
         let duration = e.p.duration(c)
         let t = e.warp.local(x,e.w,duration)
         if mods & 2 != 0 {
-            e.tr.seek(frame(c.tick+t,e.p.bpm,48000))
-            e.flush()
+            begin_playhead(mut e,Hit { action: "seekWarp",id,x },x,mods)
             return
         }
         let index = closest(e.warp,c,x,e.w,duration)
@@ -111,6 +110,7 @@ pub fn move_pin(mut e: Editor,x: f64,mods: u64) {
 
 pub fn finish_draft(mut e: Editor,accept: bool) needs { Device, Media, std.sys.Clock } {
     let slipping = e.drag.action == "slip"
+    let stretching = e.drag.action.starts_with("stretch")
     let draft = std.mem.replace(mut e.warp.draft,Clip { id: 0, asset: 0, track: 0, tick: 0, end: 1 })
     e.drag = Hit {}
     let temporary = e.warp.auditioned
@@ -118,6 +118,7 @@ pub fn finish_draft(mut e: Editor,accept: bool) needs { Device, Media, std.sys.C
     e.warp.preparing = false
     e.warp.auditioned = false
     if !accept {
+        if stretching { e.status = "Stretch cancelled"; return }
         if temporary { e.pool.prepare(e.p,false) }
         if temporary || !draft.preserve { e.publish(); e.flush() }
         e.status = if slipping { "Slip cancelled" } else { "Warp cancelled" }
@@ -126,6 +127,7 @@ pub fn finish_draft(mut e: Editor,accept: bool) needs { Device, Media, std.sys.C
     for i in 0..e.p.clips.len() {
         if e.p.clips[i].id != draft.id { continue }
         if std.json.encode(e.p.clips[i]) == std.json.encode(draft) {
+            if stretching { e.status = "Length unchanged" }
             if temporary { e.pool.prepare(e.p,false); e.publish(); e.flush() }
             return
         }
@@ -133,6 +135,7 @@ pub fn finish_draft(mut e: Editor,accept: bool) needs { Device, Media, std.sys.C
         let offset = draft.first
         e.p.clips[i] = move draft
         commit_timing(mut e,before)
+        if stretching { e.status = "Stretched to ${beat_length(e.p.clips[i].target)} • ⌘Z to undo" }
         if slipping { e.status = "Slipped to frame $offset • ⌥ ← / → nudge one frame" }
         return
     }

@@ -1,0 +1,65 @@
+namespace marrow
+
+// Measure the length from the fixed edge, not from the song's downbeat.
+// Always retime the original so rounding a pin never accumulates over a drag.
+pub fn stretch_clip(c: Clip,duration: u64,change: f64,left: bool,grid: u64) -> Clip {
+    let wanted = duration.to_f64()+if left { -change } else { change }
+    if wanted <= 0.0 || wanted > EDIT_LIMIT.to_f64() { return c.clone() }
+    let length = snap((wanted+0.5).to_u64(),grid)
+    if length == duration || length <= c.markers.len() || length > EDIT_LIMIT { return c.clone() }
+    let next = c.clone()
+    if left {
+        let stop = c.tick+duration
+        if length > stop || stop-length > EDIT_LIMIT { return c.clone() }
+        next.tick = stop-length
+    }
+    if c.target == 0 { next.preserve = true }
+    next.retime(length)
+    next.fade_in = std.num.min(length,c.fade_in)
+    next.fade_out = std.num.min(length,c.fade_out)
+    move next
+}
+
+priv fn beat_length(duration: u64) -> str {
+    let beats = duration/960
+    if duration == 960 { return "1 beat" }
+    if duration%960 == 0 { return "$beats beats" }
+    let value = std.f64.round(duration.to_f64()*1000.0/960.0)/1000.0
+    "$value beats"
+}
+
+priv fn move_stretch(mut e: Editor,x: f64,mods: u64) {
+    let left = e.drag.action == "stretchL"
+    let grid: u64 = if mods & 1 != 0 { 0 } else { e.grid }
+    let delta = x-e.down_x
+    for c in e.p.clips {
+        if c.id != e.drag.id { continue }
+        let original = e.p.duration(c)
+        let draft = if std.f64.abs(delta) < 3.0 { c.clone() }
+            else { stretch_clip(c,original,delta*960.0/e.zoom,left,grid) }
+        let duration = e.p.duration(draft)
+        let mode = if draft.preserve || draft.target == 0 { "Preserve pitch" } else { "Rate" }
+        e.status = "Stretch   ${beat_length(duration)}  ·  $duration ticks  ·  $mode  ·  ⇧ free  ·  Esc cancel"
+        e.warp.draft = move draft
+        return
+    }
+}
+
+// Only the part of an actual right edge in view is a stretch handle. The
+// lower edge remains available for trim; a clipped-off edge is never a grip.
+priv fn stretch_grip(mut hits: Vec<Hit>,id: u64,right: f64,y: f64,width: f64,active: bool) needs { Desktop } {
+    let w = std.num.min(24.0,width-3.0)
+    Desktop.rect(right-w,y+7.0,w-2.0,18.0,if active { AMBER } else { BG },4.0)
+    Desktop.text(right-w+3.0,y+6.0,w-4.0,15.0,if active { BG } else { FG },"↔")
+    hit(mut hits,right-w,y+5.0,w,22.0,"stretchR",id)
+}
+
+priv fn stretch_guide(e: Editor) needs { Desktop } {
+    let c = e.warp.draft
+    let duration = e.p.duration(c)
+    let edge = e.x(if e.drag.action == "stretchL" { c.tick } else { c.tick+duration })
+    if edge >= e.origin() && edge <= e.w { box(edge-1.0,LANE_TOP,2.0,e.bottom()-LANE_TOP,AMBER) }
+    let x = std.num.clamp(edge-53.0,e.origin(),e.w-110.0)
+    Desktop.rect(x,85.0,106.0,25.0,AMBER,5.0)
+    label(x+9.0,90.0,91.0,BG,beat_length(duration))
+}

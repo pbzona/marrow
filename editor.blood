@@ -23,7 +23,7 @@ pub struct Editor {
     pub listing: Listing = Listing {}, pub free_drag: bool = false
     pub collapsed: bool = false, pub drag: Hit = Hit {}, pub dx: f64 = 0.0, pub down_x: f64 = 0.0, pub down_y: f64 = 0.0, pub mx: f64 = 0.0, pub my: f64 = 0.0
     pub warp: WarpView = WarpView {}, pub pending_warp: bool = false
-    pub navigator: Hit = Hit {}
+    pub navigator: Hit = Hit {}, pub scrub: Scrub = Scrub {}
     pub hits: Vec<Hit> = [], pub w: f64 = 0.0, pub h: f64 = 0.0
 }
 

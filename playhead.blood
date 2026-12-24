@@ -1,0 +1,62 @@
+namespace marrow
+
+// Ruler and count strip have absolute positions. Everywhere else the user
+// must actually drag: merely touching the line must not change the stop cue.
+@derive(Copy)
+pub struct Scrub {
+    pub before: Transport = Transport {}, pub offset: f64 = 0.0, pub moved: bool = false
+}
+
+priv fn drag_playhead(mut e: Editor,x: f64,mods: u64) needs { Device, Media } {
+    let kind = e.drag.action.clone()
+    if !e.scrub.moved {
+        if kind != "seek" && kind != "seekCount" && std.f64.abs(x-e.down_x) < 3.0 { return }
+        if e.preview != 0 { e.rebuild() }
+        e.tr.sync(Device.position())
+        e.scrub.before = e.tr
+        e.scrub.offset = e.offset
+        e.scrub.moved = true
+        e.tr.pause()
+    }
+    e.free_drag = mods & 1 != 0
+    let at = e.tick(std.num.clamp(x-e.dx,e.origin(),e.w))
+    if kind == "seekCount" {
+        let end = e.extent()
+        let fraction = std.num.clamp((x-e.drag.x)/e.drag.w,0.0,1.0)
+        at = (fraction*end.to_f64()+0.5).to_u64()
+        if !e.free_drag { at = std.num.min(end,snap(at,e.grid)) }
+        if e.x(at) < e.origin() || e.x(at) >= e.w { e.timeline_jump(at.to_f64()/end.to_f64()) }
+    } else if kind == "seekWarp" {
+        for c in e.p.clips {
+            if c.id != e.drag.id { continue }
+            at = c.tick+e.warp.local(std.num.clamp(x-e.dx,14.0,e.w-14.0),e.w,e.p.duration(c))
+            break
+        }
+    }
+    e.tr.seek(frame(at,e.p.bpm,48000))
+    e.flush()
+}
+
+priv fn begin_playhead(mut e: Editor,h: Hit,x: f64,mods: u64) needs { Device, Media } {
+    e.scrub = Scrub {}
+    e.drag = h.clone()
+    if h.action == "seekLine" || h.action == "seekWarp" { e.dx = x-(h.x+h.w/2.0) }
+    drag_playhead(mut e,x,mods)
+}
+
+priv fn scrub_event(mut e: Editor,parts: Vec<str>) -> bool needs { Device, Media } {
+    let cancel = parts[0] == "close" || parts[0] == "resize" || parts[0] == "blur" || (parts[0] == "key" && parts.len() >= 2 && parts[1] == "escape")
+    if !cancel {
+        if parts.len() < 4 || (parts[0] != "drag" && parts[0] != "up") { return true }
+        drag_playhead(mut e,std.num.parse_f64(parts[1]) ?? e.down_x,std.num.parse_u64(parts[3]) ?? 0)
+        if parts[0] != "up" { return true }
+    }
+    if e.scrub.moved {
+        if cancel { e.tr = e.scrub.before; e.offset = e.scrub.offset }
+        else if e.scrub.before.playing { e.tr.play(e.r.error == "" && e.r.length > 0) }
+        e.flush()
+    }
+    e.drag = Hit {}
+    e.scrub = Scrub {}
+    parts[0] != "close"
+}

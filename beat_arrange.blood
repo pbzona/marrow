@@ -151,12 +151,10 @@ pub fn beat_arrange_event(mut e: Editor,parts: Vec<str>) -> bool needs { Desktop
     let y = std.num.parse_f64(parts[2]) ?? 0.0
     let target = Hit {}
     if down {
-        for h in e.hits {
-            if x >= h.x && x < h.x+h.w && y >= h.y && y < h.y+h.h { target = h.clone() }
-        }
+        target = timeline_hit(e,x,y,std.num.parse_u64(parts[3]) ?? 0,parts[0] == "double")
         if !target.action.starts_with("beat") {
             match target.action {
-                "clip" | "asset" | "saved" | "seek" | "cueDrag" => e.beat.selected = 0,
+                "clip" | "asset" | "saved" | "cueDrag" => e.beat.selected = 0,
                 _ => ()
             }
             return false
