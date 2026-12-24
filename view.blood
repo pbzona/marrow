@@ -102,11 +102,11 @@ priv fn toolbar(e: Editor,mut hits: Vec<Hit>) needs { Desktop, Device } {
 
 priv fn library(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     if e.collapsed { return }
-    box(0.0,49.0,255.0,e.h-239.0,PANEL)
+    box(0.0,49.0,255.0,e.bottom()-49.0,PANEL)
     button(mut hits,9.0,55.0,62.0,"Library","tab",0,e.tab == 0)
     button(mut hits,75.0,55.0,83.0,"Discovery","tab",1,e.tab == 1)
     button(mut hits,162.0,55.0,83.0,"Bookmarks","tab",2,e.tab == 2)
-    let bottom = e.h-190.0
+    let bottom = e.bottom()
     let y: f64 = 122.0
     if e.tab == 0 {
         button(mut hits,9.0,87.0,156.0,if e.query == "" { "Search / filter…" } else { e.query.clone() },"filter",0,false)
@@ -160,7 +160,7 @@ priv fn library(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
 
 priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     let x = e.origin()
-    let bottom = e.h-190.0
+    let bottom = e.bottom()
     let l = e.x(e.p.left)
     let r = e.x(e.p.right)
     box(x,86.0,e.w-x,25.0,PANEL)
@@ -200,7 +200,8 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
             hit(mut hits,sx+j.to_f64()*35.0,y+59.0,35.0,25.0,action,t.id)
         }
         box(x,y+87.0,e.w-x,1.0,KEY)
-        for c in e.p.clips {
+        for original in e.p.clips {
+            let c = e.warp.show(original)
             if c.track != t.id { continue }
             let px = e.x(c.tick)
             let end = std.num.max(px+4.0,e.x(c.tick+e.p.duration(c)))
@@ -215,7 +216,7 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
                 if a.id != c.asset { continue }
                 label(a0+6.0,y+9.0,w-10.0,BG,"${a.label}    ${c.gain} dB")
                 let slot = find_sample(e.pool.bank,a.hash)
-                if slot < e.pool.bank.len() { wave(e.pool.bank[slot],c.first,c.end,px,y+29.0,end-px,46.0,x,e.w,BG) }
+                if slot < e.pool.bank.len() { clip_wave(e.pool.bank[slot],c,px,y+29.0,end-px,46.0,x,e.w,BG,false) }
             }
         }
         y += 88.0
@@ -229,12 +230,22 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
 }
 
 priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
-    let y = e.h-190.0
-    box(0.0,y,e.w,190.0,PANEL)
+    let y = e.bottom()
+    box(0.0,y,e.w,e.h-y,PANEL)
     let id = e.focus()
     for a in e.p.assets {
         if a.id != e.asset { continue }
-        label(14.0,y+8.0,e.w-640.0,FG,"${a.label}   •   ${a.rate} Hz   ${a.channels}ch   ${a.frames} fr    ${a.source}   ${a.path}")
+        if id != 0 { button(mut hits,14.0,y+3.0,78.0,"Warp   W","warp",id,e.warping()) }
+        if e.warping() {
+            button(mut hits,99.0,y+3.0,26.0,"−","wider",id,false)
+            button(mut hits,129.0,y+3.0,26.0,"+","closer",id,false)
+            button(mut hits,159.0,y+3.0,45.0,"All","overview",id,false)
+            button(mut hits,211.0,y+3.0,78.0,"Clear pins","unpin",id,false)
+            label(300.0,y+8.0,e.w-938.0,FG,a.label)
+        } else {
+            let start: f64 = if id == 0 { 14.0 } else { 102.0 }
+            label(start,y+8.0,e.w-start-637.0,FG,"${a.label}   •   ${a.rate} Hz   ${a.channels}ch   ${a.frames} fr    ${a.source}   ${a.path}")
+        }
         button(mut hits,e.w-630.0,y+3.0,109.0,"${a.tempo()} BPM","tempo",a.id,false)
         button(mut hits,e.w-517.0,y+3.0,105.0,"Key ${a.tonic()}","key",a.id,false)
         button(mut hits,e.w-408.0,y+3.0,76.0,"Tags","tags",a.id,false)
@@ -246,7 +257,7 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         box(14.0,y+35.0,w,78.0,BG)
         let slot = find_sample(e.pool.bank,a.hash)
         let scale = w/a.frames.to_f64()
-        if slot < e.pool.bank.len() {
+        if !e.warping() && slot < e.pool.bank.len() {
             wave(e.pool.bank[slot],0,a.frames,14.0,y+38.0,w,70.0,14.0,e.w-14.0,MINT)
             hit(mut hits,14.0,y+35.0,w,78.0,"origin",a.id)
             let px = 14.0+a.origin.to_f64()*scale
@@ -262,14 +273,19 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
             box(px,y+35.0,2.0,78.0,AMBER)
         }
         if id == 0 { label(14.0,y+127.0,e.w-30.0,DIM,"Drag to a lane • click waveform to set downbeat • ${a.tags}   ${a.source}") }
-        for c in e.p.clips {
-            if c.id != id || c.asset != a.id { continue }
+        for original in e.p.clips {
+            if original.id != id || original.asset != a.id { continue }
+            let c = e.warp.show(original)
+            if e.warping() {
+                if slot < e.pool.bank.len() { warp_lane(e,c,e.pool.bank[slot],mut hits) }
+            } else {
             box(14.0+c.first.to_f64()*scale,y+35.0,2.0,78.0,FG)
             box(14.0+c.end.to_f64()*scale-2.0,y+35.0,2.0,78.0,FG)
             let ratio = std.f64.round(1000.0*span(e.p,c,a).to_f64()*a.rate.to_f64()/48000.0/(c.end-c.first).to_f64())/1000.0
-            let row = y+121.0
             Desktop.rect(20.0,y+40.0,200.0,20.0,PANEL,3.0)
             label(24.0,y+42.0,193.0,FG,"×$ratio duration   •   ${span(e.p,c,a)} fr")
+            }
+            let row = e.h-69.0
             button(mut hits,14.0,row,114.0,"In ${c.first}","first",id,false)
             button(mut hits,132.0,row,119.0,"Out ${c.end}","end",id,false)
             button(mut hits,255.0,row,75.0,"Fit BPM","fit",id,true)
@@ -291,7 +307,13 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         button(mut hits,16.0,y+110.0,144.0,"Import audio    ⌘ I","import",0,true)
     }
     box(0.0,e.h-34.0,e.w,34.0,BG)
-    let msg = if e.pool.error != "" { e.pool.error.clone() } else if e.r.error != "" { e.r.error.clone() } else { e.status.clone() }
+    let msg = if e.drag.action == "pin" {
+        let c = e.warp.draft
+        let m = c.markers[e.warp.index]
+        let t = c.tick+m.tick
+        let timing = if c.preserve { "Preserve on release" } else { "Rate • live" }
+        "Source frame ${m.source}    →    ${t/3840+1}.${t/960%4+1} + ${t%960} ticks      $timing     •     ⇧ free    Esc cancel"
+    } else if e.pool.error != "" { e.pool.error.clone() } else if e.r.error != "" { e.r.error.clone() } else { e.status.clone() }
     label(14.0,e.h-25.0,e.w-253.0,if e.pool.error != "" || e.r.error != "" { AMBER } else { DIM },msg)
     if !e.pool.jobs.is_empty() { button(mut hits,e.w-232.0,e.h-30.0,220.0,"Processing ${e.pool.jobs.len()} • Cancel all","cancel",0,false) }
 }
@@ -299,6 +321,8 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
 pub fn draw(mut e: Editor) needs { Desktop, Device } {
     e.w = Desktop.width().to_f64()
     e.h = Desktop.height().to_f64()
+    let focus = e.focus()
+    if e.warp.owner != focus { e.warp.fit(focus) }
     let hits: Vec<Hit> = []
     Desktop.begin()
     box(0.0,0.0,e.w,e.h,BG)
@@ -308,4 +332,67 @@ pub fn draw(mut e: Editor) needs { Desktop, Device } {
     inspector(e,mut hits)
     Desktop.end()
     e.hits = move hits
+}
+
+// Arrangement and inspector share the same piecewise source projection.
+priv fn clip_wave(s: Sample,c: Clip,x: f64,y: f64,width: f64,h: f64,left: f64,right: f64,color: u64,detail: bool) needs { Desktop } {
+    if c.markers.is_empty() { wave(s,c.first,c.end,x,y,width,h,left,right,color); return }
+    let unit = width/c.target.to_f64()
+    for i in 0..=c.markers.len() {
+        let a = c.anchor(i)
+        let b = c.anchor(i+1)
+        let px = x+a.tick.to_f64()*unit
+        if px >= right { break }
+        let stop = x+b.tick.to_f64()*unit
+        if stop <= left { continue }
+        wave(s,a.source,b.source,px,y,stop-px,h,left,right,color)
+        if !detail && i > 0 && px >= left { box(px,y-4.0,2.0,h+8.0,FG) }
+    }
+}
+
+priv fn warp_lane(e: Editor,c: Clip,s: Sample,mut hits: Vec<Hit>) needs { Desktop } {
+    let top = e.bottom()+35.0
+    let w = e.w-28.0
+    let h = e.h-77.0-top
+    let duration = e.p.duration(c)
+    let x = e.warp.x(0,e.w,duration)
+    let width = w*e.warp.zoom
+    let unit = width/duration.to_f64()
+    box(14.0,top,w,h,BG)
+    hit(mut hits,14.0,top,w,h,"pin",c.id)
+    // LOD for long samples: never iterate over offscreen beats or draw
+    // hundreds of labels on top of one another.
+    let spacing: u64 = if e.grid == 0 { 240 } else { e.grid }
+    while spacing.to_f64()*unit < 12.0 { spacing *= 2 }
+    let from = c.tick + e.warp.local(14.0,e.w,duration)
+    let until = c.tick + e.warp.local(e.w-14.0,e.w,duration)
+    let t = ((from+spacing-1)/spacing)*spacing
+    while t <= until {
+        let px = e.warp.x(t-c.tick,e.w,duration)
+        let bar = t%3840 == 0
+        let beat = t%960 == 0
+        if px >= 14.0 && px <= e.w-15.0 {
+            box(px,top,1.0,h-19.0,if bar { 0x4a5866 } else if beat { 0x303945 } else { 0x222932 })
+            if (bar || (beat && 960.0*unit > 48.0)) && px < e.w-64.0 {
+                label(px+4.0,top+2.0,54.0,if bar { FG } else { DIM },"${t/3840+1}.${t/960%4+1}")
+            }
+        }
+        t += spacing
+    }
+    clip_wave(s,c,x,top+24.0,width,h-49.0,14.0,e.w-14.0,MINT,true)
+    for i in 0..c.markers.len() {
+        let px = e.warp.x(c.markers[i].tick,e.w,duration)
+        if px < 14.0 || px > e.w-14.0 { continue }
+        let tint = if e.drag.action == "pin" && e.warp.index == i { FG } else { AMBER }
+        box(px-1.0,top+8.0,2.0,h-28.0,tint)
+        Desktop.rect(px-6.0,top+2.0,12.0,13.0,tint,3.0)
+        box(px-2.0,top+5.0,1.0,7.0,BG)
+        box(px+1.0,top+5.0,1.0,7.0,BG)
+    }
+    let now = e.now()
+    if now >= from && now < until && e.preview == 0 {
+        box(e.warp.x(now-c.tick,e.w,duration),top,1.5,h-20.0,0xff806e)
+    }
+    label(20.0,top+h-18.0,w-185.0,DIM,"Click to pin  ·  Drag to stretch  ·  ⇧ Free  ·  ⌥ Remove  ·  ⌘ Seek  ·  Scroll to zoom  ·  W Source")
+    label(e.w-174.0,top+h-18.0,154.0,AMBER,"${c.markers.len()} pins    ${std.f64.round(e.warp.zoom*10.0)/10.0}× zoom")
 }

@@ -14,6 +14,7 @@ pub struct Editor {
     pub grid: u64 = 960, pub zoom: f64 = 52.0, pub offset: f64 = 0.0, pub top: u64 = 0
     pub tab: u64 = 0, pub query: str = "", pub search: Search = Search {}, pub term: str = "", pub skip: u64 = 0
     pub collapsed: bool = false, pub drag: Hit = Hit {}, pub dx: f64 = 0.0, pub down_x: f64 = 0.0, pub down_y: f64 = 0.0, pub mx: f64 = 0.0, pub my: f64 = 0.0
+    pub warp: WarpView = WarpView {}, pub resume_warp: bool = false
     pub hits: Vec<Hit> = [], pub w: f64 = 0.0, pub h: f64 = 0.0
 }
 
@@ -23,8 +24,13 @@ pub fn Editor.origin(e: Editor) -> f64 { e.side() + 152.0 }
 pub fn Editor.x(e: Editor,t: u64) -> f64 { e.origin() + t.to_f64() * e.zoom / 960.0 - e.offset }
 pub fn Editor.tick(e: Editor,x: f64) -> u64 { snap((std.num.max<f64>(0.0,x-e.origin()+e.offset)*960.0/e.zoom+0.5).to_u64(),e.grid) }
 pub fn Editor.now(e: Editor) -> u64 { ticks(e.tr.position,e.p.bpm,48000) }
+pub fn Editor.warping(e: Editor) -> bool { e.focus() != 0 && !e.warp.source }
+pub fn Editor.bottom(e: Editor) -> f64 {
+    e.h - if e.warping() { std.num.clamp(e.h*0.31,204.0,320.0) } else { 190.0 }
+}
+
 pub fn Editor.lane(e: Editor,y: f64) -> u64 {
-    if y < 112.0 || y >= e.h - 190.0 { return 0 }
+    if y < 112.0 || y >= e.bottom() { return 0 }
     let i = e.top + ((y-112.0)/88.0).to_u64()
     if i < e.p.tracks.len() { e.p.tracks[i].id } else { 0 }
 }
@@ -37,6 +43,7 @@ pub fn Editor.flush(mut e: Editor) needs { Device } {
 }
 
 pub fn Editor.rebuild(mut e: Editor) needs { Device, Media } {
+    e.resume_warp = false
     if e.preview != 0 { e.tr = e.parked; e.tr.pause() }
     e.preview = 0
     e.pool.prepare(e.p,true)

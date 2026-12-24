@@ -57,10 +57,42 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     assert e.r.voices.len() == 1
     dispatch(mut e,"mute",1)
     dispatch(mut e,"solo",2)
+    // Pin a transient, stretch it, cancel a second drag, then exercise
+    // remove, undo and redo. Replay actual hit targets, not just commands.
+    assert event(mut e,"down\t550\t150\t0")
+    assert event(mut e,"up\t550\t150\t0")
+    draw(mut e)
+    let center = e.w/2.0
+    let px = 14.0+(e.w-28.0)*0.25
+    let y = e.bottom()+69.0
+    assert event(mut e,"down\t$px\t$y\t0")
+    assert event(mut e,"drag\t$center\t$y\t0")
+    assert e.warp.draft.markers[0].tick == 960
+    assert e.p.clips[0].markers.is_empty() && e.r.voices[0].regions[0].stop == 72000
+    draw(mut e)
+    assert event(mut e,"up\t$center\t$y\t0")
+    assert e.p.clips[0].markers[0].source == 36000
+    assert event(mut e,"key\tz\t2")
+    assert e.p.clips[0].markers.is_empty()
+    assert event(mut e,"key\tz\t3")
+    assert e.focus() == e.p.clips[0].id
+    draw(mut e)
+    assert event(mut e,"down\t$center\t$y\t0")
+    assert event(mut e,"drag\t$px\t$y\t1")
+    assert e.warp.draft.markers[0].tick == 480
+    assert event(mut e,"key\tescape\t0")
+    assert e.p.clips[0].markers[0].tick == 960 && e.r.voices[0].regions[0].stop == 72000
+    assert event(mut e,"down\t$center\t$y\t4")
+    assert e.p.clips[0].markers.is_empty()
+    assert event(mut e,"key\tz\t2")
+    assert event(mut e,"scroll\t$center\t$y\t0\t0\t120")
+    assert e.warp.zoom == 2.0 && e.warp.local(center,e.w,1920) == 960
+    dispatch(mut e,"overview",0)
     e.p.assets[0].bpm = 100.0
     let id = e.p.clips[0].id
     dispatch(mut e,"fit",id)
     assert e.p.clips[0].preserve && e.p.clips[0].target == 1600
+    assert e.p.clips[0].markers[0].tick == 800
     e.p.clips[0].pitch = 2.0
     e.rebuild()
     let since = std.sys.Clock.now()
@@ -85,6 +117,9 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     }
     e.rebuild()
     assert e.pool.error == "" && e.r.error == ""
+    assert e.r.voices[0].regions.len() == 2
+    e.selected = [id]
+    e.asset = e.p.clips[0].asset
     e.tr.seek(96000)
     assert (bounce(e.r,e.pool.bank,std.path.join(root,"mix.wav"),{ _ => true }) ?? "error") == ""
     dispatch(mut e,"loop",0)

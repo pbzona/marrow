@@ -1,0 +1,133 @@
+namespace marrow
+
+// Pan is a fraction of the full clip, not a pixel offset. A drag owns a
+// single draft: the document, history and recovery writer see no half edits.
+pub struct WarpView {
+    pub source: bool = false
+    pub owner: u64 = 0, pub zoom: f64 = 1.0, pub pan: f64 = 0.0
+    pub draft: Clip = Clip { id: 0, asset: 0, track: 0, tick: 0, end: 1 }
+    pub index: u64 = 0, pub offset: f64 = 0.0, pub moved: bool = false
+}
+
+pub fn WarpView.show(w: WarpView,c: Clip) -> view Clip {
+    if c.id == w.draft.id { w.draft } else { c }
+}
+
+pub fn WarpView.fit(mut w: WarpView,id: u64) {
+    w.owner = id
+    w.zoom = 1.0
+    w.pan = 0.0
+}
+
+pub fn WarpView.scroll(mut w: WarpView,at: f64,scale: f64,delta: f64) {
+    let fixed = w.pan + at/w.zoom
+    w.zoom = std.num.clamp(w.zoom*scale,1.0,256.0)
+    w.pan = std.num.clamp(fixed-(at+delta)/w.zoom,0.0,1.0-1.0/w.zoom)
+}
+
+pub fn WarpView.local(w: WarpView,x: f64,width: f64,duration: u64) -> u64 {
+    let fraction = std.num.clamp(w.pan+(x-14.0)/((width-28.0)*w.zoom),0.0,1.0)
+    (fraction*duration.to_f64()+0.5).to_u64()
+}
+
+pub fn WarpView.x(w: WarpView,tick: u64,width: f64,duration: u64) -> f64 {
+    14.0+(tick.to_f64()/duration.to_f64()-w.pan)*(width-28.0)*w.zoom
+}
+
+priv fn closest(w: WarpView,c: Clip,x: f64,width: f64,duration: u64) -> u64 {
+    let distance: f64 = 8.0
+    let found = c.markers.len()
+    for i in 0..c.markers.len() {
+        let d = std.f64.abs(w.x(c.markers[i].tick,width,duration)-x)
+        if d < distance { distance = d; found = i }
+    }
+    found
+}
+
+// Update one live voice without resetting the audio ring or publishing a
+// document edit. During Preserve gestures the previous mix keeps playing.
+priv fn audition_pin(mut e: Editor,initial: bool) {
+    let c = e.warp.draft
+    if c.preserve || e.preview != 0 { return }
+    let i = e.warp.index
+    for voice in mut e.r.voices {
+        if voice.clip != c.id { continue }
+        if initial {
+            for a in e.p.assets {
+                if a.id != c.asset { continue }
+                voice.regions = regions(e.p,c,a,e.pool.bank)
+                voice.stop = frame(c.tick+c.target,e.p.bpm,48000)
+            }
+        } else {
+            let boundary = frame(c.tick+c.markers[i].tick,e.p.bpm,48000)
+            voice.regions[i].stop = boundary
+            voice.regions[i+1].start = boundary
+        }
+        return
+    }
+}
+
+pub fn begin_pin(mut e: Editor,id: u64,x: f64,mods: u64) needs { Device, Media, std.sys.Clock } {
+    if e.preview != 0 { e.rebuild() }
+    for k in 0..e.p.clips.len() {
+        if e.p.clips[k].id != id { continue }
+        let c = e.p.clips[k].clone()
+        let duration = e.p.duration(c)
+        let t = e.warp.local(x,e.w,duration)
+        if mods & 2 != 0 {
+            e.tr.seek(frame(c.tick+t,e.p.bpm,48000))
+            e.flush()
+            return
+        }
+        let index = closest(e.warp,c,x,e.w,duration)
+        if mods & 4 != 0 {
+            if index < c.markers.len() {
+                let before = e.p.clone()
+                let _ = e.p.clips[k].markers.try_remove(index)
+                e.commit(before)
+            }
+            return
+        }
+        if index == c.markers.len() {
+            let .Some(pin) = c.pin(t,duration) else { e.status = "Choose a point inside the clip, between pins"; return }
+            index = pin
+        }
+        e.warp.index = index
+        e.warp.offset = x-e.warp.x(c.markers[index].tick,e.w,duration)
+        e.warp.moved = false
+        e.warp.draft = move c
+        e.drag = Hit { action: "pin",id }
+        audition_pin(mut e,true)
+        return
+    }
+}
+
+pub fn move_pin(mut e: Editor,x: f64,mods: u64) {
+    if !e.warp.moved && std.f64.abs(x-e.down_x) < 3.0 { return }
+    e.warp.moved = true
+    let t = e.warp.local(x-e.warp.offset,e.w,e.warp.draft.target)
+    let grid = if mods & 1 == 0 { e.grid } else { 0 }
+    e.warp.draft.slide(e.warp.index,t,grid)
+    audition_pin(mut e,false)
+}
+
+pub fn finish_pin(mut e: Editor,accept: bool) needs { Device, Media, std.sys.Clock } {
+    let draft = std.mem.replace(mut e.warp.draft,Clip { id: 0, asset: 0, track: 0, tick: 0, end: 1 })
+    e.drag = Hit {}
+    if !accept {
+        e.r = plan(e.p,e.pool.bank,e.p.looping)
+        e.flush()
+        e.status = "Warp cancelled"
+        return
+    }
+    for i in 0..e.p.clips.len() {
+        if e.p.clips[i].id != draft.id { continue }
+        let before = e.p.clone()
+        e.p.clips[i] = move draft
+        let playing = e.tr.playing
+        e.commit(before)
+        if playing && !e.tr.playing && !e.pool.jobs.is_empty() { e.resume_warp = true }
+        e.status = "Warp saved to clip • ⌥ click a pin to remove it"
+        return
+    }
+}

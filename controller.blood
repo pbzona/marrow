@@ -9,7 +9,7 @@ priv fn shortcut(key: str,mods: u64) -> str {
         }
     }
     match key {
-        "space" => "play", "return" | "escape" => "stop", "l" => "loop", "s" => "split", "delete" => "delete",
+        "w" => "warp", "space" => "play", "return" | "escape" => "stop", "l" => "loop", "s" => "split", "delete" => "delete",
         "=" | "+" => "in", "-" => "out", "tab" => "side", "g" => "snap", "left" => "left", "right" => "right", _ => ""
     }
 }
@@ -17,7 +17,12 @@ priv fn shortcut(key: str,mods: u64) -> str {
 pub fn dispatch(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
     if cmd == "" { return }
     e.pool.error = ""
+    if cmd == "stop" || cmd == "play" || cmd == "cancel" || cmd == "preview" || cmd == "listen" || cmd == "export" || cmd == "range" { e.resume_warp = false }
     match cmd {
+        "warp" => if e.focus() != 0 { e.warp.source = !e.warp.source },
+        "overview" => { let focus = e.focus(); e.warp.fit(focus) },
+        "closer" => e.warp.scroll(0.5,2.0,0.0),
+        "wider" => e.warp.scroll(0.5,0.5,0.0),
         "play" => e.play(),
         "stop" => { if e.preview != 0 { e.rebuild(); e.status = "Returned to arrangement" } else { e.tr.stop(); e.flush() } },
         "preview" | "listen" => e.listen(cmd == "listen"),
@@ -41,8 +46,9 @@ pub fn dispatch(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Discove
         "undo" | "redo" => {
             let ok = if cmd == "undo" { e.history.undo(mut e.p) } else { e.history.redo(mut e.p) }
             if ok {
-                e.selected.clear()
-                e.asset = if e.p.assets.is_empty() { 0 } else { e.p.assets[0].id }
+                let found = false
+                for a in e.p.assets { if a.id == e.asset { found = true } }
+                if !found { e.asset = if e.p.assets.is_empty() { 0 } else { e.p.assets[0].id } }
                 e.mark()
                 e.rebuild()
             }
@@ -56,7 +62,15 @@ pub fn dispatch(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Discove
             edit_command(mut e,cmd,id)
         }
     }
+    reconcile(mut e)
     e.top = std.num.min(e.top,e.p.tracks.len()-1)
+}
+
+// Keep the inspector on the same sample through history and clipboard edits.
+priv fn reconcile(mut e: Editor) {
+    e.selected.retain { id => e.p.clips.any { c => c.id == id } }
+    let id = e.focus()
+    for c in e.p.clips { if c.id == id { e.asset = c.asset; break } }
 }
 
 priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64) needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
@@ -69,10 +83,11 @@ priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64) needs { Desktop, Dev
     e.down_x = x
     e.down_y = y
     match h.action {
+        "pin" => begin_pin(mut e,h.id,x,mods),
         "clip" => {
             for c in e.p.clips {
                 if c.id != h.id { continue }
-                if mods & 1 != 0 && e.selected.contains(c.id) { e.selected.retain { key => key != c.id }; return }
+                if mods & 1 != 0 && e.selected.contains(c.id) { e.selected.retain { key => key != c.id }; reconcile(mut e); return }
                 if mods & 1 == 0 { e.selected.clear() }
                 e.selected.push(c.id)
                 if e.selected.len() == 1 { e.asset = c.asset }
@@ -124,8 +139,12 @@ priv fn pointer_up(mut e: Editor,x: f64,y: f64) needs { Media, Device, std.sys.C
     e.commit(before)
 }
 
-priv fn scroll(mut e: Editor,x: f64,dx: f64,dy: f64,mods: u64) {
-    if x < e.side() {
+priv fn scroll(mut e: Editor,x: f64,y: f64,dx: f64,dy: f64,mods: u64) {
+    if e.warping() && y >= e.bottom()+35.0 && y < e.h-77.0 {
+        let at = std.num.clamp((x-14.0)/(e.w-28.0),0.0,1.0)
+        let scale = std.f64.pow(2.0,std.num.clamp(dy/120.0,-1.0,1.0))
+        e.warp.scroll(at,scale,dx/(e.w-28.0))
+    } else if x < e.side() {
         let n = if e.tab == 0 { catalog(e.p,e.query,e.asset).len() } else if e.tab == 1 { e.search.results.len() } else { e.p.bookmarks.len() }
         if dy < 0.0 && e.skip+1 < n { e.skip += 1 }
         if dy > 0.0 && e.skip > 0 { e.skip -= 1 }
@@ -140,6 +159,18 @@ priv fn scroll(mut e: Editor,x: f64,dx: f64,dy: f64,mods: u64) {
 
 pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
     let parts = text.split("\t")
+    if e.drag.action == "pin" {
+        if text == "close" || text == "resize" || text.starts_with("key\tescape") {
+            finish_pin(mut e,false)
+            if text != "close" { return true }
+        } else {
+            if parts.len() >= 4 && (parts[0] == "drag" || parts[0] == "up") {
+                move_pin(mut e,std.num.parse_f64(parts[1]) ?? e.down_x,std.num.parse_u64(parts[3]) ?? 0)
+                if parts[0] == "up" { finish_pin(mut e,true) }
+            }
+            return true
+        }
+    }
     if text == "close" { e.flush(); return !discard_ok(e) }
     if parts.len() == 3 && parts[0] == "key" { dispatch(mut e,shortcut(parts[1],std.num.parse_u64(parts[2]) ?? 0),0) }
     if parts.len() < 4 { return true }
@@ -157,7 +188,7 @@ pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery
             let t = e.tick(x)
             import_files(mut e,parts[4],lane,t)
         },
-        "scroll" => if parts.len() == 6 { scroll(mut e,x,std.num.parse_f64(parts[4]) ?? 0.0,std.num.parse_f64(parts[5]) ?? 0.0,mods) },
+        "scroll" => if parts.len() == 6 { scroll(mut e,x,y,std.num.parse_f64(parts[4]) ?? 0.0,std.num.parse_f64(parts[5]) ?? 0.0,mods) },
         _ => ()
     }
     true

@@ -66,6 +66,7 @@ priv fn clip_command(mut e: Editor,cmd: str,id: u64) needs { Desktop } {
             if a.id != c.asset { continue }
             let duration = e.p.duration(c)
             match cmd {
+                "unpin" => c.markers.clear(),
                 "first" => c.first = integer("In • source frame",c.first,0,c.anchor(1).source-1),
                 "end" => c.end = integer("Out • exclusive source frame",c.end,c.anchor(c.markers.len()).source+1,a.frames),
                 "target" => {
