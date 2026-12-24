@@ -128,9 +128,16 @@ pub fn Pool.cancel(mut pool: Pool) needs { Media } {
 }
 
 pub fn Pool.update(mut pool: Pool,mut p: Project) -> bool needs { Media } {
+    pool.poll_ready(mut p,false)
+}
+
+// During a drag, only publish temporary PCM. Analysis and stem registration
+// must not change the document under the draft or its history snapshot.
+pub fn Pool.poll_ready(mut pool: Pool,mut p: Project,stretch_only: bool) -> bool needs { Media } {
     if pool.jobs.is_empty() { return false }
     let bytes = Vec.filled<u8>(8192,0)
     for i in 0..pool.jobs.len() {
+        if stretch_only && pool.jobs[i].kind != 0 { continue }
         let n = Media.poll(pool.jobs[i].id,mut bytes)
         if n == 0 { continue }
         let .Some(j) = pool.jobs.try_remove(i) else { return false }

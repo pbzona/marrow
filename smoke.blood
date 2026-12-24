@@ -277,6 +277,27 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
         std.sys.Clock.sleep(std.time.millis(2))
     }
     assert e.tr.playing && !e.pending_warp && e.r.voices[0].regions[0].stop == 58000
+    // Hold a Preserve slip until its real worker result is audible, then
+    // cancel. The document and the old rendered intervals stay available.
+    let committed = std.json.encode(e.p)
+    let slot = e.r.voices[0].regions[0].slot
+    let key = e.pool.bank[slot].key.clone()
+    e.tr.seek(48000)
+    e.flush()
+    e.pump()
+    draw(mut e)
+    assert event(mut e,"down\t550\t150\t4")
+    assert event(mut e,"drag\t575\t150\t5")
+    assert e.warp.slip_due != 0 && e.pool.jobs.is_empty()
+    let start_slip = std.sys.Clock.now()
+    while (e.warp.slip_due != 0 || e.warp.preparing) && std.sys.Clock.now()-start_slip < 5000000000 {
+        e.pump()
+        let _ = poll_slip(mut e,std.sys.Clock.now())
+        std.sys.Clock.sleep(std.time.millis(4))
+    }
+    assert e.tr.playing && e.pool.bank[e.r.voices[0].regions[0].slot].key != key
+    assert event(mut e,"key\tescape\t0")
+    assert std.json.encode(e.p) == committed && e.pool.bank[e.r.voices[0].regions[0].slot].key == key
     dispatch(mut e,"stop",0)
     e.tr.seek(96000)
     assert (bounce(e.r,e.pool.bank,std.path.join(root,"mix.wav"),{ _ => true }) ?? "error") == ""

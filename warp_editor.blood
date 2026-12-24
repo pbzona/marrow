@@ -4,6 +4,7 @@ namespace marrow
 // single draft: the document, history and recovery writer see no half edits.
 pub struct WarpView {
     pub source: bool = false
+    pub slip_due: u64 = 0, pub preparing: bool = false, pub auditioned: bool = false
     pub owner: u64 = 0, pub zoom: f64 = 1.0, pub pan: f64 = 0.0
     pub draft: Clip = Clip { id: 0, asset: 0, track: 0, tick: 0, end: 1 }
     pub index: u64 = 0, pub offset: f64 = 0.0, pub moved: bool = false
@@ -120,14 +121,22 @@ pub fn finish_draft(mut e: Editor,accept: bool) needs { Device, Media, std.sys.C
     let slipping = e.drag.action == "slip"
     let draft = std.mem.replace(mut e.warp.draft,Clip { id: 0, asset: 0, track: 0, tick: 0, end: 1 })
     e.drag = Hit {}
+    let temporary = e.warp.auditioned
+    e.warp.slip_due = 0
+    e.warp.preparing = false
+    e.warp.auditioned = false
     if !accept {
-        if !draft.preserve { e.publish(); e.flush() }
+        if temporary { e.pool.prepare(e.p,false) }
+        if temporary || !draft.preserve { e.publish(); e.flush() }
         e.status = if slipping { "Slip cancelled" } else { "Warp cancelled" }
         return
     }
     for i in 0..e.p.clips.len() {
         if e.p.clips[i].id != draft.id { continue }
-        if std.json.encode(e.p.clips[i]) == std.json.encode(draft) { return }
+        if std.json.encode(e.p.clips[i]) == std.json.encode(draft) {
+            if temporary { e.pool.prepare(e.p,false); e.publish(); e.flush() }
+            return
+        }
         let before = e.p.clone()
         let offset = draft.first
         e.p.clips[i] = move draft

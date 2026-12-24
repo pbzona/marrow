@@ -54,6 +54,7 @@ priv fn run_editor() needs { Desktop, Device, Media, Discovery, std.sys.Clock, s
             if poll_search(mut e.search) { redraw = true }
             // Freeze sample-bank indices for the temporary pad plans. Native
             // workers can finish, but apply their results only after exit.
+            if e.drag.action == "slip" && poll_slip(mut e,now) { redraw = true }
             if e.swap.active && poll_swap(mut e) { redraw = true }
             if !e.swap.active && !e.chop.active && !e.pool.jobs.is_empty() && e.warp.draft.id == 0 {
                 // Only stem registration can add editable project records.

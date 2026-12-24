@@ -1,0 +1,33 @@
+namespace marrow
+
+// Debounce expensive pitch-preserving work. Keep the committed intervals
+// resident too, so Escape can restore them without another worker roundtrip.
+pub fn poll_slip(mut e: Editor,now: u64) -> bool needs { Media } {
+    if e.warp.slip_due != 0 && now >= e.warp.slip_due {
+        let request = e.p.clone()
+        request.clips.push(e.warp.draft.clone())
+        e.pool.error = ""
+        e.pool.prepare(request,false)
+        e.warp.slip_due = 0
+        e.warp.preparing = true
+        e.warp.auditioned = true
+        e.status = "Preparing pitch-preserved slip • Esc restores the original"
+    }
+    if !e.warp.preparing { return false }
+    let _ = e.pool.poll_ready(mut e.p,true)
+    if e.pool.error != "" {
+        e.warp.preparing = false
+        e.status = e.pool.error.clone()
+        return true
+    }
+    if (e.pool.jobs.any { j => j.kind == 0 }) { return false }
+    let preview = e.p.clone()
+    for c in mut preview.clips {
+        if c.id == e.warp.draft.id { c = e.warp.draft.clone(); break }
+    }
+    e.pool.retire()
+    e.r = plan(preview,e.pool.bank,e.p.looping)
+    e.warp.preparing = false
+    e.status = "Auditioning from frame ${e.warp.draft.first} • release to keep, Esc to cancel"
+    true
+}
