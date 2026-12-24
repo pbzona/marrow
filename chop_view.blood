@@ -4,7 +4,7 @@ priv fn pad_name(i: u64) -> str { PAD_LABELS[i..i+1].clone() }
 
 priv fn pad_color(d: Chop,i: u64) -> u64 {
     if d.queued.end > 0 && d.queued.pad == i { return AMBER }
-    if d.current.end > 0 && d.current.pad == i { return MINT }
+    if d.current.end > 0 && d.current.pad == i { return SCARLET }
     KEY
 }
 
@@ -21,12 +21,12 @@ priv fn slices(e: Editor,mut hits: Vec<Hit>,y: f64,h: f64) needs { Desktop } {
         let width = std.num.min(e.w-32.0,base+d.cuts[i+1].to_f64()*scale)-x
         if width <= 0.0 { continue }
         let tint = pad_color(d,i)
-        let bg = if tint == MINT { 0x23473f } else if tint == AMBER { 0x493627 } else if i%2 == 0 { PANEL } else { 0x212630 }
+        let bg = if tint == SCARLET { WINE } else if tint == AMBER { 0x493627 } else if i%2 == 0 { PANEL } else { 0x2a2027 }
         box(x,y,width,h,bg)
         if width > 30.0 { label(x+10.0,y+9.0,width-12.0,if tint == KEY { DIM } else { tint },pad_name(i)) }
         hit(mut hits,x,y,width,h,"pad",i)
     }
-    clip_wave(e.pool.bank[d.slot],d.clip,base,y+38.0,full,h-62.0,32.0,e.w-32.0,MINT,false)
+    clip_wave(e.pool.bank[d.slot],d.clip,base,y+38.0,full,h-62.0,32.0,e.w-32.0,WAVE_RED,false)
     for i in 0..n {
         let .Some(x) = d.cut_x(i,e.w) else { continue }
         let color = if d.dragging == i+1 { FG } else { AMBER }
@@ -53,13 +53,13 @@ priv fn pads(e: Editor,mut hits: Vec<Hit>,y: f64) needs { Desktop } {
         let x = 32.0+(i%8).to_f64()*w
         let top = if n > 8 && i < 8 { y+h+8.0 } else { y }
         let color = pad_color(d,i)
-        let ink = if color == KEY { FG } else { BG }
+        let ink = if color == AMBER { BG } else { FG }
         if i == d.selected { Desktop.rect(x-2.0,top-2.0,w-3.0,h+4.0,FG,10.0) }
-        Desktop.rect(x,top,w-7.0,h,color,8.0)
+        Desktop.rect(x,top,w-7.0,h,if color == SCARLET { CRIMSON } else { color },8.0)
         Desktop.text(x+14.0,top+10.0,w-29.0,26.0,ink,pad_name(i))
         let ms = (d.cuts[i+1]-d.cuts[i])/48
-        let caption = if color == AMBER { "Queued" } else if color == MINT { "Playing" } else { "${ms} ms" }
-        label(x+14.0,top+h-28.0,w-31.0,if color == KEY { DIM } else { BG },"${i+1}   $caption")
+        let caption = if color == AMBER { "Queued" } else if color == SCARLET { "Playing" } else { "${ms} ms" }
+        label(x+14.0,top+h-28.0,w-31.0,if color == KEY { DIM } else { ink },"${i+1}   $caption")
         hit(mut hits,x,top,w-7.0,h,"pad",i)
     }
 }
@@ -68,7 +68,7 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     let d = e.chop
     let n = d.cuts.len()-1
     box(0.0,0.0,e.w,70.0,PANEL)
-    Desktop.text(32.0,22.0,110.0,19.0,MINT,"CHOP")
+    Desktop.text(32.0,22.0,110.0,19.0,SCARLET,"CHOP")
     Desktop.text(119.0,23.0,e.w-846.0,16.0,FG,d.name)
     label(e.w-713.0,27.0,80.0,FG,"Slice ${pad_name(d.selected)}")
     slice_buttons(mut hits,e.w-653.0,22.0,false)
@@ -94,7 +94,7 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     label(e.w-335.0,93.0,130.0,FG,"${d.bpm} BPM   4/4")
     for i in 0..4 {
         let x = e.w-206.0+i.to_f64()*44.0
-        Desktop.rect(x,96.0,38.0,8.0,if d.running && beat%4 == i { MINT } else { KEY },3.0)
+        Desktop.rect(x,96.0,38.0,8.0,if d.running && beat%4 == i { SCARLET } else { KEY },3.0)
     }
     slices(e,mut hits,132.0,end-176.0)
     clip_overview(mut hits,d.view,e.pool.bank[d.slot],d.clip,32.0,end-40.0,e.w-64.0)

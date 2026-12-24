@@ -82,7 +82,7 @@ priv fn collect_chop(mut e: Editor,index: u64,target: bool) needs { Device, Medi
 
 priv fn draw_picker(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     box(0.0,0.0,e.w,68.0,PANEL)
-    Desktop.text(24.0,21.0,105.0,19.0,MINT,"CHOPS")
+    Desktop.text(24.0,21.0,105.0,19.0,SCARLET,"CHOPS")
     label(132.0,27.0,202.0,FG,"${e.listing.rows.len()} hits   /   ${e.p.kit.name}")
     button(mut hits,348.0,21.0,e.w-605.0,if e.chop_query == "" { "Search chops or tag:kick…    ⌘F" } else { e.chop_query.clone() },"chopFilter",0,false)
     button(mut hits,e.w-250.0,21.0,64.0,"Clear","chopReset",0,false)
@@ -96,8 +96,8 @@ priv fn draw_picker(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         let key = KIT_KEYS[i..i+1]
         let name = if p.asset == 0 { "Empty" } else { p.name.clone() }
         let active = e.beat.pad == i
-        Desktop.rect(24.0,y,298.0,h-3.0,if active { MINT } else { KEY },4.0)
-        label(35.0,y+(h-19.0)/2.0,274.0,if active { BG } else { FG },"${i+1}   $key     $name")
+        Desktop.rect(24.0,y,298.0,h-3.0,if active { CRIMSON } else { KEY },4.0)
+        label(35.0,y+(h-19.0)/2.0,274.0,FG,"${i+1}   $key     $name")
         hit(mut hits,24.0,y,298.0,h,"pickPad",i)
     }
     let top = e.beat.picker.top
@@ -110,8 +110,8 @@ priv fn draw_picker(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         let idx = rows[j]
         let a = e.listing.sources.assets[idx]
         let preview = e.beat.picker.audition == a.hash
-        Desktop.rect(348.0,y,e.w-372.0,49.0,if preview { 0x274640 } else { PANEL },5.0)
-        label(362.0,y+6.0,e.w-540.0,if preview { MINT } else { FG },"▶    ${a.label}")
+        Desktop.rect(348.0,y,e.w-372.0,49.0,if preview { WINE } else { PANEL },5.0)
+        label(362.0,y+6.0,e.w-540.0,if preview { SCARLET } else { FG },"▶    ${a.label}")
         label(386.0,y+26.0,e.w-564.0,DIM,"${a.frames*1000/a.rate} ms    ${a.tags}    ${a.artist}")
         hit(mut hits,348.0,y,e.w-372.0,49.0,"listenChop",idx)
         button(mut hits,e.w-164.0,y+12.0,126.0,"Assign to pad ${e.beat.pad+1}","pickChop",idx,preview)

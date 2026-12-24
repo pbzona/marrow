@@ -43,7 +43,7 @@ To reuse hits in another kit, press **K → Browse chops**. Choose a pad, click 
 
 ## Sample a few seconds of a song
 
-**Jump around a long song:** Click or drag the narrow overview strip. Its mint window shows which part you're editing. Click halfway along to jump to the middle, or drag to the left edge to return to the start. The first click from a full view zooms in 8×; further jumps keep your zoom. It changes only the view, never the playhead, pads, trims or cuts.
+**Jump around a long song:** Click or drag the narrow overview strip. Its red window shows which part you're editing. Click halfway along to jump to the middle, or drag to the left edge to return to the start. The first click from a full view zooms in 8×; further jumps keep your zoom. It changes only the view, never the playhead, pads, trims or cuts.
 
 - **Arrangement:** Use **Start / All / End** beside the ruler. **All** fits the entire arrangement, including the loop range and repeated pattern blocks. The strip under the ruler shows all tracks.
 - **Waveforms:** **All** shows the full input. Shift-click **‹** or **›** to jump straight to the beginning or end. Source shows the whole recording; Warp, Chop, Kit and Swap show their respective inputs.
@@ -76,7 +76,7 @@ Split out a phrase with **S**, then drag the **↔** grip at the upper-right of 
 
 ## Move the playhead
 
-Click or drag on the **numbered ruler** to seek within the current view. The **bar/time counter** at the top also accepts clicks and drags across the entire arrangement. In the tracks, grab the red line and drag it; clicking empty space or touching the line without dragging leaves playback alone. Shift bypasses snap. Playback pauses during a seek and resumes on release if it was running. Esc restores the previous position. The overview strip still changes only the view.
+Click or drag on the **numbered ruler** to seek within the current view. The **bar/time counter** at the top also accepts clicks and drags across the entire arrangement. In the tracks, grab the pale line and drag it; clicking empty space or touching the line without dragging leaves playback alone. Shift bypasses snap. Playback pauses during a seek and resumes on release if it was running. Esc restores the previous position. The overview strip still changes only the view.
 
 ## Tighten a sample against a loop
 
@@ -92,7 +92,7 @@ Select an arrangement clip. The lower **Warp** view follows that clip's trim, no
 | Shift while dragging | Bypass magnetic snap (within 10 screen points of a project grid line) |
 | ⌥ click pin / Clear pins | Remove one / all, retaining the overall duration |
 | Esc during drag / ⌘Z after release | Cancel the draft / undo one complete gesture |
-| Drag the red line or ⌘-drag in Warp | Seek to the exact local tick without placing a pin |
+| Drag the pale line or ⌘-drag in Warp | Seek to the exact local tick without placing a pin |
 | Vertical / horizontal scroll | Zoom under the pointer / pan the waveform; **All** resets the view |
 | W | Switch between clip Warp and full Source views without changing playback |
 
@@ -103,7 +103,7 @@ Pins belong to a clip, not the file. Duplicates can have different timing. Split
 Select a library recording or an arrangement clip and press **C** (or click **Chop**). A library sample uses the whole recording; a clip uses its trim, timing, pitch and gain. Start tapping **A S D F G H J K**. Each press plays one slice and cuts off the previous one. Holding a key does not repeat it.
 
 - Choose **4**, **8** or **16** equal slices. The extra eight use **Q W E R T Y U I**. Drag the gold dividers to move cuts. Drag the **first** one to set where pad **A** starts; audio before it stays visible but unassigned. **Use pins** starts cuts at the selected clip's warp pins if it has 1–15. Changing the division replaces the cuts.
-- Tap **1** for immediate hits (default), **2** for quarter notes, **3** for eighths or **4** for sixteenths. The last key pressed before the next grid line wins. Amber means queued; green means playing.
+- Tap **1** for immediate hits (default), **2** for quarter notes, **3** for eighths or **4** for sixteenths. The last key pressed before the next grid line wins. Amber means queued; crimson means playing.
 - Press **Space** to start the ruler loop from its left handle or stop it. The selected arrangement clip is left out of the backing, so you can replace its rhythm by hand. If the arrangement was already playing, the loop starts when you enter. **M** toggles a click at the project BPM. With no backing or click, the first pad starts the clock. **Return** stops all sound and resets the clock.
 - Right-click a pad or use the toolbar for **Save slice** (⌘S), **Add to kit**, **Send to arrangement**, **Export WAV** or **Export all**. **⌘K** jumps to Kit. The last played pad stays selected.
 - **Esc** or **C** returns to the parked arrangement and discards temporary cut positions. Saved samples, pad assignments and placed clips remain. Chop itself does not record performances; use **Record** in Kit.
@@ -113,9 +113,9 @@ Select a library recording or an arrangement clip and press **C** (or click **Ch
 1. **Open** `fixtures/example.json` to try the supplied synthetic pulse, or start with **New**. Click the project name to rename it and the top BPM value to change tempo. The meter is 4/4.
 2. Drop local files directly on lanes, or **Import** recordings and folders. PCM/float WAV is the primary format. AIFF, MP3, FLAC and M4A depend on macOS decoding. Mono is duplicated to stereo. Each source is limited to 67,108,864 frames (about 23 minutes at 48 kHz); the project must fit in RAM. Files are referenced, not copied or modified.
 3. Select a library row to inspect it. **Preview** plays the source alone. **+ On loop** starts at the loop's left edge with the source downbeat and uses rate matching if BPM is known. Choose another sample to compare. **Stop** returns to the arrangement. Neither preview is exported. Try `bpm:80-130 key:Am tag:vox` in [library search](docs/catalog.md).
-4. Drag a row onto a lane. Drag clip bodies to move and edges to trim. The amber outline shows the destination lane and length. Hold Shift during the drag to bypass snap, Esc to cancel, and use ⌘ scroll over the arrangement to zoom around the pointer; use **In/Out** for exact source frames. Click or drag the ruler to seek without deselecting. Drag the two mint handles to set the loop. Scroll over time to pan, over lane headers to scroll tracks, or over the library to scroll results. Use **Snap** to cycle beat, half, quarter, off and bar.
+4. Drag a row onto a lane. Drag clip bodies to move and edges to trim. The amber outline shows the destination lane and length. Hold Shift during the drag to bypass snap, Esc to cancel, and use ⌘ scroll over the arrangement to zoom around the pointer; use **In/Out** for exact source frames. Click or drag the ruler to seek without deselecting. Drag the two red handles to set the loop. Scroll over time to pan, over lane headers to scroll tracks, or over the library to scroll results. Use **Snap** to cycle beat, half, quarter, off and bar.
 5. Select a clip. Correct the **source** BPM and key in the lower panel. Estimates can be half/double tempo or the wrong key. Press **W** for Source, then click or drag in the source waveform to set the orange downbeat; **Align** moves it to the snapped playhead, provided there is room for the lead-in. White marks show the trim. **Fit BPM** calculates the trimmed section's length in musical ticks and queues a pitch-preserving transform. Without pins, click the mode to cycle **Off → Rate → Preserve → Off**. Rate also changes pitch; Preserve uses FFmpeg. Set duration in ticks or pitch in semitones. Off resets duration and pitch. Transform errors block the affected mix, not editing; fix the dependency and use **Retry**, or switch back to Rate or Off. **Cancel all** cancels pending work.
-6. Track names, gain, pan, M/S, arrows, tint and × edit each track. Select a clip to change its gain, mute and fade lengths in ticks. Overlaps sum. Click the top meter for master gain. Bright red means the output hit full scale.
+6. Track names, gain, pan, M/S, arrows, tint and × edit each track. Select a clip to change its gain, mute and fade lengths in ticks. Overlaps sum. Click the top meter for master gain. An amber meter and the CLIP label indicate full scale.
 7. **Save** writes schema-1 JSON atomically. After a saved project changes, a recovery copy is written after 1.5 s of inactivity at `<project>.marrow.recovery`. Open it explicitly and use Save As. Recovery is not a backup of recordings. For missing or changed media, select its library row and **Relink** an identical file (SHA-256 and frame metadata checked). Import a different recording as a new asset.
 8. **Export** renders through the last clip or pattern block end; **Loop WAV** writes one pass of the ruler range, even if looping is off. Both produce 48 kHz stereo PCM16 WAV with hard clipping, not normalization. Escape cancels a running export. Export pauses playback and leaves the project editable.
 

@@ -26,7 +26,7 @@ priv fn draw_beat_block(e: Editor,t: Track,y: f64,b: BeatBlock,pattern: Pattern,
     if right <= left { return }
     let width = right-left
     let selected = b.id == e.beat.selected && e.focus() == 0
-    let color = if t.mute { DIM } else { t.color }
+    let color = if t.mute { DIM } else { theme_tint(t.color) }
     Desktop.rect(left,y,width,54.0,if selected { FG } else { color },5.0)
     Desktop.rect(left+2.0,y+2.0,width-4.0,50.0,KEY,4.0)
     hit(mut hits,left,y,width,54.0,"beatBlock",b.id)

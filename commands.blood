@@ -28,7 +28,7 @@ priv fn track_command(mut p: Project,cmd: str,id: u64) needs { Desktop } {
             "rename" => t.name = field("Track name",t.name),
             "volume" => t.gain = number("Track gain • dB",t.gain,-90.0,24.0),
             "pan" => t.pan = number("Pan • left −1 / right +1",t.pan,-1.0,1.0),
-            "color" => t.color = match t.color { 0x72dfc1 => 0xa79aff, 0xa79aff => 0xf5b266, 0xf5b266 => 0x74bafe, 0x74bafe => 0xeba4be, _ => 0x72dfc1 },
+            "color" => t.color = match theme_tint(t.color) { SCARLET => 0xa79aff, 0xa79aff => 0xf5b266, 0xf5b266 => 0x74bafe, 0x74bafe => 0xeba4be, _ => SCARLET },
             _ => ()
         }
     }

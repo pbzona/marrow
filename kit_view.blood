@@ -4,7 +4,7 @@ priv fn kit_header(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     let d = e.beat
     let pat = e.p.patterns[d.pattern]
     box(0.0,0.0,e.w,45.0,PANEL)
-    Desktop.text(14.0,11.0,42.0,18.0,MINT,"KIT")
+    Desktop.text(14.0,11.0,42.0,18.0,SCARLET,"KIT")
     button(mut hits,58.0,10.0,e.w-927.0,e.p.kit.name,"kitName",0,false)
     button(mut hits,e.w-864.0,10.0,68.0,"Load kit","kitLoad",0,false)
     button(mut hits,e.w-791.0,10.0,68.0,"Save kit","kitSave",0,false)
@@ -39,7 +39,7 @@ priv fn kit_header(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
 // Keys follow the physical keyboard from the bottom row up. Match each
 // bank's accent to its sequencer lanes, even when a pad has no sample yet.
 priv fn kit_tint(i: u64) -> u64 {
-    match i/4 { 0 => MINT, 1 => 0x83bafa, 2 => 0xc8a5ff, _ => AMBER }
+    match i/4 { 0 => SCARLET, 1 => 0x83bafa, 2 => 0xc8a5ff, _ => AMBER }
 }
 
 priv fn kit_pads(e: Editor,mut hits: Vec<Hit>,width: f64,height: f64) needs { Desktop } {
@@ -69,7 +69,7 @@ priv fn kit_pads(e: Editor,mut hits: Vec<Hit>,width: f64,height: f64) needs { De
 priv fn kit_lane(mut hits: Vec<Hit>,p: Pad,i: u64,x: f64,y: f64,w: f64,h: f64,selected: bool) needs { Desktop } {
     let tint = kit_tint(i)
     let top = y+(h-15.0)*0.5
-    if selected { box(x,y,w-3.0,h-1.0,0x303744) }
+    if selected { box(x,y,w-3.0,h-1.0,WINE) }
     box(x,y+1.0,3.0,h-3.0,tint)
     label(x+8.0,top,23.0,tint,"${i+1}")
     label(x+32.0,top,w-87.0,if selected { FG } else { DIM },if p.name == "" { "Pad ${i+1}" } else { p.name.clone() })
@@ -106,7 +106,7 @@ priv fn kit_grid(e: Editor,mut hits: Vec<Hit>,left: f64,height: f64) needs { Des
         label(px+w*0.5-if step < 9 { 5.0 } else { 9.0 },89.0,21.0,ink,"${step+1}")
         for i in 0..16 {
             let y = 111.0+i.to_f64()*h
-            let bg = if playing { 0x504134 } else if d.pad == i { 0x374454 } else if down { 0x303743 } else if col/4%2 == 0 { 0x242933 } else { PANEL }
+            let bg = if playing { 0x504134 } else if d.pad == i { 0x552433 } else if down { 0x392f38 } else if col/4%2 == 0 { 0x2a222a } else { PANEL }
             if d.pad == i && d.step == step { Desktop.rect(px-1.0,y-1.0,w-1.0,h-1.0,FG,4.0) }
             Desktop.rect(px,y,w-3.0,h-3.0,bg,3.0)
             hit(mut hits,px,y,w,h,"cell",i*64+step)
@@ -180,7 +180,7 @@ priv fn kit_wave(e: Editor,mut hits: Vec<Hit>,y: f64,h: f64) needs { Desktop } {
         let stop = std.num.min(right,end)
         hit(mut hits,14.0,y,width,h,"navigate",0)
         hit(mut hits,14.0,y,width,h,"kitWave",0)
-        if stop > left { box(left,y,stop-left,h,0x202a35) }
+        if stop > left { box(left,y,stop-left,h,0x321a22) }
         box(14.0,y+h*0.5,width,1.0,KEY)
         let slot = find_sample(e.pool.bank,a.hash)
         if slot < e.pool.bank.len() {

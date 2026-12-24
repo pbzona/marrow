@@ -104,9 +104,9 @@ priv fn progress(pct: u64) -> bool needs { Desktop } {
     let n = Desktop.event(mut b)
     if n > 0 && utf8(b,n).starts_with("key\tescape") { return false }
     Desktop.begin()
-    Desktop.rect(0.0,0.0,Desktop.width().to_f64(),Desktop.height().to_f64(),0x16191f,0.0)
-    Desktop.text(50.0,60.0,600.0,18.0,0x76e5be,"Exporting stereo WAV   $pct%    •    Esc to cancel")
-    Desktop.rect(50.0,110.0,6.0*pct.to_f64(),5.0,0x76e5be,2.0)
+    Desktop.rect(0.0,0.0,Desktop.width().to_f64(),Desktop.height().to_f64(),BG,0.0)
+    Desktop.text(50.0,60.0,600.0,18.0,SCARLET,"Exporting stereo WAV   $pct%    •    Esc to cancel")
+    Desktop.rect(50.0,110.0,6.0*pct.to_f64(),5.0,SCARLET,2.0)
     Desktop.end()
     true
 }

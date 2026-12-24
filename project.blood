@@ -2,7 +2,7 @@ namespace marrow
 
 pub fn fresh() -> Project {
     Project { tracks: [
-        Track { id: 1, name: "Vocal", color: 0x72dfc1 },
+        Track { id: 1, name: "Vocal", color: SCARLET },
         Track { id: 2, name: "Backing", color: 0xa79aff },
         Track { id: 3, name: "Drums", color: 0xf5b266 },
         Track { id: 4, name: "FX", color: 0x74bafe }

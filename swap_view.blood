@@ -9,7 +9,7 @@ priv fn swap_count(height: f64) -> u64 { ((height-200.0)/54.0).to_u64() }
 priv fn compare_wave(e: Editor,mut hits: Vec<Hit>,c: Clip,title: str,y: f64,h: f64,active: bool) needs { Desktop } {
     let x: f64 = 370.0
     let w = e.w-x-26.0
-    let tint = if active { MINT } else { DIM }
+    let tint = if active { SCARLET } else { DIM }
     box(x,y,w,h,PANEL)
     box(x,y,3.0,h,tint)
     Desktop.text(x+15.0,y+9.0,w-36.0,15.0,tint,title)
@@ -26,7 +26,7 @@ priv fn compare_wave(e: Editor,mut hits: Vec<Hit>,c: Clip,title: str,y: f64,h: f
         let start = frame(c.tick,e.p.bpm,48000)
         let length = span(e.p,c,a)
         if slot < e.pool.bank.len() {
-            clip_wave(e.pool.bank[slot],c,base,y+66.0,full,h-105.0,left,left+width,tint,false)
+            clip_wave(e.pool.bank[slot],c,base,y+66.0,full,h-105.0,left,left+width,if active { WAVE_RED } else { tint },false)
             clip_overview(mut hits,e.swap.view,e.pool.bank[slot],c,left,y+h-26.0,width)
         }
         if e.tr.position >= start && e.tr.position < start+length {
@@ -44,7 +44,7 @@ pub fn draw_swap(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     let candidate = e.swap.sources.assets[choice.index]
     let playing_a = d.original || !d.ready
     box(0.0,0.0,e.w,68.0,PANEL)
-    Desktop.text(24.0,21.0,90.0,19.0,MINT,"SWAP")
+    Desktop.text(24.0,21.0,90.0,19.0,SCARLET,"SWAP")
     label(120.0,27.0,315.0,FG,"${e.p.bpm} BPM     •     ${e.p.duration(old)} ticks     •     ${d.row+1} / ${d.rows.len()} candidates")
     button(mut hits,e.w-651.0,21.0,90.0,if e.tr.playing { "Ⅱ  Pause" } else { "▶  Play" },"play",0,false)
     if d.ready { button(mut hits,e.w-553.0,21.0,126.0,if playing_a { "Hear B     Tab" } else { "Hear A     Tab" },"compare",0,true) }
@@ -57,10 +57,10 @@ pub fn draw_swap(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         let a = e.swap.sources.assets[row.index]
         let y = 111.0+54.0*(i-d.top).to_f64()
         let selected = d.row == i
-        Desktop.rect(22.0,y,326.0,50.0,if selected { 0x274640 } else { PANEL },4.0)
-        let color = if row.cue == 0 { DIM } else { a.cues[row.cue-1].color }
+        Desktop.rect(22.0,y,326.0,50.0,if selected { WINE } else { PANEL },4.0)
+        let color = if row.cue == 0 { DIM } else { theme_tint(a.cues[row.cue-1].color) }
         box(22.0,y+4.0,3.0,42.0,color)
-        label(35.0,y+7.0,300.0,if selected { MINT } else { FG },swap_label(a,row))
+        label(35.0,y+7.0,300.0,if selected { SCARLET } else { FG },swap_label(a,row))
         let kind = if row.cue == 0 { "Downbeat" } else { "Cue" }
         label(35.0,y+26.0,300.0,DIM,"$kind    •    ${a.tempo()} BPM    •    ${a.tonic()}")
         hit(mut hits,22.0,y,326.0,50.0,"pick",i)

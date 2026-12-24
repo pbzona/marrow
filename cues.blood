@@ -15,7 +15,7 @@ pub fn Asset.cue_end(a: Asset,i: u64) -> u64 {
 }
 
 priv fn cue_color(i: u64) -> u64 {
-    match i%5 { 0 => 0x72dfc1, 1 => 0xa79aff, 2 => 0xf5b266, 3 => 0x74bafe, _ => 0xeba4be }
+    match i%5 { 0 => SCARLET, 1 => 0xa79aff, 2 => 0xf5b266, 3 => 0x74bafe, _ => 0xeba4be }
 }
 
 pub fn Project.add_cue(mut p: Project,asset: u64,first: u64,end: u64,name: str) -> u64 {
@@ -67,11 +67,11 @@ priv fn cue_marker(e: Editor,a: Asset,i: u64,mut hits: Vec<Hit>,y: f64,active: b
     if active {
         let end = if c.end != 0 { start+(c.end-c.first) } else { a.cue_end(i) }
         let left = std.num.max(x,14.0)
-        if end > start { box(left,y,std.num.max(0.0,std.num.min(e.w-14.0,x+(end-start).to_f64()*scale)-left),3.0,c.color) }
+        if end > start { box(left,y,std.num.max(0.0,std.num.min(e.w-14.0,x+(end-start).to_f64()*scale)-left),3.0,theme_tint(c.color)) }
     }
     if x < 14.0 || x > e.w-14.0 { return }
-    box(x,y,if active { 2.0 } else { 1.0 },41.0,c.color)
-    Desktop.rect(grip,y+28.0,12.0,13.0,c.color,2.0)
+    box(x,y,if active { 2.0 } else { 1.0 },41.0,theme_tint(c.color))
+    Desktop.rect(grip,y+28.0,12.0,13.0,theme_tint(c.color),2.0)
     if active { box(grip+5.0,y+31.0,2.0,7.0,BG) }
     hit(mut hits,grip-2.0,y+25.0,16.0,16.0,"cueMove",c.id)
 }
@@ -88,7 +88,7 @@ pub fn draw_cues(e: Editor,a: Asset,mut hits: Vec<Hit>,y: f64) needs { Desktop }
     if slot < e.pool.bank.len() {
         overview(mut hits,e.cues.view,14.0,y+35.0,w,0)
         wave(e.pool.bank[slot],0,a.frames,14.0,y+38.0,w,12.0,14.0,e.w-14.0,DIM)
-        wave(e.pool.bank[slot],0,a.frames,left,top+3.0,width,35.0,14.0,e.w-14.0,MINT)
+        wave(e.pool.bank[slot],0,a.frames,left,top+3.0,width,35.0,14.0,e.w-14.0,WAVE_RED)
     }
     hit(mut hits,14.0,top,w,41.0,"navigate",0)
     hit(mut hits,14.0,top,w,41.0,"cueOrigin",a.id)
@@ -114,12 +114,12 @@ pub fn draw_cues(e: Editor,a: Asset,mut hits: Vec<Hit>,y: f64) needs { Desktop }
         let x = std.num.clamp(e.mx,14.0,e.w-14.0)
         let from = std.num.min(x,e.down_x)
         let to = std.num.max(x,e.down_x)
-        box(from,top,to-from,3.0,MINT)
-        box(from,top,1.0,41.0,MINT)
-        box(to,top,1.0,41.0,MINT)
+        box(from,top,to-from,3.0,SCARLET)
+        box(from,top,1.0,41.0,SCARLET)
+        box(to,top,1.0,41.0,SCARLET)
         let begin = e.cues.view.position((from-14.0)/w,a.frames)
         let end = e.cues.view.position((to-14.0)/w,a.frames)
-        label(14.0,y+98.0,550.0,MINT,"Region   $begin – $end fr    ·    ${end-begin} frames    ·    Esc cancels")
+        label(14.0,y+98.0,550.0,SCARLET,"Region   $begin – $end fr    ·    ${end-begin} frames    ·    Esc cancels")
     } else {
         label(14.0,y+98.0,550.0,DIM,"Click: downbeat   ·   ⇧ Click: cue   ·   ⇧ Drag: region   ·   Drag flag: move   ·   Drag chip: place")
     }
@@ -133,9 +133,9 @@ pub fn draw_cues(e: Editor,a: Asset,mut hits: Vec<Hit>,y: f64) needs { Desktop }
     cue_marker(e,a,selected,mut hits,top,true)
     let c = a.cues[selected]
     let kind = if c.end == 0 { "Point" } else { "Region" }
-    label(571.0,y+98.0,100.0,MINT,"Chop cue  ↗")
+    label(571.0,y+98.0,100.0,SCARLET,"Chop cue  ↗")
     hit(mut hits,565.0,y+95.0,110.0,23.0,"cueChop",c.id)
-    label(680.0,y+98.0,e.w-694.0,c.color,"${selected+1}/$n    $kind    ${c.first} – ${a.cue_end(selected)} fr    ${c.name}")
+    label(680.0,y+98.0,e.w-694.0,theme_tint(c.color),"${selected+1}/$n    $kind    ${c.first} – ${a.cue_end(selected)} fr    ${c.name}")
     let columns = cue_columns(e.w)
     let start = selected/columns*columns
     if start > 0 { button(mut hits,105.0,row,26.0,"‹","cuePage",a.cues[start-columns].id,false) }
@@ -144,8 +144,8 @@ pub fn draw_cues(e: Editor,a: Asset,mut hits: Vec<Hit>,y: f64) needs { Desktop }
         let chip = a.cues[i]
         let x = 136.0+(i-start).to_f64()*112.0
         let active = i == selected
-        Desktop.rect(x,row,108.0,25.0,if active { chip.color } else { KEY },5.0)
-        box(x+5.0,row+5.0,3.0,15.0,if active { BG } else { chip.color })
+        Desktop.rect(x,row,108.0,25.0,if active { theme_tint(chip.color) } else { KEY },5.0)
+        box(x+5.0,row+5.0,3.0,15.0,if active { BG } else { theme_tint(chip.color) })
         label(x+13.0,row+5.0,91.0,if active { BG } else { FG },chip.name)
         hit(mut hits,x,row,108.0,25.0,"cueDrag",chip.id)
     }
@@ -196,7 +196,7 @@ priv fn Editor.edit_cue(mut e: Editor,action: str,id: u64,x: f64) needs { Deskto
             },
             "cueColor" => {
                 let next: u64 = 0
-                for k in 0..5 { if cue_color(k) == c.color { next = k+1 } }
+                for k in 0..5 { if cue_color(k) == theme_tint(c.color) { next = k+1 } }
                 a.cues[i].color = cue_color(next)
             },
             _ => return
@@ -281,7 +281,7 @@ pub fn cue_shelf(e: Editor,mut hits: Vec<Hit>,bottom: f64) -> f64 needs { Deskto
             let c = a.cues[i]
             let x = 32.0+98.0*(i-page).to_f64()
             Desktop.rect(x,y,95.0,25.0,KEY,4.0)
-            label(x+6.0,y+5.0,83.0,c.color,c.name)
+            label(x+6.0,y+5.0,83.0,theme_tint(c.color),c.name)
             hit(mut hits,x,y,95.0,25.0,"cueDrag",c.id)
         }
         return 32.0

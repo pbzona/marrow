@@ -3,13 +3,13 @@ namespace marrow
 // The strip always spans the input, independently of the detailed waveform.
 // Keep a visible handle even if only a few hundred frames are on screen.
 priv fn overview(mut hits: Vec<Hit>,v: Viewport,x: f64,y: f64,w: f64,id: u64) needs { Desktop } {
-    box(x,y,w,16.0,0x282e38)
+    box(x,y,w,16.0,KEY)
     let width = std.num.max(5.0,w/v.zoom)
     let start = x+std.num.clamp((v.pan+0.5/v.zoom)*w-width*0.5,0.0,w-width)
-    box(start,y,width,16.0,0x34594f)
-    box(start,y,width,2.0,MINT)
-    box(start,y,2.0,16.0,MINT)
-    box(start+width-2.0,y,2.0,16.0,MINT)
+    box(start,y,width,16.0,0x682335)
+    box(start,y,width,2.0,SCARLET)
+    box(start,y,2.0,16.0,SCARLET)
+    box(start+width-2.0,y,2.0,16.0,SCARLET)
     hit(mut hits,x,y,w,16.0,"overview",id)
 }
 
@@ -97,7 +97,7 @@ priv fn timeline_overview(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         let t = e.p.tracks[i]
         let top = y+3.0+i.to_f64()*row
         for c in e.p.clips {
-            if c.track == t.id { box(x+c.tick.to_f64()*unit,top,std.num.max(1.0,e.p.duration(c).to_f64()*unit),h,t.color) }
+            if c.track == t.id { box(x+c.tick.to_f64()*unit,top,std.num.max(1.0,e.p.duration(c).to_f64()*unit),h,theme_tint(t.color)) }
         }
         for b in e.p.blocks {
             if b.track != t.id { continue }
@@ -105,5 +105,5 @@ priv fn timeline_overview(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
             if k < e.p.patterns.len() { box(x+b.tick.to_f64()*unit,top,std.num.max(1.0,(e.p.patterns[k].steps*240*b.repeats).to_f64()*unit),h,AMBER) }
         }
     }
-    if e.preview == 0 && e.now().to_f64() < extent { box(x+e.now().to_f64()*unit,y+2.0,1.5,14.0,0xff806e) }
+    if e.preview == 0 && e.now().to_f64() < extent { box(x+e.now().to_f64()*unit,y+2.0,1.5,14.0,PLAYHEAD) }
 }
