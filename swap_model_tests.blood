@@ -1,0 +1,71 @@
+namespace marrow
+
+priv fn swap_fixture() -> Project {
+    Project {
+        assets: [
+            Asset { id: 5, path: "old.wav", hash: "old", label: "old", frames: 96000, rate: 48000, key: "C minor" },
+            Asset { id: 6, path: "new.wav", hash: "new", label: "new", frames: 120000, rate: 44100, estimate_key: "B" }
+        ],
+        clips: [Clip { id: 7, track: 2, asset: 5, tick: 321, first: 12000, end: 60000,
+            gain: -4.0, mute: true, fade_in: 120, fade_out: 240, preserve: true, pitch: 0.5 }]
+    }
+}
+
+test "swap fits native frames to natural duration using project, estimated or overridden tempo" {
+    let p = swap_fixture()
+    let old = p.clips[0]
+    let a = p.assets[1].clone()
+    let tempos: Vec<f64> = [0.0, 50.0, 100.0, 200.0]
+    for bpm in tempos {
+        a.estimated = bpm
+        let .Some(c) = replacement(p, old, a, 100, a.frames, false, true) else { assert false; return }
+        assert c.asset == a.id && c.target == 1920 && c.first == 100
+        assert c.end == (if bpm == 0.0 { 44200 } else { 53020 })
+        assert !c.preserve && c.pitch == 0.0 && !transformed(c)
+    }
+    a.bpm = 140.0
+    let c = replacement(p, old, a, 0, a.frames, true, false) ?? old.clone()
+    assert c.end == 37800 && c.pitch == 0.0 && transformed(c)
+}
+
+test "swap keeps fitted slot and mix, drops pins and uses only the available slice" {
+    let p = swap_fixture()
+    let old = p.clips[0].clone()
+    old.target = 3840
+    old.markers.push(Marker { source: 24000, tick: 960 })
+    let c = replacement(p, old, p.assets[1], 8000, 9000, true, true) ?? old.clone()
+    assert c.asset == 6 && c.first == 8000 && c.end == 9000 && c.target == 3840
+    assert c.id == old.id && c.track == old.track && c.tick == old.tick
+    assert c.mute && c.gain == old.gain && c.fade_in == 120 && c.fade_out == 240
+    assert c.markers.is_empty() && old.markers.len() == 1
+    assert c.preserve && c.pitch == 1.5
+}
+
+test "swap tonic wraps fractional pitch and missing keys do not block fitting" {
+    let p = swap_fixture()
+    let old = p.clips[0].clone()
+    let a = p.assets[1].clone()
+    old.pitch = -23.5
+    a.key = "D♭m"
+    assert swap_pitch(p, old, a) == .Some(-0.5)
+    a.key = "unknown"
+    assert swap_pitch(p, old, a).is_none()
+    let c = replacement(p, old, a, 0, a.frames, true, true) ?? old.clone()
+    assert c.preserve && c.pitch == 0.0 && c.asset == a.id
+    p.assets[0].key = ""
+    assert swap_pitch(p, old, p.assets[1]).is_none()
+}
+
+test "swap rejects invalid spans, rates and unavailable originals" {
+    let p = swap_fixture()
+    let old = p.clips[0].clone()
+    let a = p.assets[1].clone()
+    assert replacement(p, old, a, 1, 1, false, false).is_none()
+    assert replacement(p, old, a, 2, 1, false, false).is_none()
+    assert replacement(p, old, a, 0, a.frames + 1, false, false).is_none()
+    a.rate = 0
+    assert replacement(p, old, a, 0, 1, false, false).is_none()
+    old.asset = 99
+    assert replacement(p, old, p.assets[1], 0, 1, false, false).is_none()
+    assert swap_pitch(p, old, p.assets[1]).is_none()
+}

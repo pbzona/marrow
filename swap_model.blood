@@ -1,0 +1,55 @@
+namespace marrow
+
+/// Shortest semitone shift to the original tonic, including fractional tuning.
+pub fn swap_pitch(p: Project, original: Clip, candidate: Asset) -> Option<f64> {
+    let from = catalog_key(candidate.tonic())?
+    for a in p.assets {
+        if a.id == original.asset {
+            let to = catalog_key(a.tonic())?
+            let delta = to.pitch.to_f64() + original.pitch - from.pitch.to_f64()
+            return .Some(delta - 12.0 * std.f64.round(delta / 12.0))
+        }
+    }
+    .None
+}
+
+// Use the same half/double-time distance as the catalog, preferring the
+// declared tempo on ties. An unmeasured source plays at project tempo.
+priv fn swap_tempo(bpm: f64, tempo: f64) -> f64 {
+    if tempo == 0.0 { return bpm }
+    let best = tempo
+    for alt in [tempo * 0.5, tempo * 2.0] {
+        if std.f64.abs(alt - bpm) < std.f64.abs(best - bpm) { best = alt }
+    }
+    best
+}
+
+/// Fit the candidate's native frames in [first, end) to the same timeline slot.
+pub fn replacement(p: Project, original: Clip, candidate: Asset, first: u64, end: u64, preserve: bool, match_key: bool) -> Option<Clip> {
+    if first >= end || end > candidate.frames || candidate.frames > 500000000 { return .None }
+    if candidate.id == 0 || candidate.rate == 0 || candidate.rate > 768000 { return .None }
+    if !(p.bpm >= 20.0 && p.bpm <= 400.0 && candidate.tempo() >= 0.0 && candidate.tempo() <= 999.0) { return .None }
+    if original.first >= original.end { return .None }
+    for a in p.assets {
+        if a.id == original.asset {
+            if a.rate == 0 || a.frames > 500000000 || original.end > a.frames { return .None }
+            break
+        }
+    } else { return .None }
+    let target = p.duration(original)
+    if target == 0 || target > 1000000000 { return .None }
+    let bpm = swap_tempo(p.bpm, candidate.tempo())
+    // Clamp before converting to integer frames, even for tiny BPM estimates.
+    let available = end - first
+    let frames = target.to_f64() * candidate.rate.to_f64() / (16.0 * bpm)
+    let count = std.num.min(available.to_f64(), frames + 0.5).to_u64()
+    let c = original.clone()
+    c.asset = candidate.id
+    c.first = first
+    c.end = first + std.num.max(1, count)
+    c.target = target
+    c.markers.clear()
+    c.preserve = preserve
+    c.pitch = if preserve && match_key { swap_pitch(p, original, candidate) ?? 0.0 } else { 0.0 }
+    .Some(move c)
+}
