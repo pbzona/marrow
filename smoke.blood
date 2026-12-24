@@ -225,9 +225,27 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     assert event(mut e,"key\tz\t2")
     assert std.json.encode(e.p) == before_swap && e.asset == e.p.clips[0].asset
     draw(mut e)
+    // The numbered ruler jumps on click and captures a drag. The line
+    // itself only moves after a drag, even on top of a clip.
+    let prior_head = e.tr.position
+    assert event(mut e,"down\t660\t340\t0") && event(mut e,"up\t660\t340\t0")
+    assert e.tr.position == prior_head
+    assert event(mut e,"down\t564\t100\t0") && e.now() == 2880
+    assert event(mut e,"drag\t616\t152\t0") && e.now() == 3840
+    assert event(mut e,"up\t616\t152\t0")
+    draw(mut e)
+    assert event(mut e,"down\t618\t176\t0") && e.drag.action == "seekLine"
+    assert event(mut e,"up\t618\t176\t0") && e.now() == 3840
+    assert event(mut e,"down\t616\t176\t0")
+    assert event(mut e,"drag\t668\t176\t0") && e.now() == 4800
+    assert event(mut e,"key\tescape\t0") && e.now() == 3840
+    assert event(mut e,"down\t616\t176\t0") && event(mut e,"up\t564\t176\t0")
+    assert e.now() == 2880 && std.json.encode(e.p) == before_swap
     assert event(mut e,"down\t616\t100\t0")
+    assert event(mut e,"up\t616\t100\t0")
     assert event(mut e,"key\ts\t0")
     assert e.p.clips.len() == 3
+    stretch_smoke(mut e)
     assert event(mut e,"key\td\t2")
     assert e.p.clips.len() == 4
     assert event(mut e,"key\tz\t2")

@@ -1,0 +1,38 @@
+namespace marrow
+
+priv fn stretch_smoke(mut e: Editor) needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
+    let id = e.p.clips[0].id
+    let original = std.json.encode(e.p)
+    let count = e.pool.jobs.len()
+    draw(mut e)
+    let h = control(e,"stretchR",id)
+    let x = h.x+h.w/2.0
+    let y = h.y+h.h/2.0
+    let goal = x+e.zoom*2.0
+    assert event(mut e,"down\t$x\t$y\t0") && e.drag.action == "stretchR"
+    assert event(mut e,"drag\t$goal\t$y\t0")
+    assert e.warp.draft.target == 3840 && e.warp.draft.preserve
+    assert std.json.encode(e.p) == original && e.pool.jobs.len() == count
+    draw(mut e)
+    assert event(mut e,"key\tescape\t0") && std.json.encode(e.p) == original
+    draw(mut e)
+    assert event(mut e,"down\t$x\t$y\t0")
+    assert event(mut e,"up\t$goal\t$y\t0")
+    assert e.p.clips[0].target == 3840 && e.p.clips[0].first == 24000 && e.p.clips[0].end == 72000
+    assert e.p.clips[2].tick == 3840 && e.p.clips[2].first == 72000
+    let start = std.sys.Clock.now()
+    while !e.pool.jobs.is_empty() && std.sys.Clock.now()-start < 10000000000 {
+        let _ = e.pool.update(mut e.p)
+        std.sys.Clock.sleep(std.time.millis(3))
+    }
+    e.publish()
+    assert e.r.error == "" && e.r.voices[0].stop-e.r.voices[0].start == 96000
+    assert event(mut e,"key\tz\t2") && std.json.encode(e.p) == original
+    draw(mut e)
+    // Command stretches from the other side, Shift bypasses the beat grid.
+    let edge = e.x(e.p.clips[0].tick)+1.0
+    assert event(mut e,"down\t$edge\t174\t2") && e.drag.action == "stretchL"
+    assert event(mut e,"drag\t${edge+e.zoom/2.0}\t174\t3")
+    assert e.warp.draft.target == 1440 && e.warp.draft.tick == 2400
+    assert event(mut e,"key\tescape\t0") && std.json.encode(e.p) == original
+}

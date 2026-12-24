@@ -1,0 +1,48 @@
+namespace marrow
+
+test "dragging a split drum loop snaps its length even off grid and preserves all audio" {
+    let p = edit_fixture()
+    p.clips[0].pitch = 0.0
+    p.clips[0].preserve = false
+    assert split(mut p,4,1360)
+    let c = p.clips[1]
+    let fitted = stretch_clip(c,p.duration(c),2890.0,false,960)
+    assert fitted.tick == 1360 && fitted.target == 3840 && fitted.preserve
+    assert fitted.first == 48000 && fitted.end == 72000 && fitted.track == c.track
+    assert span(p,fitted,p.assets[0]) == 96000
+    let shorter = stretch_clip(fitted,3840,960.0,true,960)
+    assert shorter.tick == 2320 && shorter.tick+shorter.target == fitted.tick+fitted.target
+    assert shorter.first == fitted.first && shorter.end == fitted.end
+}
+
+test "dragging stretches the original warp map without cumulative rounding or worker jobs" {
+    let e = editor()
+    e.p = warped_edit_fixture()
+    e.p.clips[0].preserve = false
+    e.p.clips[0].pitch = 0.0
+    e.zoom = 960.0
+    e.drag = Hit { action: "stretchR",id: 4 }
+    e.down_x = 100.0
+    let before = std.json.encode(e.p)
+    move_stretch(mut e,123.0,0)
+    assert e.warp.draft.target == 960
+    move_stretch(mut e,333.0,1)
+    assert e.warp.draft.target == 1233 && !e.warp.draft.preserve
+    assert e.warp.draft.markers[1].source == 38000 && e.warp.draft.markers[1].tick == 493
+    move_stretch(mut e,100.0,0)
+    assert std.json.encode(e.warp.draft) == std.json.encode(e.p.clips[0])
+    assert e.pool.jobs.is_empty() && std.json.encode(e.p) == before && !e.dirty
+}
+
+test "stretch rejects inverted edges, impossible pinned lengths, negative starts and oversized targets" {
+    let p = warped_edit_fixture()
+    let c = p.clips[0]
+    let before = std.json.encode(c)
+    assert std.json.encode(stretch_clip(c,1000,-997.0,false,0)) == before
+    assert std.json.encode(stretch_clip(c,1000,1001.0,true,0)) == before
+    assert std.json.encode(stretch_clip(c,1000,-401.0,true,0)) == before
+    assert std.json.encode(stretch_clip(c,1000,1000000000.0,false,0)) == before
+    let result = stretch_clip(c,1000,-940.0,false,0)
+    assert result.ordered() && result.target == 60 && result.fade_out == 60
+    assert result.gain == c.gain && result.pitch == c.pitch && result.preserve
+}

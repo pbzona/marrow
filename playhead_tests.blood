@@ -1,0 +1,40 @@
+namespace marrow
+
+test "count scrubbing follows song position, restores the cue and view on cancel, and resumes on release" {
+    provide { std.sys.Host, Device, Desktop, Discovery, Media } {
+        let e = editor()
+        e.w = 1100.0
+        e.h = 680.0
+        e.p.right = 96000
+        e.r.length = frame(e.p.right,e.p.bpm,48000)
+        e.tr.seek(24000)
+        e.tr.play(true)
+        e.flush()
+        hit(mut e.hits,660.0,10.0,160.0,32.0,"seekCount",0)
+        assert event(mut e,"down\t740\t20\t0") && e.now() == 48000 && !e.tr.playing
+        assert e.offset > 0.0
+        assert event(mut e,"drag\t780\t20\t0") && e.now() == 72000
+        assert event(mut e,"key\tescape\t0") && e.tr.playing && e.tr.position == 24000 && e.offset == 0.0
+        assert event(mut e,"down\t740\t20\t0") && event(mut e,"up\t700\t20\t0")
+        assert e.now() == 24000 && e.tr.playing && !e.dirty
+        e.tr.stop()
+        assert e.now() == 24000
+    }
+}
+
+test "warp seek requires motion and maps a zoomed waveform without placing pins" {
+    provide { std.sys.Host, Device, Desktop, Discovery, Media } {
+        let e = editor()
+        e.p = edit_fixture()
+        e.w = 1228.0
+        e.h = 800.0
+        e.warp.view = Viewport { zoom: 2.0,pan: 0.25 }
+        hit(mut e.hits,14.0,600.0,1200.0,60.0,"pin",4)
+        assert event(mut e,"down\t314\t620\t2") && event(mut e,"up\t314\t620\t2")
+        assert e.tr.position == 0
+        assert event(mut e,"down\t314\t620\t2") && event(mut e,"drag\t614\t620\t2")
+        assert e.now() == 1360
+        assert event(mut e,"up\t914\t620\t2") && e.now() == 1600
+        assert e.p.clips[0].markers.is_empty() && !e.dirty
+    }
+}
