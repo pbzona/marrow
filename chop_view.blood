@@ -71,6 +71,11 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     Desktop.text(32.0,22.0,110.0,19.0,SCARLET,"CHOP")
     Desktop.text(119.0,23.0,e.w-846.0,16.0,FG,d.name)
     label(e.w-713.0,27.0,80.0,FG,"Slice ${pad_name(d.selected)}")
+    let kit = if e.p.kit.name.trim() == "" { "Untitled kit" } else { e.p.kit.name.clone() }
+    let next = e.p.kit.first_free()
+    let dest = if next is .Some(i) { "Next: pad ${i+1}" } else { "Kit full" }
+    label(e.w-548.0,3.0,274.0,SCARLET,"KIT   $kit")
+    label(e.w-268.0,3.0,104.0,if next.is_none() { AMBER } else { DIM },dest)
     slice_buttons(mut hits,e.w-653.0,22.0,false,e.feedback.kit_pad)
     button(mut hits,e.w-148.0,22.0,116.0,"Back    Esc","exit",0,false)
     label(32.0,93.0,70.0,DIM,"DIVIDE")

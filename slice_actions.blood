@@ -40,7 +40,7 @@ priv fn write_slices(e: Editor,dir: str,report: u64 -> bool) -> str needs { std.
 priv fn keep_slice(mut e: Editor,action: str) -> str needs { Desktop, Device, Media, std.sys.Fs, std.sys.Clock } {
     let pad = e.chop.selected
     if e.chop.cuts[pad+1]-e.chop.cuts[pad] > 67108864 { return "Too large for the library • export WAV instead" }
-    if action == "sliceKit" && e.p.kit.pads.len() == 16 && !(e.p.kit.pads.any { p => p.asset == 0 }) { return "Kit full • clear a pad first" }
+    if action == "sliceKit" && e.p.kit.first_free().is_none() { return "Kit full • clear a pad first" }
     let root = std.path.parent(e.library.path) ?? ""
     if !root.starts_with("/") { return "Library unavailable • export WAV instead" }
     let dir = std.path.join(root,"Samples")

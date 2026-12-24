@@ -57,7 +57,7 @@ priv fn collect_chop(mut e: Editor,index: u64,target: bool) needs { Device, Medi
     if index >= e.listing.sources.assets.len() { return }
     let a = e.listing.sources.assets[index].clone()
     if !a.chopped { return }
-    if !target && e.p.kit.pads.len() == 16 && !(e.p.kit.pads.any { pad => pad.asset == 0 }) {
+    if !target && e.p.kit.first_free().is_none() {
         e.status = "Kit full • choose a pad in Kit and use Browse chops"
         return
     }

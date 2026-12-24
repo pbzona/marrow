@@ -22,19 +22,22 @@ pub struct BeatSession {
 @derive(Copy)
 pub struct HeldPad { pub pad: u64, pub start: u64, pub step: u64 = 64, pub pattern: u64 = 0 }
 
+pub fn Kit.first_free(k: Kit) -> Option<u64> {
+    if k.pads.is_empty() { return .Some(0) }
+    for i in 0..k.pads.len() { if k.pads[i].asset == 0 { return .Some(i) } }
+    .None
+}
+
 pub fn assign_hit(mut e: Editor,asset: u64,name: str) -> bool {
     for a in e.p.assets {
         if a.id != asset { continue }
         let end = a.frames
         e.p.ensure_kit()
-        for i in 0..16 {
-            if e.p.kit.pads[i].asset != 0 { continue }
-            e.p.kit.pads[i] = Pad { asset,name: name.clone(),end }
-            e.beat.pad = i
-            e.beat.view = Viewport {}
-            return true
-        }
-        break
+        let .Some(i) = e.p.kit.first_free() else { return false }
+        e.p.kit.pads[i] = Pad { asset,name: name.clone(),end }
+        e.beat.pad = i
+        e.beat.view = Viewport {}
+        return true
     }
     false
 }

@@ -36,7 +36,9 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     assert event(mut e,"key\tescape\t0") && e.chop.active && !e.chop.menu
     assert event(mut e,"key\ts\t0") && event(mut e,"key\ts\t2")
     assert e.p.assets.len() == 2 && e.p.assets[1].frames == 24000
+    assert e.p.kit.first_free() == .Some(0)
     tap(mut e,"sliceKit",0)
+    assert e.p.kit.first_free() == .Some(1)
     assert e.p.kit.pads.len() == 16 && e.p.kit.pads[0].asset == e.p.assets[1].id
     assert e.feedback.kit_pad == 1 && e.feedback.message.contains("pad 1")
     draw(mut e)
