@@ -1,0 +1,46 @@
+# Chop → Kit → arrangement
+
+## Collect hits
+
+**C** opens Chop on the selected recording or clip. Zoom, pan, move the gold dividers and play a pad. The selected pad letter appears in the top bar. Use the buttons there or right-click a pad:
+
+- **Save slice** (⌘S in Chop) keeps a standalone sample in the shared Library.
+- **Add to kit** also assigns that sound to the first empty pad. Repeat across songs; you don't need a separate export or import step. If the kit is full, open it and use **Empty** on a pad.
+- **Send to arrangement** returns to the parked playhead and creates a normal clip on the source clip's track, or the first track for library audio.
+- **Export WAV** writes the selected slice. **Export all** writes one numbered WAV per slice into a folder, choosing another filename on collisions.
+
+These are 48 kHz stereo float WAVs of the individual hit, including its timing, gain and edge ramps, without the backing or metronome. Managed copies go in `~/Library/Application Support/Marrow/Samples/`. Identical audio can reuse an existing library entry. Undo changes the project, not the files. Leaving Chop discards only the temporary cut layout.
+
+## Play and edit a kit
+
+Press **⌘K** from Chop or **K** from the arrangement. The arrangement pauses. Each project has one kit shared by its patterns. Pads map to the physical keyboard, starting at the bottom left:
+
+```text
+1 2 3 4     pads 13–16
+Q W E R     pads  9–12
+A S D F     pads  5–8
+Z X C V     pads  1–4
+```
+
+Click a pad to play it or select its row silently. **Assign** uses the recording selected in the Library before opening Kit. To pick a different source, go back, select the recording and reopen Kit. Assignment replaces the sound for that row across all patterns, not its notes.
+
+- Drag across the waveform to select a range or use the gold handles and **In/Out** frame fields. Pinch or scroll vertically to zoom; swipe horizontally or Shift-scroll to pan. **All** resets the view without changing the trim.
+- Gain is in dB. Pan runs from −1 to +1. Pitch (semitones) and speed (multiplier) both change playback rate, like a turntable. Attack and decay are fades in milliseconds. **Reverse** plays the selected region backward.
+- Pads play together. **Hold** cuts a live pad on key or mouse release. Otherwise it plays through. Set two pads to the same nonzero **Choke** group to let a closed hat cut off an open hat. **M/S** mute or solo a row.
+
+## Sequence or record
+
+**Space** starts or stops a repeating pattern. Click a cell to toggle it. Each page holds 16 sixteenth notes in 4/4. Choose 16, 32 or 64 steps for one, two or four bars. Shortening asks before dropping notes. **Swing** delays alternate sixteenths (50% is straight). Project BPM changes note spacing, not sample speed.
+
+Drag vertically on a cell to change velocity. Shift-drag left or right for timing. Shift-click or right-click selects a note without deleting it. The fields below the grid edit velocity (1–127), shift (±240 ticks) and gate (0 plays the full sound). There are 960 ticks per quarter note. A gate cuts off a hit without resampling it.
+
+Turn on **Click** (M), choose **Quantize** (0/25/50/75/100%) and press **Record**. Play the pads over the loop. You hear live hits immediately; the new notes join the next pass. Recording overdubs one note per pad per step. Hitting the same cell replaces it. Quantize strength moves new notes toward the nearest swung subdivision; 0% keeps the performed timing at tick resolution. Hold pads record their gate. Click Record again to stop overdubbing, or **Return** to stop playback. ⌘Z and ⇧⌘Z undo and redo; Esc during a drag cancels that gesture.
+
+## Arrange and export
+
+Use **New**, **Duplicate** (⌘D) and the arrows to make variations. Click a pattern or kit name to rename it. **Place at playhead** puts a block on the default Drums track, falling back to the first track if Drums was removed. Alternatively exit with Esc and drag the current pattern badge onto a lane. Move blocks by dragging; hold Shift for free placement. Set **Repeats** (1–128), ⌘D for another linked block or Delete to remove a block. Double-click reopens the pattern. **Make independent** copies its notes into a new pattern; pad sounds are still shared. A hit may ring across repeats but stops at the end of the block.
+
+- **⌘S in Kit** saves the project. **Save kit** writes a `.marrow.kit.json` preset with pad settings and references to source files, not embedded audio. **Load kit** swaps the project's sounds while keeping its sequences. Keep the WAVs with your backups and relink moved files.
+- **WAV** renders one pattern cycle. **Stems** renders each audible pad as an aligned stereo WAV with a numbered suffix, using the same choke timing as the full loop. Existing stem files are not overwritten. The metronome and unrecorded live taps are excluded.
+- **MIDI** writes the pattern notes, not audio, to a type-0 file on drum channel 10 (notes 36–51, 960 PPQN). It includes timing, velocity and tempo, even for muted or unassigned rows. Natural hits use a sixteenth-note gate, shortened on retrigger or at the end of the pattern.
+- The arrangement's **Export** and **Loop WAV** include placed pattern blocks and normal audio clips together.

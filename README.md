@@ -30,6 +30,14 @@ Install **FFmpeg** (`brew install ffmpeg`) for pitch-preserving stretch, indepen
 - The shared Library remembers recordings, credits, tags, analysis and saved cues in `~/Library/Application Support/Marrow/library.json`. You don't need to save a project just to keep an import. For older local recordings, open a project that references them or import the original files once.
 - Click a **Saved** row or drag it to a track to load it into the current project. Unused recordings aren't decoded at launch or added to the project file. Save your project separately to keep your arrangement. Undoing an import removes the project reference, not the shared recording.
 
+## Make a beat from different songs
+
+1. Select a song, press **C** for Chop, and zoom in on a drum hit. Move the gold lines around the hit and tap its pad to check the start and tail. Click **Add to kit**. This saves the audio and fills the first empty Kit pad without interrupting Chop.
+2. Press **Esc**, choose another song, and repeat. Try a kick, a snare and a hat in that order. Press **⌘K** from Chop or **K** from the arrangement to open Kit.
+3. Press **Space**. Click steps **1, 9** on row 1, **5, 13** on row 2 and the odd-numbered steps on row 3. Drag a hit up or down for velocity. Shift-drag horizontally to push it earlier or later. The project BPM changes the rhythm without stretching the hits.
+4. Click **Place at playhead** to put the pattern on Drums. Or press **Esc** and drag the pattern badge at the bottom to any track. Select a block and set **Repeats**. Double-click it to edit all linked copies, or use **Make independent** before changing just one.
+5. Save the project to keep the kit, patterns and arrangement. **Save kit** makes a reusable preset for other projects. See [Kit, recording and export](docs/kit.md) for controls and file locations.
+
 ## Sample a few seconds of a song
 
 Point at a transient in **Source**, **Warp**, **Chop** or either **Swap** waveform. Pinch or scroll vertically to zoom there. Swipe horizontally or Shift-scroll to pan. The **‹ − All + ›** buttons pan half a screen, zoom out, reset the view, zoom in and pan right. Swap keeps A and B aligned. In the arrangement, pinch or ⌘-scroll to zoom and scroll to pan.
@@ -76,7 +84,8 @@ Select a library recording or an arrangement clip and press **C** (or click **Ch
 - Choose **4**, **8** or **16** equal slices. The extra eight use **Q W E R T Y U I**. Drag the gold dividers to move cuts. Drag the **first** one to set where pad **A** starts; audio before it stays visible but unassigned. **Use pins** starts cuts at the selected clip's warp pins if it has 1–15. Changing the division replaces the cuts.
 - Tap **1** for immediate hits (default), **2** for quarter notes, **3** for eighths or **4** for sixteenths. The last key pressed before the next grid line wins. Amber means queued; green means playing.
 - Press **Space** to start the ruler loop from its left handle or stop it. The selected arrangement clip is left out of the backing, so you can replace its rhythm by hand. If the arrangement was already playing, the loop starts when you enter. **M** toggles a click at the project BPM. With no backing or click, the first pad starts the clock. **Return** stops all sound and resets the clock.
-- **Esc** or **C** returns to the parked arrangement and discards the cuts. Nothing is recorded, added to undo history, saved or exported. No MIDI device is needed.
+- Right-click a pad or use the toolbar for **Save slice** (⌘S), **Add to kit**, **Send to arrangement**, **Export WAV** or **Export all**. **⌘K** jumps to Kit. The last played pad stays selected.
+- **Esc** or **C** returns to the parked arrangement and discards temporary cut positions. Saved samples, pad assignments and placed clips remain. Chop itself does not record performances; use **Record** in Kit.
 
 ## Make a first mix
 
@@ -87,7 +96,7 @@ Select a library recording or an arrangement clip and press **C** (or click **Ch
 5. Select a clip. Correct the **source** BPM and key in the lower panel. Estimates can be half/double tempo or the wrong key. Press **W** for Source, then click or drag in the source waveform to set the orange downbeat; **Align** moves it to the snapped playhead, provided there is room for the lead-in. White marks show the trim. **Fit BPM** calculates the trimmed section's length in musical ticks and queues a pitch-preserving transform. Without pins, click the mode to cycle **Off → Rate → Preserve → Off**. Rate also changes pitch; Preserve uses FFmpeg. Set duration in ticks or pitch in semitones. Off resets duration and pitch. Transform errors block the affected mix, not editing; fix the dependency and use **Retry**, or switch back to Rate or Off. **Cancel all** cancels pending work.
 6. Track names, gain, pan, M/S, arrows, tint and × edit each track. Select a clip to change its gain, mute and fade lengths in ticks. Overlaps sum. Click the top meter for master gain. Bright red means the output hit full scale.
 7. **Save** writes schema-1 JSON atomically. After a saved project changes, a recovery copy is written after 1.5 s of inactivity at `<project>.marrow.recovery`. Open it explicitly and use Save As. Recovery is not a backup of recordings. For missing or changed media, select its library row and **Relink** an identical file (SHA-256 and frame metadata checked). Import a different recording as a new asset.
-8. **Export** renders through the last clip end; **Loop WAV** writes one pass of the ruler range, even if looping is off. Both produce 48 kHz stereo PCM16 WAV with hard clipping, not normalization. Escape cancels a running export. Export pauses playback and leaves the project editable.
+8. **Export** renders through the last clip or pattern block end; **Loop WAV** writes one pass of the ruler range, even if looping is off. Both produce 48 kHz stereo PCM16 WAV with hard clipping, not normalization. Escape cancels a running export. Export pauses playback and leaves the project editable.
 
 | Shortcut | Action |
 |---|---|
@@ -99,7 +108,7 @@ Select a library recording or an arrangement clip and press **C** (or click **Ch
 | ⌘Z / ⇧⌘Z | Undo / redo, up to 64 edits |
 | ⌘N, O, I, S / ⇧⌘S | New, open, import, save / save as |
 | ⌥ drag / ⌥ arrows | Slip the source / nudge a frame (Shift + ⌥ arrows for grid) |
-| B / W / C | Compare samples / switch source and warp / temporary Chop mode |
+| B / W / C / K | Compare samples / switch source and warp / Chop / Kit and step sequencer |
 | Tab / ⌘F / ⌘E | Collapse library / local filter / export |
 
 ## Import YouTube audio

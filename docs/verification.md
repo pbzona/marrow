@@ -28,6 +28,12 @@ Chop uses a separate, monotonically advancing device-frame clock. Only the backi
 
 `mm_recue` discards queued lookahead and returns the next unconsumed frame under the reset gate. Blood immediately refills from that frame before repainting. This avoids waiting for a full ring on each key press, but cannot recall samples already sent to the hardware. The silent smoke test injects key and pointer events, verifies cut movement, launch scheduling, key-repeat rejection, pin and 16-pad layouts, and checks that project JSON, dirty state and cue survive exit. Separate non-silent buffer tests cover beat boundaries, slice changes, clip trim and click timing. Physical key-to-speaker latency has not been measured.
 
+## Kit and pattern checks
+
+`beat_smoke.blood` replays native editor hits using two synthetic recordings, including slice capture and reimport, kit assignment, grid edits, undo/redo, live polyphony and key release, recording, pattern placement, linked editing, project reopen and WAV/stem/MIDI output. `tests/roundtrip.py` separately checks non-silent scheduled PCM from 24 and 48 kHz sources at 120 and 150 BPM, including repeated blocks and swung, nudged hits. The native smoke run is not a listening or input-latency measurement.
+
+The same pad scheduling logic builds Kit preview, stems, arrangement and CLI render plans. A sorted suffix of drum voices has a prefix-maximum end-frame index for seeking past finished hits without dropping overlapping tails. Numeric tests cover reverse interpolation, gate boundaries, chokes before stem isolation, recording at a loop boundary and a 65,536-hit arrangement. Project validation limits block expansion to 65,536 hits and 128 repeats per block. Live input retains at most 64 simultaneous voices. See [Kit controls](kit.md).
+
 ## Audition and editing regression checks
 
 `./marrow smoke` uses a temporary library to recover an earlier download, import another WAV, reopen the catalog without loading PCM, place a saved row, and cancel or accept a saved swap. It drags the first Chop boundary while zoomed and verifies pad A starts at the edited frame. The [Discovery tests](discovery.md) use temporary owner-only files and synthetic keys; they never need a real credential.
