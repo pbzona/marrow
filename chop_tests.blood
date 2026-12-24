@@ -30,6 +30,54 @@ test "chops use rendered trim and pins without duplicating the selected clip" {
     assert !chop_plan(p,[],5,6).active
 }
 
+test "first Chop cut trims only A and its rendered strike, not the clip" {
+    let p = pad_project()
+    let bank = pad_bank()
+    let d = chop_plan(p,bank,5,6)
+    d.divide(4)
+    d.cut(0,12000)
+    d.trigger(p,0,0)
+    assert d.current.first == 12000 && d.current.end == 24000
+    let out = Vec.filled<f32>(256,0.0)
+    d.mix(bank,0,mut out)
+    assert out[96] == -0.5 && d.clip.first == 0 && p.clips[0].first == 0
+    d.cut(0,999999)
+    assert d.cuts[0] == 23999 && d.cuts[1] == 24000
+    d.cut(1,0)
+    assert d.cuts[1] == 24000
+    d.cut(0,0)
+    assert d.cuts[0] == 0
+    d.cut(4,1)
+    assert d.cuts[4] == d.length()
+}
+
+test "first Chop handle follows zoom and pan without exposing offscreen cuts" {
+    let d = chop_plan(pad_project(),pad_bank(),5,6)
+    let width: f64 = 1088.0
+    assert d.cut_x(0,width) == .Some(32.0)
+    d.view.scroll(0.5,2.0,0.0)
+    assert d.cut_x(0,width).is_none() && d.cut_x(7,width).is_none()
+    d.begin_cut(0,32.0,width)
+    assert d.dragging == 0
+    d.slice_view()
+    assert d.cuts[0] == 24000 && d.cut_x(0,width) == .Some(32.0)
+    d.begin_cut(0,36.0,width)
+    assert d.dragging == 1
+    d.drag_cut(100.0,width,false)
+    assert d.cuts[0] == 27000 && d.dragging == 1
+    d.drag_cut(100.0,width,true)
+    assert d.dragging == 0 && d.cut_x(0,width) == .Some(96.0)
+    d.view.scroll(0.5,1.0,-0.5)
+    assert d.cut_x(0,width).is_none()
+    d.view = Viewport {}
+    assert d.cut_x(0,width) == .Some(320.0)
+    d.begin_cut(0,320.0,width)
+    d.drag_cut(-100.0,width,true)
+    assert d.cuts[0] == 0 && d.cuts[1] == 30000
+    d.divide(8)
+    assert d.cuts[0] == 0 && d.cuts[1] == 12000
+}
+
 test "last pending key wins on an exact in-block beat, then chokes and retriggers" {
     let p = pad_project()
     let bank = pad_bank()

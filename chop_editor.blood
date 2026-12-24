@@ -48,7 +48,6 @@ pub fn Editor.pump_chop(mut e: Editor) needs { Device } {
 
 priv fn chop_action(mut e: Editor,action: str,id: u64) needs { Device } {
     if action == "exit" { leave_chop(mut e); return }
-    if action == "cut" { e.chop.dragging = id; return }
     if action == "backing" && e.chop.loop_mix.error != "" { return }
     if action == "stop" || action == "backing" {
         let backing = action == "backing" && !e.chop.backing
@@ -80,6 +79,36 @@ priv fn chop_action(mut e: Editor,action: str,id: u64) needs { Device } {
     e.pump_chop()
 }
 
+priv const CUT_RADIUS: f64 = 7.0
+
+// Only starts in the viewport get handles. Slice view rounds the left
+// boundary to a whole frame, which may put it just beyond the pixel edge.
+pub fn Chop.cut_x(d: Chop,i: u64,width: f64) -> Option<f64> {
+    if i >= d.cuts.len() || i+1 == d.cuts.len() || width <= 64.0 { return .None }
+    let length = d.length()
+    let at = d.cuts[i]
+    if at < d.view.position(0.0,length) || at > d.view.position(1.0,length) { return .None }
+    let fraction = (at.to_f64()/length.to_f64()-d.view.pan)*d.view.zoom
+    .Some(32.0+std.num.clamp(fraction,0.0,1.0)*(width-64.0))
+}
+
+pub fn Chop.begin_cut(mut d: Chop,i: u64,x: f64,width: f64) {
+    let .Some(center) = d.cut_x(i,width) else { return }
+    if std.f64.abs(x-center) > CUT_RADIUS { return }
+    d.dragging = i+1
+    d.grab = x-center
+}
+
+pub fn Chop.drag_cut(mut d: Chop,x: f64,width: f64,release: bool) {
+    if d.dragging == 0 { return }
+    let index = d.dragging-1
+    if release { d.dragging = 0 }
+    if width <= 64.0 { return }
+    let fraction = std.num.clamp((x-d.grab-32.0)/(width-64.0),0.0,1.0)
+    let frame = d.view.position(fraction,d.length())
+    d.cut(index,frame)
+}
+
 pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Device } {
     if parts.len() == 3 && parts[0] == "key" {
         let mods = std.num.parse_u64(parts[2]) ?? 0
@@ -108,14 +137,13 @@ pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Device } {
     if parts[0] == "down" {
         let h = Hit {}
         for t in e.hits {
-            if x >= t.x && x < t.x+t.w && y >= t.y && y < t.y+t.h { h = t.clone() }
+            if x < t.x || x >= t.x+t.w || y < t.y || y >= t.y+t.h { continue }
+            // Closely spaced handles overlap. Keep both starts reachable.
+            if h.action == "cut" && t.action == "cut" && std.f64.abs(x-h.x-CUT_RADIUS) <= std.f64.abs(x-t.x-CUT_RADIUS) { continue }
+            h = t.clone()
         }
-        if h.action != "" && h.action != "navigate" { chop_action(mut e,h.action,h.id) }
+        if h.action == "cut" { e.chop.begin_cut(h.id,x,e.w) }
+        else if h.action != "" && h.action != "navigate" { chop_action(mut e,h.action,h.id) }
     }
-    if e.chop.dragging != 0 && (parts[0] == "drag" || parts[0] == "up") {
-        let frame = e.chop.view.position((x-32.0)/(e.w-64.0),e.chop.length())
-        let index = e.chop.dragging
-        e.chop.cut(index,frame)
-        if parts[0] == "up" { e.chop.dragging = 0 }
-    }
+    if parts[0] == "drag" || parts[0] == "up" { e.chop.drag_cut(x,e.w,parts[0] == "up") }
 }

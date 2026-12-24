@@ -14,7 +14,9 @@ pub struct Chop {
     pub source: Plan = Plan {}, pub loop_mix: Plan = Plan {}
     pub click: bool = false, pub cue: Vec<f32> = [], pub bpm: f64 = 120.0, pub left: u64 = 0
     pub cue_cuts: Vec<u64> = [], pub too_many_cuts: bool = false
-    pub cuts: Vec<u64> = [], pub grid: u64 = 0, pub dragging: u64 = 0
+    pub cuts: Vec<u64> = [], pub grid: u64 = 0
+    // One-based so zero remains idle for viewport navigation, even on pad A.
+    pub dragging: u64 = 0, pub grab: f64 = 0.0
     pub current: Strike = Strike {}, pub queued: Strike = Strike {}
     pub now: u64 = 0, pub cursor: u64 = 0, pub scratch: Vec<f32> = []
     pub name: str = "", pub slot: u64 = 0
@@ -58,8 +60,9 @@ pub fn Chop.slice_view(mut d: Chop) {
 }
 
 pub fn Chop.cut(mut d: Chop,i: u64,at: u64) {
-    if i == 0 || i+1 >= d.cuts.len() { return }
-    d.cuts[i] = std.num.clamp(at,d.cuts[i-1]+1,d.cuts[i+1]-1)
+    if i >= d.cuts.len() || i+1 == d.cuts.len() { return }
+    let first = if i == 0 { 0 } else { d.cuts[i-1]+1 }
+    d.cuts[i] = std.num.clamp(at,first,d.cuts[i+1]-1)
 }
 
 pub fn Chop.advance(mut d: Chop,now: u64) {
