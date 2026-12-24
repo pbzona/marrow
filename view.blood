@@ -101,8 +101,8 @@ priv fn toolbar(e: Editor,mut hits: Vec<Hit>) needs { Desktop, Device } {
     let sx = e.side()
     button(mut hits,sx+7.0,54.0,27.0,if e.collapsed { "›" } else { "‹" },"side",0,false)
     button(mut hits,sx+38.0,54.0,79.0,"＋ Track","track",0,false)
-    button(mut hits,sx+122.0,54.0,48.0,"Split","split",0,false)
-    button(mut hits,sx+174.0,54.0,76.0,"Duplicate","dup",0,false)
+    button(mut hits,sx+122.0,54.0,76.0,"Duplicate","dup",0,false)
+    button(mut hits,sx+202.0,54.0,48.0,"Split","split",0,false)
     let grid = match e.grid { 3840 => "Bar", 960 => "Beat", 480 => "½ beat", 240 => "¼ beat", _ => "Off" }
     button(mut hits,sx+255.0,54.0,98.0,"Snap: $grid","snap",0,false)
     button(mut hits,sx+358.0,54.0,28.0,"−","out",0,false)
