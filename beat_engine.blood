@@ -1,0 +1,144 @@
+namespace marrow
+
+// Resolve each pad once per plan, not once per hit in every repeat.
+@derive(Copy)
+priv struct PadSound {
+    slot: u64 = 0, rate: f64 = 0.0, frames: u64 = 0
+    left: f64 = 0.0, right: f64 = 0.0
+}
+
+priv fn resolve_pad(p: Project,bank: Vec<Sample>,pad: Pad) -> PadSound {
+    if pad.asset == 0 || pad.end <= pad.first { return PadSound {} }
+    for a in p.assets {
+        if a.id != pad.asset { continue }
+        let slot = find_sample(bank,a.hash)
+        if slot == bank.len() || bank[slot].data.len()/2 != a.frames || pad.end > a.frames { break }
+        let rate = a.rate.to_f64()/48000.0 * pad.speed * std.f64.pow(2.0,pad.pitch/12.0)
+        if rate <= 0.0 { break }
+        let frames = std.num.max<u64>(1,std.f64.round((pad.end-pad.first).to_f64()/rate).to_u64())
+        let gain = std.f64.pow(10.0,(p.master+pad.gain)/20.0)
+        return PadSound { slot,rate,frames,
+            left: gain*std.num.min(1.0,1.0-pad.pan),right: gain*std.num.min(1.0,1.0+pad.pan) }
+    }
+    PadSound {}
+}
+
+priv fn pad_hit(pad: Pad,sound: PadSound,index: u64,start: u64,velocity: u64) -> Voice {
+    let stop = start + std.num.min(sound.frames,std.u64.MAX-start)
+    let gain = velocity.to_f64()/127.0
+    let seg = Region { slot: sound.slot,start,stop,first: pad.first,end: pad.end }
+    Voice { clip: 0,pad: index,choke: pad.choke,start,stop,regions: [seg],
+        rate: sound.rate,reverse: pad.reverse,attack: pad.attack*48,release: pad.decay*48,
+        left: (sound.left*gain).to_f32(),right: (sound.right*gain).to_f32() }
+}
+
+priv fn audible_pad(pad: Pad,solo: bool) -> bool {
+    !pad.mute && (!solo || pad.solo)
+}
+
+pub fn pad_voice(p: Project,bank: Vec<Sample>,index: u64,start: u64,velocity: u64) -> Option<Voice> {
+    if index >= p.kit.pads.len() || velocity == 0 || velocity > 127 { return .None }
+    let pad = p.kit.pads[index]
+    if !audible_pad(pad,p.kit.pads.any { x => x.solo }) { return .None }
+    let sound = resolve_pad(p,bank,pad)
+    if sound.frames == 0 { return .None }
+    .Some(pad_hit(pad,sound,index,start,velocity))
+}
+
+/// Cut the audible interval only. The region retains its original phase map.
+pub fn silence_voice(mut v: Voice,stop: u64) {
+    v.stop = std.num.clamp(stop,v.start,v.stop)
+}
+
+priv struct BeatMix {
+    sounds: Vec<PadSound> = [], hits: Vec<Voice> = [], solo: bool = false
+}
+
+priv fn beat_mix(p: Project,bank: Vec<Sample>) -> BeatMix {
+    let mix = BeatMix {}
+    for pad in p.kit.pads {
+        mix.sounds.push(resolve_pad(p,bank,pad))
+        if pad.solo { mix.solo = true }
+    }
+    mix
+}
+
+// Compute absolute tick boundaries first. A tail may ring into the next
+// repeat, never past the end of its block. Hold is a live key-up gesture;
+// sequenced notes instead carry their own explicit gate (0 = one-shot).
+priv fn schedule(mut mix: BeatMix,mut out: Plan,p: Project,pat: Pattern,tick: u64,repeats: u64,
+                 audible: bool,validate_all: bool,gain: f64,pan: f64) {
+    let period = pat.steps*240
+    let end = frame(tick+period*repeats,p.bpm,48000)
+    out.length = std.num.max(out.length,end)
+    if !audible && !validate_all { return }
+    for n in pat.notes {
+        if n.pad >= p.kit.pads.len() { continue }
+        let pad = p.kit.pads[n.pad]
+        if pad.asset == 0 { continue }
+        let play = audible && audible_pad(pad,mix.solo)
+        let sound = mix.sounds[n.pad]
+        if sound.frames == 0 && (play || validate_all) {
+            out.error = "Missing audio: pad ${n.pad+1} ${pad.name}"
+            continue
+        }
+        if !play { continue }
+        let first = tick + note_tick(pat,n)
+        for rep in 0..repeats {
+            let at = first + rep*period
+            let v = pad_hit(pad,sound,n.pad,frame(at,p.bpm,48000),n.velocity)
+            v.left *= (gain*std.num.min(1.0,1.0-pan)).to_f32()
+            v.right *= (gain*std.num.min(1.0,1.0+pan)).to_f32()
+            let stop = if n.gate == 0 { end } else { std.num.min(end,frame(at+n.gate,p.bpm,48000)) }
+            silence_voice(mut v,stop)
+            mix.hits.push(move v)
+        }
+    }
+}
+
+// Document order need not be chronological. At an exact tie the higher
+// numbered pad wins. Resolve chokes across the full kit before stem selection.
+priv fn finish_beats(mut out: Plan,move mix: BeatMix,stem: u64) {
+    mix.hits.sort_by { a,b => if a.start == b.start { a.pad.cmp(b.pad) } else { a.start.cmp(b.start) } }
+    let last = Vec.filled<u64>(17,mix.hits.len())
+    for i in 0..mix.hits.len() {
+        let group = mix.hits[i].choke
+        if group == 0 { continue }
+        let prev = last[group]
+        let start = mix.hits[i].start
+        if prev < i { silence_voice(mut mix.hits[prev],start) }
+        last[group] = i
+    }
+    let latest: u64 = 0
+    for v in move mix.hits {
+        if v.start >= v.stop || (stem != 16 && stem != v.pad) { continue }
+        latest = std.num.max(latest,v.stop)
+        out.beat_ends.push(latest)
+        out.voices.push(move v)
+    }
+}
+
+pub fn pattern_plan(p: Project,pat: Pattern,bank: Vec<Sample>,stem: u64) -> Plan {
+    let out = Plan {}
+    let mix = beat_mix(p,bank)
+    schedule(mut mix,mut out,p,pat,0,1,true,false,1.0,0.0)
+    finish_beats(mut out,move mix,stem)
+    out
+}
+
+priv fn add_blocks(mut out: Plan,p: Project,bank: Vec<Sample>,solo: bool,validate_all: bool) {
+    let mix = beat_mix(p,bank)
+    for b in p.blocks {
+        for pat in p.patterns {
+            if pat.id != b.pattern { continue }
+            for t in p.tracks {
+                if t.id != b.track { continue }
+                let audible = !t.mute && (!solo || t.solo)
+                schedule(mut mix,mut out,p,pat,b.tick,b.repeats,audible,validate_all,std.f64.pow(10.0,t.gain/20.0),t.pan)
+                break
+            }
+            break
+        }
+    }
+    finish_beats(mut out,move mix,16)
+}

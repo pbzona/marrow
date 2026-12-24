@@ -1,0 +1,179 @@
+namespace marrow
+
+priv fn drum_project() -> Project {
+    let p = fresh()
+    p.ensure_kit()
+    p.assets.push(Asset { id: 6,label: "Hit",hash: "hit",path: "hit.wav",frames: 12000,rate: 48000 })
+    p.next = 7
+    for i in 0..2 { p.kit.pads[i] = Pad { asset: 6,end: 12000,decay: 0 } }
+    p
+}
+
+priv fn drum_bank() -> Vec<Sample> {
+    [Sample { key: "hit",data: Vec.filled<f32>(24000,1.0) }]
+}
+
+test "pad interpolation respects reverse trims and live cuts never rescale pitch" {
+    let p = drum_project()
+    let bank = drum_bank()
+    for i in 0..10 {
+        bank[0].data[i*2] = i.to_f32()
+        bank[0].data[i*2+1] = -i.to_f32()
+    }
+    p.assets[0].rate = 24000
+    p.kit.pads[0] = Pad { asset: 6,first: 2,end: 6,pitch: 12.0,speed: 0.5,reverse: true,decay: 0 }
+    let .Some(v) = pad_voice(p,bank,0,99,127) else { assert false; return }
+    assert v.start == 99 && v.stop == 107 && v.pad == 0
+    let r = Plan { voices: [move v] }
+    let out = Vec.filled<f32>(20,0.0)
+    let _ = render(r,bank,98,mut out)
+    assert out[0] == 0.0 && out[2] == 5.0 && out[4] == 4.5 && out[5] == -4.5
+    assert out[14] == 2.0 && out[16] == 2.0 && out[18] == 0.0
+    silence_voice(mut r.voices[0],102)
+    silence_voice(mut r.voices[0],105)
+    let _ = render(r,bank,100,mut out)
+    assert out[0] == 4.5 && out[2] == 4.0 && out[4] == 0.0
+    silence_voice(mut r.voices[0],0)
+    let _ = render(r,bank,98,mut out)
+    assert out == Vec.filled<f32>(20,0.0)
+    assert pad_voice(p,bank,2,0,127).is_none() && pad_voice(p,bank,16,0,127).is_none()
+}
+
+test "pad velocity and millisecond envelope use output frames at fractional speed" {
+    let p = drum_project()
+    let bank = drum_bank()
+    p.kit.pads[0] = Pad { asset: 6,end: 145,speed: 1.5,attack: 1,decay: 1,pan: -1.0 }
+    let .Some(v) = pad_voice(p,bank,0,0,63) else { assert false; return }
+    assert v.stop == 97
+    let r = Plan { voices: [move v] }
+    let out = Vec.filled<f32>(194,0.0)
+    let _ = render(r,bank,0,mut out)
+    assert out[0] == 0.0 && out[96] == 63.0f32/127.0 && out[97] == 0.0
+    assert out[48] == out[96]*0.5 && out[144] == out[48] && out[192] == 0.0
+}
+
+test "fractional speed gate and arbitrary chunks preserve source phase" {
+    let p = drum_project()
+    let bank = drum_bank()
+    for i in 0..100 { bank[0].data[i*2] = i.to_f32() }
+    p.kit.pads[0] = Pad { asset: 6,first: 1,end: 99,speed: 1.5,decay: 0 }
+    let pat = Pattern { id: 5,notes: [BeatNote { pad: 0,step: 0,velocity: 127,gate: 1 }] }
+    let r = pattern_plan(p,pat,bank,16)
+    let full = Vec.filled<f32>(80,0.0)
+    let parts = full.clone()
+    let _ = render(r,bank,0,mut full)
+    assert full[2] == 2.5 && full[48] == 37.0 && full[50] == 0.0
+    let _ = render(r,bank,0,mut parts.items.slice_mut(0,18))
+    let _ = render(r,bank,9,mut parts.items.slice_mut(18,80))
+    assert full == parts
+}
+
+test "chokes precede stem selection and independent hits remain polyphonic" {
+    let p = drum_project()
+    let bank = drum_bank()
+    let pat = Pattern { id: 5,notes: [BeatNote { pad: 1,step: 1,velocity: 127 },BeatNote { pad: 0,step: 0,velocity: 127 }] }
+    let both = pattern_plan(p,pat,bank,16)
+    let out = Vec.filled<f32>(6,0.0)
+    let _ = render(both,bank,5999,mut out)
+    assert out[0] == 1.0 && out[2] == 2.0
+    p.kit.pads[0].choke = 16
+    p.kit.pads[1].choke = 16
+    let stem = pattern_plan(p,pat,bank,0)
+    assert stem.length == 96000 && stem.left == 0 && stem.right == 0
+    assert stem.voices.len() == 1 && stem.voices[0].stop == 6000
+    let _ = render(stem,bank,5999,mut out)
+    assert out[0] == 1.0 && out[2] == 0.0
+    let _ = render(pattern_plan(p,pat,bank,16),bank,5999,mut out)
+    assert out[0] == 1.0 && out[2] == 1.0
+    p.kit.pads[0].solo = true
+    assert pattern_plan(p,pat,bank,0).voices[0].stop == 12000
+    assert pad_voice(p,bank,1,0,127).is_none()
+    p.kit.pads[0].mute = true
+    assert pattern_plan(p,pat,bank,16).voices.is_empty()
+}
+
+test "block repeats use absolute ticks for swing gates and arrangement routing" {
+    let p = drum_project()
+    let bank = drum_bank()
+    p.bpm = 137.0
+    p.patterns[0].swing = 75.0
+    p.patterns[0].notes.push(BeatNote { pad: 0,step: 1,shift: -20,gate: 2,velocity: 127 })
+    p.blocks.push(BeatBlock { id: 7,track: 1,tick: 13,pattern: 5,repeats: 128 })
+    p.tracks[0].pan = 1.0
+    p.tracks[0].gain = -6.0
+    p.kit.pads[0].gain = 3.0
+    p.master = 3.0
+    let r = plan(p,bank,false)
+    assert r.error == "" && r.voices.len() == 128
+    assert r.length == frame(13+3840*128,137.0,48000)
+    let tick = 13+3840*127+340
+    let at = frame(tick,137.0,48000)
+    let stop = frame(tick+2,137.0,48000)
+    assert r.voices[127].start == at && r.voices[127].stop == stop
+    let out = Vec.filled<f32>(6,0.0)
+    let _ = render(r,bank,at-1,mut out)
+    assert out[1] == 0.0 && out[2] == 0.0 && out[3] > 0.999 && out[3] < 1.001
+    let _ = render(r,bank,stop-1,mut out)
+    assert out[1] > 0.999 && out[3] == 0.0
+    assert plan(p,[],false).error != ""
+    p.tracks[1].solo = true
+    let silent = plan(p,[],false)
+    assert silent.error == "" && silent.voices.is_empty() && silent.length == r.length
+    assert export_plan(p,[],false).error != ""
+}
+
+test "repeated hits can ring across a repeat but not past the block end" {
+    let p = drum_project()
+    let bank = drum_bank()
+    p.patterns[0].notes.push(BeatNote { pad: 0,step: 15,velocity: 127 })
+    p.blocks.push(BeatBlock { id: 7,track: 1,tick: 0,pattern: 5,repeats: 2 })
+    let r = plan(p,bank,false)
+    assert r.voices[0].stop == 102000 && r.voices[1].stop == 192000
+    let out = Vec.filled<f32>(8,0.0)
+    let _ = render(r,bank,191999,mut out)
+    assert out[0] == 1.0 && out[2] == 0.0
+    let pat = pattern_plan(p,p.patterns[0],bank,16)
+    assert pat.voices[0].stop == pat.length && pat.length == 96000
+}
+
+test "full 65536-hit arrangement seeks to the last group without losing overlapping tails" {
+    let p = drum_project()
+    let bank = drum_bank()
+    p.patterns[0].steps = 64
+    for pad in 0..8 {
+        p.kit.pads[pad] = Pad { asset: 6,end: 12000,decay: 0 }
+        for step in 0..64 { p.patterns[0].notes.push(BeatNote { pad,step,velocity: 127 }) }
+    }
+    p.blocks.push(BeatBlock { id: 7,track: 1,tick: 0,pattern: 5,repeats: 128 })
+    let r = plan(p,bank,false)
+    assert r.voices.len() == 65536 && r.error == ""
+    let out = Vec.filled<f32>(6,0.0)
+    let _ = render(r,bank,r.length-1,mut out)
+    assert out[0] == 16.0 && out[2] == 0.0
+    let _ = render(r,bank,0,mut out)
+    assert out[0] == 8.0
+    for rep in 1..128 {
+        let _ = render(r,bank,rep*384000,mut out)
+        assert out[0] == 16.0
+    }
+}
+
+test "arrangement loop mixes clips with unsorted overlapping blocks and cross-block choke" {
+    let p = drum_project()
+    let bank = drum_bank()
+    p.kit.pads[0].choke = 1
+    p.kit.pads[1].choke = 1
+    p.kit.pads[1].pan = 1.0
+    p.patterns[0].notes.push(BeatNote { pad: 0,step: 0,velocity: 127 })
+    p.patterns.push(Pattern { id: 7,notes: [BeatNote { pad: 1,step: 0,velocity: 127 }] })
+    p.blocks = [BeatBlock { id: 8,track: 1,tick: 2,pattern: 7 },BeatBlock { id: 9,track: 2,tick: 0,pattern: 5 }]
+    p.clips.push(Clip { id: 10,track: 3,asset: 6,tick: 0,end: 12000 })
+    p.left = 1
+    p.right = 3
+    let r = export_plan(p,bank,true)
+    let out = Vec.filled<f32>(8,0.0)
+    let _ = render(r,bank,49,mut out)
+    assert out[0] == 2.0 && out[2] == 1.0 && out[3] == 2.0
+    assert render(r,bank,74,mut out) == 28
+    assert out[0] == 1.0 && out[2] == 2.0
+}

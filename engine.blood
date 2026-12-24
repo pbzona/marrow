@@ -42,9 +42,15 @@ pub struct Region {
 pub struct Voice {
     pub clip: u64, pub regions: Vec<Region>, pub start: u64, pub stop: u64
     pub left: f32, pub right: f32, pub attack: u64, pub release: u64
+    // Clips use the region ratio; pads keep their exact source rate even
+    // when a gate, choke or pattern boundary shortens the audible interval.
+    pub pad: u64 = 16, pub choke: u64 = 0, pub rate: f64 = 0.0, pub reverse: bool = false
 }
 
 pub struct Plan {
+    // Scheduled hits form a time-sorted suffix after the editable clips.
+    // Each entry records the latest stop through this hit, including tails.
+    priv beat_ends: Vec<u64> = []
     pub voices: Vec<Voice> = [], pub length: u64 = 0, pub error: str = ""
     pub left: u64 = 0, pub right: u64 = 0
 }
@@ -137,6 +143,7 @@ priv fn build_plan(p: Project, bank: Vec<Sample>, looping: bool, validate_all: b
             }
         }
     }
+    if !p.blocks.is_empty() { add_blocks(mut out,p,bank,solo,validate_all) }
     out
 }
 
@@ -161,16 +168,17 @@ priv fn add_voice(v: Voice, bank: Vec<Sample>, pos: u64, mut out: [f32]) {
 
 priv fn add_region(v: Voice,seg: Region,data: [f32],pos: u64,mut out: [f32]) {
     let begin = std.num.max(seg.start,pos)
-    let end = std.num.min(seg.stop,pos + out.len()/2)
-    let step = (seg.end - seg.first).to_f64() / (seg.stop - seg.start).to_f64()
-    // An internal rate pin is not a cut: interpolate into its first
-    // sample. Only a real trim or derived buffer ends interpolation.
-    let limit = if seg.stop == v.stop { seg.end*2 } else { data.len() }
+    let end = std.num.min(v.stop,std.num.min(seg.stop,pos + out.len()/2))
+    if begin >= end { return }
+    let step = if v.rate > 0.0 { v.rate } else { (seg.end - seg.first).to_f64() / (seg.stop - seg.start).to_f64() }
+    // Only internal warp pins interpolate past the end of their region.
+    let limit = if seg.stop >= v.stop { seg.end*2 } else { data.len() }
     for f in begin..end {
         let phase = (f - seg.start).to_f64() * step
-        let i = (seg.first + phase.to_u64()) * 2
-        let j = std.num.min(i+2,limit-2)
-        let w = (phase - phase.to_u64().to_f64()).to_f32()
+        let offset = phase.to_u64()
+        let i = if v.reverse { (seg.end-1-offset)*2 } else { (seg.first+offset)*2 }
+        let j = if v.reverse { if i > seg.first*2 { i-2 } else { i } } else { std.num.min(i+2,limit-2) }
+        let w = (phase - offset.to_f64()).to_f32()
         let k = (f - pos) * 2
         let env: f32 = 1.0
         if f - v.start < v.attack { env *= (f - v.start).to_f32() / v.attack.to_f32() }
@@ -190,7 +198,19 @@ pub fn render(r: Plan, bank: Vec<Sample>, start: u64, mut out: [f32]) -> u64 {
             if pos >= r.right { pos = r.left }
             count = std.num.min(count,(r.right - pos) * 2)
         }
-        for v in r.voices { add_voice(v,bank,pos,mut out[i..i+count]) }
+        let clips = r.voices.len()-r.beat_ends.len()
+        for k in 0..clips { add_voice(r.voices[k],bank,pos,mut out[i..i+count]) }
+        // Skip hits that have finished without losing a longer overlapping hit.
+        let lo: u64 = 0
+        let hi = r.beat_ends.len()
+        while lo < hi {
+            let mid = (lo+hi)/2
+            if r.beat_ends[mid] <= pos { lo = mid+1 } else { hi = mid }
+        }
+        for k in (clips+lo)..r.voices.len() {
+            if r.voices[k].start >= pos+count/2 { break }
+            add_voice(r.voices[k],bank,pos,mut out[i..i+count])
+        }
         pos += count / 2
         i += count
     }
