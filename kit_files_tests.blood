@@ -1,0 +1,146 @@
+namespace marrow
+
+priv fn kit_file_fixture() -> Editor {
+    let e = editor()
+    e.p.ensure_kit()
+    e.p.kit.name = "Night drums"
+    let id = e.p.include_sample(Asset { id: 0, path: "/marrow-kit-test/missing.wav", label: "Break",
+        hash: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        artist: "Studio", tags: "drum", rate: 48000, frames: 1000, bpm: 98.0, analyzed: true })
+    let _ = e.p.add_cue(id,10,100,"Kick")
+    e.p.kit.pads[0] = Pad { asset: id, first: 10, end: 100, name: "Kick", gain: -4.0, pan: 0.25,
+        attack: 3, decay: 12, pitch: -1.0, speed: 1.25, reverse: true, hold: true, choke: 2 }
+    e.p.kit.pads[15] = Pad { asset: id, first: 400, end: 1000, name: "Tail", mute: true }
+    e
+}
+
+test "kit file remaps recording and cue IDs once and keeps destination arrangement through undo" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, Device, Media } {
+        let src = kit_file_fixture()
+        let other = src.p.assets[0].clone()
+        other.hash = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+        other.path = "/marrow-kit-test/unrelated.wav"
+        let parent = src.p.include_sample(other)
+        src.p.assets[0].parent = parent
+        let path = "/Night drums.marrow.kit.json"
+        assert save_kit(src,path)
+        assert src.p.assets[0].parent == parent && !src.dirty
+        let json = std.sys.Fs.read_text(path)?
+        assert !json.contains(other.path) && !json.contains("patterns")
+        let dst = editor()
+        dst.p.ensure_kit()
+        dst.p.patterns[0].notes.push(BeatNote { pad: 15, step: 0 })
+        dst.p.blocks.push(BeatBlock { id: dst.p.next, pattern: dst.p.patterns[0].id, track: 1, tick: 0 })
+        dst.p.next += 1
+        let before = std.json.encode(dst.p)
+        let id = dst.p.next
+        load_kit(mut dst,path)
+        assert dst.p.valid() && dst.dirty && dst.p.assets.len() == 1
+        assert dst.p.assets[0].id == id && dst.p.assets[0].parent == 0
+        assert dst.p.assets[0].cues[0].id == id+1 && dst.p.assets[0].cues[0].name == "Kick"
+        assert dst.p.assets[0].artist == "Studio" && dst.p.assets[0].bpm == 98.0
+        assert dst.p.next == id+2 && dst.status.contains("1 missing")
+        assert dst.p.patterns[0].notes[0].pad == 15 && dst.p.blocks[0].track == 1
+        let expected = src.p.kit.clone()
+        expected.pads[0].asset = id
+        expected.pads[15].asset = id
+        assert std.json.encode(dst.p.kit) == std.json.encode(expected)
+        let after = std.json.encode(dst.p)
+        load_kit(mut dst,path)
+        assert std.json.encode(dst.p) == after
+        assert dst.history.undo(mut dst.p) && std.json.encode(dst.p) == before
+        assert !dst.history.undo(mut dst.p)
+        assert dst.history.redo(mut dst.p) && std.json.encode(dst.p) == after
+    }
+}
+
+test "kit file reuses a local recording by hash without replacing its path or annotations" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, Device, Media } {
+        let src = kit_file_fixture()
+        assert save_kit(src,"/kit.json")
+        let dst = editor()
+        dst.p.next = 50
+        let id = dst.p.include_sample(src.p.assets[0])
+        dst.p.assets[0].path = "/local.wav"
+        dst.p.assets[0].tags = "local"
+        dst.p.assets[0].cues[0].name = "Local cue"
+        let assets = std.json.encode(dst.p.assets)
+        dst.pool.bank.push(Sample { key: dst.p.assets[0].hash.clone(), data: Vec.filled<f32>(2000,0.25) })
+        let before = std.json.encode(dst.p)
+        seed_kit(mut dst)
+        dst.beat.active = true
+        load_kit(mut dst,"/kit.json")
+        assert dst.p.valid() && dst.pool.error == "" && !dst.beat.seeded
+        assert dst.p.kit.pads[0].asset == id && dst.p.kit.pads[15].asset == id
+        assert std.json.encode(dst.p.assets) == assets && dst.p.next == 53
+        assert dst.history.undo(mut dst.p) && std.json.encode(dst.p) == before
+    }
+}
+
+test "kit file maps each source once even when incoming IDs overlap new IDs" {
+    let src = kit_file_fixture()
+    let second = src.p.assets[0].clone()
+    second.hash = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+    second.path = "/another.wav"
+    src.p.kit.pads[15].asset = src.p.include_sample(second)
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, Device, Media } {
+        assert save_kit(src,"/kit.json")
+        let dst = editor()
+        dst.p.next = src.p.kit.pads[15].asset
+        let first = dst.p.next
+        load_kit(mut dst,"/kit.json")
+        assert dst.p.kit.pads[0].asset == first && dst.p.kit.pads[15].asset == first+2
+        assert dst.p.assets[1].hash == second.hash && dst.p.valid()
+        dst.p.assets[1].rate = 44100
+        let before = std.json.encode(dst.p)
+        load_kit(mut dst,"/kit.json")
+        assert dst.status.contains("incompatible") && std.json.encode(dst.p) == before
+    }
+}
+
+test "invalid kit files never touch the project, history or sample bank" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, Device, Media } {
+        let src = kit_file_fixture()
+        let dst = editor()
+        let before = std.json.encode(dst.p)
+        for i in 0..10 {
+            let file = kit_preset(src.p)
+            match i {
+                0 => file.version = 2,
+                1 => { let _ = file.kit.pads.try_pop() },
+                2 => file.kit.pads[0].asset = 99,
+                3 => file.kit.pads[0].end = 1001,
+                4 => file.kit.pads[0].speed = 0.0,
+                5 => file.assets[0].hash = "bad",
+                6 => file.assets[0].cues[0].first = 200,
+                7 => file.assets.push(file.assets[0].clone()),
+                8 => file.assets[0].path = "relative.wav",
+                _ => file.assets[0].id = 0
+            }
+            std.sys.Fs.write_atomic("/kit.json",std.json.encode(file))?
+            load_kit(mut dst,"/kit.json")
+            assert dst.status.contains("invalid")
+        }
+        std.sys.Fs.write_atomic("/kit.json","{")?
+        load_kit(mut dst,"/kit.json")
+        assert std.json.encode(dst.p) == before && !dst.dirty
+        assert dst.pool.bank.is_empty() && !dst.history.undo(mut dst.p)
+    }
+}
+
+test "saving a kit cannot replace a project, its recovery or its recordings" {
+    provide { std.sys.MemFs } {
+        let e = kit_file_fixture()
+        e.path = "/main.json"
+        e.p.assets[0].path = "/break.wav"
+        e.library.path = "/library.json"
+        let other = e.p.assets[0].clone()
+        other.path = "/library.wav"
+        e.library.shelf.items.push(move other)
+        for path in ["/main.json", "/main.json.marrow.recovery", "/break.wav", "/library.json", "/library.wav"] {
+            std.sys.Fs.write_atomic(path,"original")?
+            assert !save_kit(e,path)
+            assert std.sys.Fs.read_text(path)? == "original"
+        }
+    }
+}

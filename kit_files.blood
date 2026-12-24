@@ -1,0 +1,100 @@
+namespace marrow
+
+// Presets carry the pad layout and recording metadata, not PCM or the
+// arrangement. Patterns in the destination keep addressing the same slots.
+@derive(std.Json)
+priv struct KitPreset {
+    version: u64, kit: Kit, assets: Vec<Asset>
+}
+
+priv fn kit_preset(p: Project) -> KitPreset {
+    let assets: Vec<Asset> = []
+    for a in p.assets {
+        if (p.kit.pads.any { pad => pad.asset == a.id }) {
+            let copy = a.clone()
+            // A stem's parent is a project-local reference, not a pad source.
+            copy.parent = 0
+            assets.push(move copy)
+        }
+    }
+    KitPreset { version: 1, kit: p.kit.clone(), assets: move assets }
+}
+
+// Validate in a separate ID namespace before consulting the destination or
+// opening any audio files. Reject extra assets as well as dangling pad IDs.
+priv fn KitPreset.valid(file: KitPreset) -> bool {
+    if file.version != 1 || file.kit.pads.len() != 16 || file.assets.len() > 16 { return false }
+    let check = fresh()
+    let hashes: Set<str> = Set.new()
+    for a in file.assets {
+        if a.parent != 0 || !a.path.starts_with("/") || !hashes.insert(a.hash.clone()) { return false }
+        if !(file.kit.pads.any { pad => pad.asset == a.id }) { return false }
+    }
+    file.apply(mut check)
+}
+
+priv fn save_kit(e: Editor,path: str) -> bool needs { std.sys.Fs } {
+    if beat_target(e,path,false) != "" { return false }
+    let file = kit_preset(e.p)
+    if !file.valid() { return false }
+    (try std.sys.Fs.write_atomic(path,std.json.encode(file))).is_ok()
+}
+
+// Stage the complete edit before resolving samples. Existing recordings
+// retain their local paths, annotations and cue IDs, even on an ID collision.
+priv fn KitPreset.apply(file: KitPreset,mut p: Project) -> bool {
+    let ids: Map<u64,u64> = Map.new()
+    for a in file.assets {
+        if a.id == 0 || ids.contains(a.id) { return false }
+        let id: u64 = 0
+        for local in p.assets {
+            if local.hash != a.hash { continue }
+            if local.frames != a.frames || local.rate != a.rate { return false }
+            id = local.id
+            break
+        }
+        if id == 0 { id = p.include_sample(a) }
+        ids.insert(a.id,id)
+    }
+    p.kit = file.kit.clone()
+    for pad in mut p.kit.pads {
+        if pad.asset == 0 { continue }
+        let .Some(id) = ids.lookup(pad.asset) else { return false }
+        pad.asset = id
+    }
+    p.valid()
+}
+
+priv fn load_kit(mut e: Editor,path: str) needs { Device,Media,std.sys.Fs,std.sys.Clock } {
+    e.pool.error = ""
+    e.status = "Cannot open kit • invalid or unreadable preset"
+    let text = std.sys.Fs.read_text(path) ?? ""
+    let .Ok(file) = try std.json.decode<KitPreset>(text) else { return }
+    if !file.valid() { return }
+    let next = e.p.clone()
+    if !file.apply(mut next) { e.status = "Cannot load kit • incompatible recording or project limits"; return }
+    let missing: u64 = 0
+    for a in next.assets {
+        if (next.kit.pads.any { pad => pad.asset == a.id }) && !e.pool.resolve(a) { missing += 1 }
+    }
+    let before = std.mem.replace(mut e.p,move next)
+    e.commit(before)
+    e.status = "Loaded kit • ${e.p.kit.name}"
+    if missing > 0 {
+        e.status = "Loaded ${e.p.kit.name} • $missing missing or changed recordings • use Relink"
+        e.pool.error = e.status.clone()
+    }
+}
+
+pub fn kit_file(mut e: Editor,save: bool) needs { Desktop,Device,Media,std.sys.Fs,std.sys.Clock } {
+    if save {
+        let name = e.p.kit.name.replace("/","-").replace(":","-").trim()
+        let base = if name == "" { "Kit" } else { name.clone() }
+        let path = dialog(3,"Save kit preset","$base.marrow.kit.json")
+        if path == "" { return }
+        e.status = if save_kit(e,path) { "Saved kit • $path" } else { "Cannot save kit • check destination and pad settings" }
+    } else {
+        let path = dialog(2,"Open kit preset","")
+        if path != "" { load_kit(mut e,path) }
+    }
+}
