@@ -64,18 +64,25 @@ pub fn split(mut p: Project, id: u64, t: u64) -> bool {
         if t > EDIT_LIMIT || t <= c.tick || t - c.tick >= length || p.next >= EDIT_LIMIT { return false }
         let l = t - c.tick
         let r = length - l
-        let n = if c.markers.is_empty() { source_span(p, c, l, a.rate) } else { source_at(c, l) - c.first }
-        let span = c.end - c.first
-        if n == 0 || n >= span { return false }
-        if c.target == 0 {
-            // Resolve rounding at a half-tick so both pieces retain their
-            // musical lengths as well as sharing a single source boundary.
-            let tail = ticks(span - n, p.bpm, a.rate)
-            if tail > r { n += 1 }
-            if tail < r { n -= 1 }
-            if n == 0 || n >= span || ticks(n, p.bpm, a.rate) != l || ticks(span - n, p.bpm, a.rate) != r { return false }
+        let cut = if c.target == 0 {
+            // Match the renderer's absolute output boundaries before converting
+            // to the nearest source frame. Rounding the tick delta can move the
+            // splice by a frame even when the source is already at 48 kHz.
+            let elapsed = frame(t, p.bpm, 48000) - frame(c.tick, p.bpm, 48000)
+            let span = c.end - c.first
+            if span < 2 { return false }
+            let n = std.num.clamp((elapsed * a.rate + 24000) / 48000, 1, span - 1)
+            // Resampling or a tail near a half-tick can make an exact output
+            // splice impossible. Choose the nearest cut preserving both tick
+            // lengths and all source frames, even if the voices miss by a frame.
+            while n < span - 1 && (ticks(n, p.bpm, a.rate) < l || ticks(span - n, p.bpm, a.rate) > r) { n += 1 }
+            while n > 1 && (ticks(n, p.bpm, a.rate) > l || ticks(span - n, p.bpm, a.rate) < r) { n -= 1 }
+            if ticks(n, p.bpm, a.rate) != l || ticks(span - n, p.bpm, a.rate) != r { return false }
+            c.first + n
+        } else {
+            source_at(c, l)
         }
-        let cut = c.first + n
+        if cut <= c.first || cut >= c.end { return false }
         let .Some(before) = edit_markers(c, c.tick, t, c.first, cut) else { return false }
         let .Some(after) = edit_markers(c, t, c.tick + length, cut, c.end) else { return false }
         let right = Clip { id: p.next, tick: t, first: cut, target: if c.target == 0 { 0 } else { r },

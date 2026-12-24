@@ -22,10 +22,52 @@ test "snap to the closest representable grid line" (seed: u64, mut tape: std.Tap
     assert snap(std.u64.MAX, 2) == std.u64.MAX - 1
 }
 
+test "natural split uses absolute frame boundaries without a gap or overlap" {
+    let p = edit_fixture()
+    p.bpm = 123.0
+    p.assets[0].frames = 128
+    let pcm: Vec<f32> = []
+    for i in 1..=128 {
+        pcm.push(i.to_f32())
+        pcm.push(0.0 - i.to_f32())
+    }
+    let bank: Vec<Sample> = [Sample { key: "test", data: move pcm }]
+    // At 123 BPM ticks 1, 2 and 6 land at frames 24, 49 and 146.
+    // Relative rounding gives 24 instead of 25, then 98 instead of 97.
+    for start in 1..=2 {
+        p.clips = [Clip { id: 4, track: 1, asset: 3, tick: start, first: 7, end: 127 }]
+        let at = if start == 1 { 2 } else { 6 }
+        let before = plan(p, bank, false)
+        let expected = Vec.filled<f32>(400, 0.0)
+        let _ = render(before, bank, 0, mut expected)
+        assert split(mut p, 4, at)
+        let after = plan(p, bank, false)
+        let actual = Vec.filled<f32>(400, 0.0)
+        let _ = render(after, bank, 0, mut actual)
+        assert after.voices[0].stop == after.voices[1].start
+        assert after.length == before.length
+        assert actual == expected
+    }
+}
+
+test "natural split favors tick coverage when the exact cut shortens the tail" {
+    let p = edit_fixture()
+    p.bpm = 123.0
+    p.clips = [Clip { id: 4, track: 1, asset: 3, tick: 1, end: 61 }]
+    // 61 frames round to three ticks. The exact 25-frame splice would
+    // leave only 36 frames (one tick); 24 + 37 preserves all three ticks.
+    assert p.duration(p.clips[0]) == 3
+    assert split(mut p, 4, 2)
+    assert p.clips[0].end == 24 && p.clips[1].first == 24 && p.clips[1].end == 61
+    assert p.duration(p.clips[0]) == 1 && p.duration(p.clips[1]) == 2
+}
+
 test "split preserves coverage and transforms in natural and fitted modes" (seed: u64, mut tape: std.Tape) {
     let p = edit_fixture()
     p.bpm = tape.uint_span(65, 199).to_f64()
-    p.assets[0].rate = if tape.pick(2) == 0 { 44100 } else { 48000 }
+    let rates: Vec<u64> = [22050, 44100, 48000, 96000, 192000]
+    p.assets[0].rate = rates[tape.pick(rates.len())]
+    p.clips[0].tick = tape.pick(1000000)
     p.clips[0].end = tape.uint_span(30000, 192000)
     if tape.pick(2) == 1 { p.clips[0].target = tape.uint_span(2, 5000) }
     let c = p.clips[0].clone()
