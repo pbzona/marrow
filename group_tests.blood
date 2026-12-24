@@ -1,0 +1,131 @@
+namespace marrow
+
+priv fn group_editor() -> Editor {
+    let e = editor()
+    e.w = 1300.0
+    e.h = 900.0
+    e.zoom = 96.0
+    e.p.tracks.swap(0,1)
+    e.p.assets = [Asset { id: 5, path: "/group.wav", label: "Kit", analyzed: true,
+        hash: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", rate: 48000,frames: 48000 }]
+    e.p.clips = [Clip { id: 6,asset: 5,track: 2,tick: 370,end: 48000 },
+        Clip { id: 7,asset: 5,track: 3,tick: 1270,first: 1200,end: 45000,target: 1920,
+            markers: [Marker { tick: 400,source: 6400 }] }]
+    e.p.next = 8
+    e.p.ensure_kit()
+    e.p.blocks = [BeatBlock { id: 9,track: 1,tick: 710,pattern: 8,repeats: 2 },
+        BeatBlock { id: 10,track: 4,tick: 1020,pattern: 8 }]
+    e.p.next = 11
+    hit(mut e.hits,445.0,135.0,192.0,77.0,"clip",6)
+    hit(mut e.hits,535.0,311.0,192.0,77.0,"clip",7)
+    hit(mut e.hits,479.0,246.0,768.0,54.0,"beatBlock",9)
+    hit(mut e.hits,510.0,422.0,384.0,54.0,"beatBlock",10)
+    e
+}
+
+test "Shift selects across reordered tracks; drag snaps only the grabbed clip and undo restores both" {
+    provide { std.sys.Host, Device, Desktop, Media, Discovery } {
+        let e = group_editor()
+        let before = std.json.encode(e.p)
+        assert event(mut e,"down\t470\t150\t0") && event(mut e,"up\t470\t150\t0")
+        assert event(mut e,"down\t565\t330\t1") && event(mut e,"up\t565\t330\t1")
+        assert e.selected.len() == 2 && e.focus() == 6
+        assert event(mut e,"down\t565\t330\t0") && event(mut e,"drag\t646\t420\t0")
+        let preview = group_drop(e)
+        assert preview.len() == 2 && preview[1].tick == 1920 && preview[0].tick == 1020
+        assert preview[0].lane == 1 && preview[1].lane == 3 && std.json.encode(e.p) == before
+        assert event(mut e,"up\t646\t420\t0")
+        assert e.p.clips[0].track == 1 && e.p.clips[1].track == 4
+        assert e.p.clips[0].tick == preview[0].tick && e.p.clips[1].tick == preview[1].tick
+        assert e.p.clips[1].markers[0].source == 6400 && e.p.blocks[0].tick == 710
+        let after = std.json.encode(e.p)
+        assert event(mut e,"key\tz\t2") && std.json.encode(e.p) == before
+        assert !e.history.undo(mut e.p)
+        assert event(mut e,"key\tz\t3") && std.json.encode(e.p) == after
+        assert event(mut e,"key\tdelete\t0") && e.p.clips.is_empty() && e.p.blocks.len() == 2
+        assert event(mut e,"key\tz\t2") && std.json.encode(e.p) == after
+    }
+}
+
+test "mixed selection moves from a block with free timing; delete keeps its pattern and unrelated items" {
+    provide { std.sys.Host, Device, Desktop, Media, Discovery } {
+        let e = group_editor()
+        assert event(mut e,"down\t500\t260\t0") && event(mut e,"up\t500\t260\t0")
+        assert e.beat.selected == 9
+        assert event(mut e,"down\t470\t150\t1") && event(mut e,"up\t470\t150\t1")
+        assert e.focus() == 6 && e.beat.selected == 0 && e.selected.contains(9)
+        assert event(mut e,"down\t500\t260\t0") && event(mut e,"drag\t535\t348\t1")
+        let preview = group_drop(e)
+        assert preview.len() == 2 && preview[1].block && preview[1].tick == 1060
+        assert event(mut e,"up\t535\t348\t1")
+        assert e.p.blocks[0].tick == 1060 && e.p.blocks[0].track == 3 && e.p.blocks[0].repeats == 2
+        assert e.p.clips[0].tick == 720 && e.p.clips[0].track == 1
+        let moved = std.json.encode(e.p)
+        assert event(mut e,"key\tx\t2") && std.json.encode(e.p) == moved && e.selected.len() == 2
+        assert event(mut e,"key\tdelete\t0")
+        assert e.p.blocks.len() == 1 && e.p.blocks[0].id == 10 && e.p.patterns.len() == 1
+        assert e.p.clips.len() == 1 && e.p.clips[0].id == 7 && e.selected.is_empty()
+        assert event(mut e,"key\tz\t2") && std.json.encode(e.p) == moved
+    }
+}
+
+test "Shift reaches blocks behind the playhead and a block group moves and deletes together" {
+    provide { std.sys.Host, Device, Desktop, Media, Discovery } {
+        let e = group_editor()
+        let before = std.json.encode(e.p)
+        hit(mut e.hits,545.0,130.0,10.0,352.0,"seekLine",0)
+        assert event(mut e,"down\t500\t260\t0") && event(mut e,"up\t500\t260\t0")
+        assert event(mut e,"down\t550\t450\t1") && event(mut e,"up\t550\t450\t1")
+        assert e.selected.len() == 2 && e.focus() == 0
+        assert event(mut e,"down\t500\t260\t0") && event(mut e,"up\t525\t172\t0")
+        assert e.p.blocks[0].track == 2 && e.p.blocks[0].tick == 960
+        assert e.p.blocks[1].track == 3 && e.p.blocks[1].tick == 1270
+        assert event(mut e,"key\tdelete\t0") && e.p.blocks.is_empty()
+        assert e.p.patterns.len() == 1 && e.p.clips.len() == 2
+        assert event(mut e,"key\tz\t2") && event(mut e,"key\tz\t2")
+        assert std.json.encode(e.p) == before
+    }
+}
+
+test "group clamps as one at time zero, track edges and the last legal pattern end" {
+    let e = group_editor()
+    e.selected = [6,7,9]
+    e.drag = Hit { action: "group",id: 7 }
+    e.mx = e.origin()
+    e.my = 150.0
+    let early = group_drop(e)
+    assert early[0].tick == 0 && early[1].tick == 900 && early[2].tick == 340
+    assert early[0].lane == 0 && early[1].lane == 2 && early[2].lane == 1
+    e.drag.id = 6
+    e.my = 420.0
+    e.offset = 100000000.0
+    let late = group_drop(e)
+    assert late[0].lane == 1 && late[1].lane == 3 && late[2].lane == 2
+    assert late[2].tick+7680 == 1000000000 && late[0].tick+340 == late[2].tick
+    e.mx = e.w
+    assert group_drop(e).is_empty()
+    e.mx = e.origin()-1.0
+    assert group_drop(e).is_empty()
+    e.mx = e.origin()
+    e.my = e.bottom()
+    assert group_drop(e).is_empty()
+}
+
+test "Shift toggles blocks, Escape cancels a drag and plain click narrows selection without history" {
+    provide { std.sys.Host, Device, Desktop, Media, Discovery } {
+        let e = group_editor()
+        let before = std.json.encode(e.p)
+        assert event(mut e,"down\t500\t260\t0") && event(mut e,"up\t500\t260\t0")
+        assert event(mut e,"down\t550\t450\t1") && event(mut e,"up\t550\t450\t1")
+        assert e.selected.len() == 2 && e.focus() == 0
+        assert event(mut e,"down\t550\t450\t0") && event(mut e,"drag\t800\t345\t0")
+        assert event(mut e,"key\tescape\t0") && event(mut e,"up\t800\t345\t0")
+        assert e.selected.len() == 2 && e.drag.action == "" && std.json.encode(e.p) == before
+        assert event(mut e,"down\t500\t260\t1") && event(mut e,"up\t500\t260\t1")
+        assert e.beat.selected == 10 && e.selected.is_empty()
+        assert event(mut e,"down\t470\t150\t1") && event(mut e,"up\t470\t150\t1")
+        assert event(mut e,"down\t470\t150\t0") && event(mut e,"up\t470\t150\t0")
+        assert e.focus() == 6 && e.selected.len() == 1 && e.beat.selected == 0
+        assert !e.dirty && !e.history.undo(mut e.p)
+    }
+}

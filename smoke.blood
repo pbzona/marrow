@@ -122,6 +122,20 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     assert e.p.clips.len() == 2 && e.p.assets.len() == 2
     assert e.p.clips[1].track == 2
     let original = std.json.encode(e.p)
+    draw(mut e)
+    assert event(mut e,"down\t450\t150\t0") && event(mut e,"up\t450\t150\t0")
+    assert event(mut e,"down\t450\t240\t1") && event(mut e,"up\t450\t240\t1")
+    assert e.selected.len() == 2
+    draw(mut e)
+    assert event(mut e,"down\t450\t150\t0") && event(mut e,"drag\t502\t238\t0")
+    draw(mut e)
+    assert std.json.encode(e.p) == original
+    assert event(mut e,"up\t502\t238\t0")
+    assert e.p.clips[0].track == 2 && e.p.clips[1].track == 3
+    assert e.p.clips[0].tick == 960 && e.p.clips[1].tick == 960
+    assert event(mut e,"key\tdelete\t0") && e.p.clips.is_empty()
+    assert event(mut e,"key\tz\t2") && e.p.clips.len() == 2
+    assert event(mut e,"key\tz\t2") && std.json.encode(e.p) == original
     let missing = e.p.clone()
     missing.assets[0].path = std.path.join(root,"missing.wav")
     e.replace(move missing,file)

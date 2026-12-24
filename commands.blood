@@ -128,6 +128,10 @@ pub fn edit_command(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Med
         edit_beat_block(mut e,cmd)
         return
     }
+    if (cmd == "copy" || cmd == "cut" || cmd == "dup") && (e.p.blocks.any { b => e.selected.contains(b.id) }) {
+        e.status = "Select clips only to copy or cut, or one pattern block to duplicate"
+        return
+    }
     let before = e.p.clone()
     let at = e.now()
     match cmd {
@@ -145,7 +149,11 @@ pub fn edit_command(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Med
                 }
                 if cmd == "dup" { e.selected = paste(mut e.p,e.clipboard,last) }
             }
-            if cmd == "delete" || cmd == "cut" { remove_clips(mut e.p,e.selected); e.selected.clear() }
+            if cmd == "delete" || cmd == "cut" {
+                remove_clips(mut e.p,e.selected)
+                e.p.blocks.retain { b => !e.selected.contains(b.id) }
+                e.selected.clear()
+            }
         },
         "paste" => e.selected = paste(mut e.p,e.clipboard,snap(at,e.grid)),
         "track" | "up" | "down" | "remove" | "mute" | "solo" | "rename" | "color" => track_command(mut e.p,cmd,id),

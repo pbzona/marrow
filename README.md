@@ -7,7 +7,7 @@ Marrow is a sample-based music workstation for Apple Silicon Macs. Chop recordin
 Start with the [workflow guide](docs/workflows.md) or jump to a task:
 
 - [Import and find sounds](docs/workflows.md#build-a-library) · [Save a phrase](docs/workflows.md#keep-a-phrase-from-a-long-song) · [Switch between Chop and Kit](docs/workflows.md#switch-views-without-losing-your-place)
-- [Record a beat](docs/workflows.md#make-a-beat-from-several-recordings) · [Control sample tails](docs/workflows.md#control-the-cutoff) · [Layer loops and make fills](docs/workflows.md#layer-two-loops-at-the-same-playhead)
+- [Record a beat](docs/workflows.md#make-a-beat-from-several-recordings) · [Control sample tails](docs/workflows.md#control-the-cutoff) · [Layer loops and make fills](docs/workflows.md#layer-two-loops-at-the-same-playhead) · [Move or delete a group](docs/workflows.md#move-or-delete-a-group-across-tracks)
 - [Fit a break to the grid](docs/workflows.md#fit-a-break-to-the-grid) · [Save and export](docs/workflows.md#choose-what-to-save-or-export) · [Recover a project](docs/workflows.md#recover-a-project-or-relink-a-file)
 
 ## Adjust values

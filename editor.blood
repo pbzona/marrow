@@ -20,6 +20,7 @@ pub struct Editor {
     pub block: Vec<f32>, pub cursor: u64 = 0, pub preview: u64 = 0, pub peak: u64 = 0
     pub path: str = "", pub dirty: bool = false, pub changed: u64 = 0, pub status: str = "Drop audio here or use Import"
     pub selected: Vec<u64> = [], pub clipboard: Vec<Clip> = [], pub asset: u64 = 0
+    pub collapse_on_click: bool = false
     pub grid: u64 = 960, pub zoom: f64 = 52.0, pub offset: f64 = 0.0, pub top: u64 = 0
     pub chop_query: str = ""
     pub tab: u64 = 0, pub query: str = "", pub search: Search = Search {}, pub term: str = "", pub skip: u64 = 0
@@ -92,7 +93,15 @@ pub fn Editor.lane(e: Editor,y: f64) -> u64 {
     let i = e.top + ((y-LANE_TOP)/88.0).to_u64()
     if i < e.p.tracks.len() && LANE_TOP+(i-e.top+1).to_f64()*88.0 <= e.bottom() { e.p.tracks[i].id } else { 0 }
 }
-pub fn Editor.focus(e: Editor) -> u64 { if e.selected.is_empty() { 0 } else { e.selected[0] } }
+// A mixed selection can start with a pattern block. Only audio clips have
+// a source inspector, warp map, slip edit or Chop target.
+pub fn Editor.focus(e: Editor) -> u64 {
+    if e.selected.len() == 1 { return e.selected[0] }
+    for id in e.selected {
+        if (e.p.clips.any { c => c.id == id }) { return id }
+    }
+    0
+}
 
 pub fn Editor.flush(mut e: Editor) needs { Device } {
     e.tr.wrap(e.r.left,e.r.right)

@@ -225,6 +225,7 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     timeline_overview(e,mut hits)
     let drop = drop_clip(e)
     let moving = if drop is .Some(c) { c.id } else { 0 }
+    let group = group_drop(e)
     let y = LANE_TOP
     for i in e.top..e.p.tracks.len() {
         if y+88.0 > bottom { break }
@@ -248,7 +249,7 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         box(x,y+87.0,e.w-x,1.0,KEY)
         for original in e.p.clips {
             let c = e.warp.show(original)
-            if c.track != t.id || c.id == moving { continue }
+            if c.track != t.id || c.id == moving || (!group.is_empty() && e.selected.contains(c.id)) { continue }
             let px = e.x(c.tick)
             let end = std.num.max(px+4.0,e.x(c.tick+e.p.duration(c)))
             if end <= x || px >= e.w { continue }
@@ -267,10 +268,29 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
                 if slot < e.pool.bank.len() { clip_wave(e.pool.bank[slot],c,px,y+29.0,end-px,46.0,x,e.w,BG,false) }
             }
         }
-        draw_beat_lane(e,t,y,mut hits)
+        draw_beat_lane(e,t,y,mut hits,!group.is_empty())
         y += 88.0
     }
-    if drop is .Some(c) { drop_preview(e,c,stride) }
+    if drop is .Some(c) {
+        let lane_y = LANE_TOP+((e.my-LANE_TOP)/88.0).to_u64().to_f64()*88.0
+        drop_preview(e,c,stride,lane_y+5.0)
+    }
+    for item in group {
+        if item.lane < e.top { continue }
+        let lane_y = LANE_TOP+(item.lane-e.top).to_f64()*88.0
+        if lane_y+88.0 > bottom { continue }
+        if item.block {
+            let b = e.p.blocks[item.index]
+            b.tick = item.tick
+            b.track = e.p.tracks[item.lane].id
+            beat_preview(e,b,lane_y)
+        } else {
+            let c = e.p.clips[item.index].clone()
+            c.tick = item.tick
+            c.track = e.p.tracks[item.lane].id
+            drop_preview(e,c,stride,lane_y+5.0)
+        }
+    }
     let playhead = e.x(e.now())
     if playhead >= x && playhead < e.w {
         box(playhead,96.0,2.0,15.0,PLAYHEAD)
@@ -489,13 +509,12 @@ priv fn drop_clip(e: Editor) -> Option<Clip> {
     .None
 }
 
-priv fn drop_preview(e: Editor,c: Clip,stride: u64) needs { Desktop } {
+priv fn drop_preview(e: Editor,c: Clip,stride: u64,y: f64) needs { Desktop } {
     let start = e.x(c.tick)
     let end = std.num.max(start+4.0,e.x(c.tick+e.p.duration(c)))
     let left = std.num.max(start,e.origin())
     let right = std.num.min(e.w,end)
     if left >= right { return }
-    let y = LANE_TOP+5.0+((e.my-LANE_TOP)/88.0).to_u64().to_f64()*88.0
     let w = right-left
     if start >= e.origin() { box(start,86.0,1.0,e.bottom()-86.0,AMBER) }
     box(left,y,w,77.0,PANEL)

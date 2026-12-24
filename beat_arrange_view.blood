@@ -25,7 +25,7 @@ priv fn draw_beat_block(e: Editor,t: Track,y: f64,b: BeatBlock,pattern: Pattern,
     let right = std.num.min(e.w,e.x(b.tick+span*b.repeats))
     if right <= left { return }
     let width = right-left
-    let selected = b.id == e.beat.selected && e.focus() == 0
+    let selected = (b.id == e.beat.selected && e.selected.is_empty()) || e.selected.contains(b.id)
     let color = if t.mute { DIM } else { theme_tint(t.color) }
     Desktop.rect(left,y,width,54.0,if selected { FG } else { color },5.0)
     Desktop.rect(left+2.0,y+2.0,width-4.0,50.0,KEY,4.0)
@@ -46,14 +46,18 @@ priv fn draw_beat_block(e: Editor,t: Track,y: f64,b: BeatBlock,pattern: Pattern,
     label(left+6.0,y+3.0,width-12.0,if selected { FG } else { color },"${pattern.name}   ×${b.repeats}")
 }
 
-pub fn draw_beat_lane(e: Editor,t: Track,y: f64,mut hits: Vec<Hit>) needs { Desktop } {
+pub fn draw_beat_lane(e: Editor,t: Track,y: f64,mut hits: Vec<Hit>,moving_group: bool) needs { Desktop } {
     for b in e.p.blocks {
-        if b.track != t.id { continue }
+        if b.track != t.id || (moving_group && e.selected.contains(b.id)) { continue }
         let index = block_pattern(e.p,b.pattern)
         if index < e.p.patterns.len() { draw_beat_block(e,t,y+28.0,b,e.p.patterns[index],mut hits) }
     }
     if !e.drag.action.starts_with("beat") || !e.moved() || e.lane(e.my) != t.id { return }
     let .Some(b) = beat_drop(e) else { return }
+    beat_preview(e,b,y)
+}
+
+priv fn beat_preview(e: Editor,b: BeatBlock,y: f64) needs { Desktop } {
     let index = block_pattern(e.p,b.pattern)
     let pattern = e.p.patterns[index]
     let left = std.num.max(e.origin(),e.x(b.tick))

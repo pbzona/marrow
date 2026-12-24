@@ -1,0 +1,107 @@
+namespace marrow
+
+// Clip and block IDs share the project allocator. Keep the existing block
+// inspector for a lone block, and use selected for every multi-selection.
+priv fn group_press(mut e: Editor,id: u64,shift: bool) -> bool {
+    if shift {
+        if e.beat.selected != 0 {
+            if e.selected.is_empty() { e.selected = [e.beat.selected] }
+            e.beat.selected = 0
+        }
+        if e.selected.contains(id) {
+            e.selected.retain { key => key != id }
+            reconcile(mut e)
+            return true
+        }
+        if e.selected.is_empty() { return false }
+        e.selected.push(id)
+        reconcile(mut e)
+    } else if e.selected.len() < 2 || !e.selected.contains(id) { return false }
+
+    // Defer a plain click's single-selection behavior until mouse-up. The
+    // grabbed member, not the earliest or first-selected one, anchors snap.
+    e.collapse_on_click = !shift
+    e.drag = Hit { action: "group",id }
+    for c in e.p.clips { if c.id == id { e.dx = e.mx-e.x(c.tick); return true } }
+    for b in e.p.blocks { if b.id == id { e.dx = e.mx-e.x(b.tick); return true } }
+    e.drag = Hit {}
+    true
+}
+
+@derive(Copy)
+priv struct GroupItem {
+    index: u64, id: u64, lane: u64, tick: u64, block: bool = false, length: u64 = 0
+}
+
+// Project from the original document on every frame. Clamp the displacement
+// once for the entire group; independently clamping members would shear it.
+priv fn group_drop(e: Editor) -> Vec<GroupItem> {
+    if e.drag.action != "group" || !e.moved() || e.mx < e.origin() || e.mx >= e.w { return [] }
+    let track = e.lane(e.my)
+    if track == 0 { return [] }
+    let lanes: Map<u64,u64> = Map.new()
+    for i in 0..e.p.tracks.len() { lanes.insert(e.p.tracks[i].id,i) }
+    let items: Vec<GroupItem> = []
+    for i in 0..e.p.clips.len() {
+        let c = e.p.clips[i]
+        if !e.selected.contains(c.id) { continue }
+        let .Some(lane) = lanes.lookup(c.track) else { return [] }
+        items.push(GroupItem { index: i,id: c.id,lane,tick: c.tick })
+    }
+    for i in 0..e.p.blocks.len() {
+        let b = e.p.blocks[i]
+        if !e.selected.contains(b.id) { continue }
+        let .Some(lane) = lanes.lookup(b.track) else { return [] }
+        let pat = block_pattern(e.p,b.pattern)
+        if pat == e.p.patterns.len() { return [] }
+        let length = e.p.patterns[pat].steps*240*b.repeats
+        items.push(GroupItem { index: i,id: b.id,lane,tick: b.tick,block: true,length })
+    }
+    if items.len() != e.selected.len() || items.len() < 2 { return [] }
+    let first = EDIT_LIMIT
+    let last: u64 = 0
+    let top = e.p.tracks.len()-1
+    let bottom: u64 = 0
+    let grabbed = items.len()
+    for i in 0..items.len() {
+        let item = items[i]
+        first = std.num.min(first,item.tick)
+        last = std.num.max(last,item.tick+item.length)
+        top = std.num.min(top,item.lane)
+        bottom = std.num.max(bottom,item.lane)
+        if item.id == e.drag.id { grabbed = i }
+    }
+    if grabbed == items.len() || last > EDIT_LIMIT { return [] }
+    let anchor = items[grabbed]
+    let tick = std.num.clamp(e.tick(e.mx-e.dx),anchor.tick-first,anchor.tick+(EDIT_LIMIT-last))
+    let .Some(destination) = lanes.lookup(track) else { return [] }
+    let lane = std.num.clamp(destination,anchor.lane-top,anchor.lane+(e.p.tracks.len()-1-bottom))
+    for item in mut items {
+        item.tick = item.tick+tick-anchor.tick
+        item.lane = item.lane+lane-anchor.lane
+    }
+    move items
+}
+
+priv fn finish_group(mut e: Editor) needs { Media, Device, std.sys.Clock } {
+    let items = group_drop(e)
+    let id = e.drag.id
+    e.drag = Hit {}
+    if !e.moved() && e.collapse_on_click {
+        e.selected = [id]
+        reconcile(mut e)
+    }
+    if items.is_empty() { return }
+    let before = e.p.clone()
+    for item in items {
+        let track = e.p.tracks[item.lane].id
+        if item.block {
+            e.p.blocks[item.index].tick = item.tick
+            e.p.blocks[item.index].track = track
+        } else {
+            e.p.clips[item.index].tick = item.tick
+            e.p.clips[item.index].track = track
+        }
+    }
+    e.commit(before)
+}

@@ -121,6 +121,7 @@ priv fn beat_down(mut e: Editor,h: Hit,double: bool) needs { Desktop, Device, Me
     e.down_x = e.mx
     e.down_y = e.my
     if h.action == "beatBlock" {
+        if !double && group_press(mut e,h.id,e.free_drag) { return }
         e.selected.clear()
         e.beat.selected = h.id
         reconcile_blocks(mut e)
@@ -159,7 +160,7 @@ pub fn beat_arrange_event(mut e: Editor,parts: Vec<str>) -> bool needs { Desktop
         target = timeline_hit(e,x,y,std.num.parse_u64(parts[3]) ?? 0,parts[0] == "double")
         if !target.action.starts_with("beat") {
             match target.action {
-                "clip" | "asset" | "saved" | "cueDrag" => e.beat.selected = 0,
+                "asset" | "saved" | "cueDrag" => e.beat.selected = 0,
                 _ => ()
             }
             return false

@@ -13,6 +13,7 @@ For a first session, try [making a beat](#make-a-beat-from-several-recordings) a
 | Play drums or record a pattern | [Make a beat](#make-a-beat-from-several-recordings) |
 | Stop a sample at the next hit | [Control the cutoff](#control-the-cutoff) |
 | Stack loops, make a fill or change kits | [Layer and arrange](#layer-two-loops-at-the-same-playhead) |
+| Move or delete several parts together | [Select across tracks](#move-or-delete-a-group-across-tracks) |
 | Fit a break to the grid or replace a phrase | [Edit audio on the timeline](#fit-a-break-to-the-grid) |
 | Save a kit, export stems or bounce a song | [Choose an output](#choose-what-to-save-or-export) |
 | Reopen a session or fix missing audio | [Recover a project](#recover-a-project-or-relink-a-file) |
@@ -52,7 +53,7 @@ A cue references the original recording. A saved slice has its own audio file. *
 |---|---|
 | Arrangement | **C** opens Chop on the selection. **K** opens Kit. **⌘C** copies clips. |
 | Chop | **⌘K** opens Kit. **⌘S** saves the selected slice. **Esc** returns to the arrangement. |
-| Kit | **Open Chop** or **⌘C** returns to the source you came from, including a trimmed clip or cue. Plain **C** plays pad 3. **⌘S** saves the project. **Esc** returns to the arrangement. |
+| Kit | **Open Chop** or **⌘C** returns to the source you came from, including a trimmed clip or cue. Plain **C** plays pad 3. **⌘S** opens **Save kit as…**. **Esc** returns to the arrangement. |
 | Browse chops | **Esc** returns to Kit without assigning the preview. |
 | A/B Swap | **Tab** compares, **Return** accepts a ready replacement, **Esc** cancels. |
 
@@ -74,7 +75,7 @@ Chop lets you audition slices against a backing loop. Kit records the performanc
 |---|---|
 | One note | Drag sideways from the note to its end. Drag the gold end handle to adjust. Hold **Option** at the start for finer control. |
 | A phrase should stop at its next trigger | Right-click the first note to select it, then click **To next** below the grid. Repeat after moving the next note. **Full hit** clears the cutoff. |
-| Every hit on a pad | Select the row and drag the waveform’s gold trim handles or enter **In / Out** frames. This affects all patterns using the pad. |
+| Every hit on a pad | Right-click the pad to [edit its sample](kit.md#edit-a-pad-sample). Drag the gold trim handles or enter **In / Out** frames. This affects all patterns using the pad. |
 | A live hit should stop when you release the key | Enable **Hold** on the pad. |
 | A closed hat should cut off an open hat | Give both pads the same nonzero **Choke** group. |
 
@@ -91,7 +92,13 @@ A note cutoff can shorten a sound. To make audio last longer, [stretch a clip](#
 
 **Make a fill:** Select a block and press **⌘D**. The copy follows all repeats and still shares the original notes. Select the copy, choose **Make independent**, set **Repeats** to **1**, then double-click to edit just that pattern. Pad assignments remain shared.
 
-**Keep the first kit's sound while using another:** Save the project and use **Save kit** for the preset. In Kit, use **WAV** to render one pattern cycle. Import the WAV onto an audio track at the original start, duplicate it for the required repeats, then mute the old pattern track to avoid doubling. Repeat for any other patterns whose sounds you want to keep. Now use **Load kit**. The audio clips keep their sound when pads change.
+**Keep the first kit's sound while using another:** Save the project and use **Save kit as…** for the preset. In Kit, use **WAV** to render one pattern cycle. Import the WAV onto an audio track at the original start, duplicate it for the required repeats, then mute the old pattern track to avoid doubling. Repeat for any other patterns whose sounds you want to keep. Now use **Load kit**. The audio clips keep their sound when pads change.
+
+## Move or delete a group across tracks
+
+Click an audio clip or a pattern block, then **Shift-click** the others. Shift-click again to remove an item from the selection. Drag the body of any selected item to move the whole group. The item you grab snaps to the grid, and the others keep their time offsets and lane spacing. Hold Shift **after** starting the drag for free movement. The group stops at the first or last track and at the start of the song.
+
+Press **Esc** during the drag to cancel. Press **Delete** to remove the selected clips and blocks. **⌘Z** restores the whole move or deletion in one step. Click a single item without dragging to work on it alone.
 
 ## Fit a break to the grid
 
@@ -109,9 +116,9 @@ To try another sound in that slot, select the clip and press **B**. Browse candi
 
 | What you want to keep | Command | What you get |
 |---|---|---|
-| Editable song | **⌘S** in the arrangement or Kit | Project JSON with the arrangement, kit, patterns and audio references. **⇧⌘S** in the arrangement saves a copy. |
+| Editable song | **⌘S** in the arrangement | Project JSON with the arrangement, kit, patterns and audio references. **⇧⌘S** in the arrangement saves a copy. |
 | One hit or a folder of slices | Chop → **Export WAV** or **Export all** | Individual WAV files without backing or click. Use **Save slice** to add a hit to Chops. |
-| Reusable pad setup | Kit → **Save kit** | A preset referencing the recordings. **Load kit** offers to save occupied pads before replacing them. |
+| Reusable pad setup | Kit → **Save kit as…** | A preset referencing the recordings. **Load kit** offers to save occupied pads before replacing them. |
 | One pattern or its individual sounds | Kit → **WAV** or **Stems** | One cycle as a stereo WAV or aligned WAVs per audible pad. Library **Stems** instead [separates an imported recording with Demucs](../README.md#optional-services). |
 | Notes for another sequencer | Kit → **MIDI** | Timing, velocity and tempo. Supply sounds in the receiving instrument. |
 | A section of the arrangement | **Loop WAV** | One pass between the ruler handles, even with Loop off. |
