@@ -12,16 +12,39 @@ pub fn Clip.slip(mut c: Clip,frames: u64,delta: i64) -> i64 {
     first.to_i64()-old.to_i64()
 }
 
-priv fn slip_step(a: Asset,bpm: f64,grid: u64) -> u64 {
-    if grid == 0 { return 1 }
+// Keep the source grid fractional. Signed indices extend before the downbeat;
+// round only the absolute destination frame, with ties toward later audio.
+@derive(Copy)
+priv struct SlipGrid { origin: f64, frames: f64, numerator: f64, denominator: f64 }
+
+priv fn slip_grid(a: Asset,bpm: f64,grid: u64) -> SlipGrid {
     let tempo = if a.tempo() > 0.0 { a.tempo() } else { bpm }
-    std.num.max(1,frame(grid,tempo,a.rate))
+    let denominator = 16.0*tempo
+    let numerator = std.num.max(denominator,grid.to_f64()*a.rate.to_f64())
+    SlipGrid { origin: a.origin.to_f64(),frames: a.frames.to_f64(),numerator,denominator }
+}
+
+priv fn SlipGrid.nearest(g: SlipGrid,at: f64) -> f64 {
+    std.f64.floor((at-g.origin)*g.denominator/g.numerator+0.5)
+}
+
+priv fn SlipGrid.boundary(g: SlipGrid,index: f64) -> i64 {
+    let at = g.origin+index*g.numerator/g.denominator
+    (std.num.clamp(at,0.0,g.frames)+0.5).to_i64()
+}
+
+priv fn slip_nudge_delta(g: SlipGrid,first: u64,right: bool) -> i64 {
+    let i = g.nearest(first.to_f64())
+    let delta = g.boundary(i)-first.to_i64()
+    if right && delta <= 0 { return g.boundary(i+1.0)-first.to_i64() }
+    if !right && delta >= 0 { return g.boundary(i-1.0)-first.to_i64() }
+    delta
 }
 
 priv fn slip_message(c: Clip,delta: i64) -> str {
     if delta == 0 { return "Source limit or no movement • trim the clip to leave room to slip" }
     let sign = if delta > 0 { "+" } else { "" }
-    let sound = if c.preserve { "Preserve on release" } else { "Live" }
+    let sound = if c.preserve { "Preserve • hold to audition" } else { "Live" }
     "Slip  $sign$delta frames    •    In ${c.first}    Out ${c.end}    •    $sound    ⇧ free    Esc cancel"
 }
 
@@ -33,9 +56,10 @@ priv fn nudge(mut e: Editor,right: bool,by_grid: bool) needs { Media,Device,std.
         if e.p.clips[i].id != id { continue }
         for a in e.p.assets {
             if a.id != e.p.clips[i].asset { continue }
-            let n = if by_grid { slip_step(a,e.p.bpm,e.grid) } else { 1 }
             let c = e.p.clips[i].clone()
-            let delta = c.slip(a.frames,if right { n.to_i64() } else { -n.to_i64() })
+            let grid = slip_grid(a,e.p.bpm,if by_grid { e.grid } else { 0 })
+            let shift = slip_nudge_delta(grid,c.first,right)
+            let delta = c.slip(a.frames,shift)
             let message = slip_message(c,delta)
             if delta != 0 {
                 let before = e.p.clone()
@@ -56,9 +80,13 @@ pub fn move_slip(mut e: Editor,x: f64,mods: u64) {
             if a.id != c.asset { continue }
             let width = e.p.duration(c).to_f64()*e.zoom/960.0
             let raw = (e.down_x-x)*(c.end-c.first).to_f64()/width
-            let step = if mods & 1 != 0 { 1 } else { slip_step(a,e.p.bpm,e.grid) }
-            let shift = std.f64.round(raw/step.to_f64()).to_i64()*step.to_i64()
-            let change = c.first.to_i64()+shift-e.warp.draft.first.to_i64()
+            let first = if mods & 1 != 0 || e.grid == 0 || raw == 0.0 {
+                c.first.to_i64()+std.f64.round(raw).to_i64()
+            } else {
+                let grid = slip_grid(a,e.p.bpm,e.grid)
+                grid.boundary(grid.nearest(c.first.to_f64()+raw))
+            }
+            let change = first-e.warp.draft.first.to_i64()
             let changed = e.warp.draft.slip(a.frames,change)
             e.status = slip_message(e.warp.draft,e.warp.draft.first.to_i64()-c.first.to_i64())
             if changed == 0 || c.preserve { return }

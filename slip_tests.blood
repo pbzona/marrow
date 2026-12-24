@@ -13,6 +13,51 @@ test "slip translates pins as a group while preserving mix and duration" {
 
 test "slip grid uses corrected native tempo, not project tempo" {
     let a = Asset { id: 1,hash: "",path: "",label: "",frames: 500000,rate: 44100,estimated: 110.0,bpm: 90.0 }
-    assert slip_step(a,120.0,3840) == 117600
-    assert slip_step(a,120.0,0) == 1
+    assert slip_nudge_delta(slip_grid(a,120.0,3840),0,true) == 117600
+    let free = slip_grid(a,120.0,0)
+    assert slip_nudge_delta(free,500,true) == 1 && slip_nudge_delta(free,500,false) == -1
+}
+
+test "grid nudges cross the origin without accumulating fractional frame error" {
+    // 44100 * 60 / 128 = 20671.875 frames per beat.
+    let a = Asset { id: 1,hash: "",path: "",label: "",frames: 5000000,rate: 44100,origin: 2300007,bpm: 128.0 }
+    let g = slip_grid(a,120.0,960)
+    let at = a.origin.to_i64()
+    for _ in 0..100 { at += slip_nudge_delta(g,at.to_u64(),false) }
+    assert at == 232820
+    for _ in 0..200 { at += slip_nudge_delta(g,at.to_u64(),true) }
+    assert at == 4367195
+    for _ in 0..100 { at += slip_nudge_delta(g,at.to_u64(),false) }
+    assert at == a.origin.to_i64()
+    assert slip_nudge_delta(g,a.origin-1,true) == 1
+    assert slip_nudge_delta(g,a.origin-1,false) == -20671
+    assert slip_nudge_delta(g,a.origin+1,false) == -1
+}
+
+test "slip drag snaps the requested start before the origin and shift bypasses the grid" {
+    let e = editor()
+    e.p.assets.push(Asset { id: 1,hash: "",path: "",label: "",frames: 500000,rate: 48000,origin: 60003 })
+    let c = Clip { id: 4,asset: 1,track: 2,tick: 0,first: 40003,end: 40103,target: 960 }
+    e.warp.draft = c.clone()
+    e.p.clips.push(move c)
+    e.down_x = 200.0
+    e.zoom = 100.0
+    move_slip(mut e,200.0,0)
+    assert e.warp.draft.first == 40003
+    move_slip(mut e,199.0,0)
+    assert e.warp.draft.first == 36003
+    move_slip(mut e,199.0,1)
+    assert e.warp.draft.first == 40004
+    move_slip(mut e,201.0,1)
+    assert e.warp.draft.first == 40002
+    move_slip(mut e,200.0,0)
+    assert e.warp.draft.first == 40003
+    // Exactly half a beat before the downbeat ties forward.
+    move_slip(mut e,-7800.0,0)
+    assert e.warp.draft.first == 60003
+    e.p.assets[0].rate = 44100
+    e.p.assets[0].bpm = 128.0
+    e.p.assets[0].origin = 130000
+    move_slip(mut e,199.0,0)
+    assert e.warp.draft.first == 47313
 }
