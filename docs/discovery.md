@@ -1,4 +1,4 @@
-# YouTube metadata discovery
+# YouTube discovery and import
 
 Discovery is optional. Without a key, use the local library as usual.
 
@@ -11,6 +11,26 @@ Marrow uses a macOS Keychain generic password named **Marrow – YouTube API key
 The saved key takes precedence. If there is no saved key, Marrow still supports `YOUTUBE_API_KEY` for existing setups. Denied Keychain access does not silently switch keys. Remove any old shell export if you no longer want this fallback. Removing the saved key cannot change an already running process's environment.
 
 Search sends the query and optional page token to Google's [search.list](https://developers.google.com/youtube/data/reference/rest/v3/search/list) endpoint over HTTPS. Each page is a separate API request against your quota. The key travels in `X-Goog-Api-Key`, not the URL. Requests use an ephemeral session without a URL cache, refuse redirects, time out after 20 seconds and cap the response at 512 KiB. Failures display local messages, never the raw response or request.
+
+## Optional audio import
+
+**Discovery → Import YouTube link…** works independently of search. Search results and bookmarks also have an **Import** button. Paste a single YouTube watch, short, music or embed link, or an 11-character video ID. Marrow discards timestamps, playlists and other parameters. Only use this with permission to download the recording. Private, paid, restricted, DRM-protected and live videos are not supported. No browser cookies, sign-in, Keychain access or API credential is used for the download.
+
+The worker runs a separately installed `yt-dlp` with fixed options and FFmpeg/ffprobe. Use `brew install yt-dlp ffmpeg` (update with `brew upgrade yt-dlp`) or keep a dedicated installation with `uv` and Python 3.12. If installed, the dedicated copy takes precedence over PATH and Homebrew. No shell activation is needed:
+
+```sh
+dir="$HOME/Library/Application Support/Marrow/yt-dlp"
+# Only for initial setup:
+uv venv --python 3.12 "$dir"
+# For setup and subsequent updates:
+uv pip install --python "$dir/bin/python" --upgrade 'yt-dlp[default]'
+"$dir/bin/yt-dlp" --version
+```
+
+- **WAV** and **FLAC** decode the best available audio-only stream. Neither restores detail lost to source compression. **M4A** prefers the original AAC stream. **MP3** offers 320 or 192 kbps encoding. Settings are presets, not arbitrary shell flags. The worker ignores personal yt-dlp configuration, plugins and cookie files.
+- One download runs at a time, independently of local processing. The input stream is limited to 128 MiB, 20 minutes and the normal decoded-frame limit. The final file may be larger. Network, availability, format and tool errors appear in the status bar. Cancel stops the pending import. Switching projects or quitting also cancels it. While Chop, Swap or a drag is active, publication waits for the editor to return to normal.
+- After validation the worker publishes a folder under `~/Music/Marrow/YouTube/<video-id>-<preset>/` containing `audio.<ext>` and a small metadata file. Repeating the same import reuses that folder. Keep both files in place; if a folder becomes invalid, move it aside before retrying. The library deduplicates by content hash, credits the channel, records the canonical URL and links matching unlinked bookmarks. Existing manual labels, credits and links are preserved. Project undo does not delete these recordings.
+- `python3 tests/download_test.py` exercises all five presets against local synthetic audio, using a test shim to substitute fixture metadata for the network request. It also checks excluded private inputs, errors, cancellation, file reuse and credential isolation. `./marrow smoke` exercises registration, undo and deduplication. Live YouTube availability was not verified.
 
 ## Editor integration
 

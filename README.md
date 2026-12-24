@@ -89,9 +89,15 @@ Select a library recording or an arrangement clip and press **C** (or click **Ch
 | B / W / C | Compare samples / switch source and warp / temporary Chop mode |
 | Tab / ⌘F / ⌘E | Collapse library / local filter / export |
 
+## Import YouTube audio
+
+For public recordings you have permission to download, choose **Discovery → Import YouTube link…** and paste a single video URL. No API key is needed for a pasted link. Or click **Import** beside a search result or bookmark. Choose WAV, FLAC, M4A or MP3 (320/192 kbps) and click **Download & Import**. Marrow remembers the preset, selects the finished sample in Library, and starts local waveform, BPM and key analysis. The status bar lets you cancel.
+
+Requires [yt-dlp](https://github.com/yt-dlp/yt-dlp), FFmpeg and ffprobe (`brew install yt-dlp ffmpeg`). Marrow prefers a dedicated install if present. See [setup and updates](docs/discovery.md#optional-audio-import). The original download limit is 20 minutes and 128 MiB. Files stay in `~/Music/Marrow/YouTube/`, not the analysis cache. Undo removes the project edit, not the file.
+
 ## Optional services
 
-[Discovery](docs/discovery.md) uses YouTube Data API **metadata only**. Click **Discovery → API Key**, paste the key into the masked field and click **Save**. Marrow stores it in macOS Keychain for all projects. Use the same button to replace or remove it; no restart is needed. Search, paginate, open or bookmark results. Notes can include timestamps and estimated BPM/key. Select a local sample, switch to Bookmarks and **Link**. No audio extraction or automatic download is provided. Mounted, authorized folders work like other local paths.
+[Discovery](docs/discovery.md) uses YouTube Data API **metadata only**. Click **Discovery → API Key**, paste the key into the masked field and click **Save**. Marrow stores it in macOS Keychain for all projects. Use the same button to replace or remove it; no restart is needed. Search, paginate, open or bookmark results. Notes can include timestamps and estimated BPM/key. Select a local sample, switch to Bookmarks and **Link**. Searching and bookmarking never download audio; only the separate, explicit import action does. Mounted, authorized folders work like other local paths.
 
 **Stems** launches a separately installed `demucs` with `htdemucs` on an imported file. Prepare weights locally before offline use. The command may otherwise download its model. Outputs are imported with a parent ID; keep the cache or copy and relink them. See [worker setup, cache, licenses and limits](docs/media.md).
 
