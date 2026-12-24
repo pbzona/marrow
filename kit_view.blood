@@ -1,0 +1,241 @@
+namespace marrow
+
+priv fn kit_header(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
+    let d = e.beat
+    let pat = e.p.patterns[d.pattern]
+    box(0.0,0.0,e.w,45.0,PANEL)
+    Desktop.text(14.0,11.0,42.0,18.0,MINT,"KIT")
+    button(mut hits,58.0,10.0,e.w-927.0,e.p.kit.name,"kitName",0,false)
+    button(mut hits,e.w-864.0,10.0,68.0,"Load kit","kitLoad",0,false)
+    button(mut hits,e.w-791.0,10.0,68.0,"Save kit","kitSave",0,false)
+    button(mut hits,e.w-699.0,10.0,61.0,"Click","click",0,d.click)
+    button(mut hits,e.w-633.0,10.0,79.0,if d.playing { "■  Stop" } else { "▶  Play" },"play",0,d.playing)
+    Desktop.rect(e.w-549.0,10.0,86.0,25.0,if d.recording { 0xff806e } else { KEY },5.0)
+    label(e.w-540.0,15.0,72.0,if d.recording { BG } else { 0xff9485 },if d.recording { "●  Rec on" } else { "●  Record" })
+    hit(mut hits,e.w-549.0,10.0,86.0,25.0,"record",0)
+    button(mut hits,e.w-458.0,10.0,116.0,"Quantize ${d.quantize}%","quantize",0,false)
+    button(mut hits,e.w-337.0,10.0,100.0,"${e.p.bpm} BPM","bpm",0,false)
+    button(mut hits,e.w-232.0,10.0,113.0,"Swing ${pat.swing}%","swing",0,false)
+    button(mut hits,e.w-100.0,10.0,86.0,"Back   Esc","exit",0,false)
+
+    label(14.0,58.0,75.0,DIM,"PATTERN")
+    button(mut hits,85.0,53.0,27.0,"‹","prev",0,false)
+    button(mut hits,116.0,53.0,e.w-916.0,"${d.pattern+1}/${e.p.patterns.len()}    ${pat.name}","patName",0,false)
+    button(mut hits,e.w-796.0,53.0,27.0,"›","next",0,false)
+    button(mut hits,e.w-761.0,53.0,49.0,"New","new",0,false)
+    button(mut hits,e.w-708.0,53.0,77.0,"Duplicate","dup",0,false)
+    button(mut hits,e.w-627.0,53.0,55.0,"Clear","clear",0,false)
+    label(e.w-554.0,58.0,50.0,DIM,"STEPS")
+    button(mut hits,e.w-505.0,53.0,35.0,"16","steps",16,pat.steps == 16)
+    button(mut hits,e.w-466.0,53.0,35.0,"32","steps",32,pat.steps == 32)
+    button(mut hits,e.w-427.0,53.0,35.0,"64","steps",64,pat.steps == 64)
+    label(e.w-373.0,58.0,57.0,DIM,"EXPORT")
+    button(mut hits,e.w-317.0,53.0,49.0,"WAV","beatWav",0,false)
+    button(mut hits,e.w-264.0,53.0,59.0,"Stems","beatStems",0,false)
+    button(mut hits,e.w-201.0,53.0,51.0,"MIDI","beatMidi",0,false)
+    button(mut hits,e.w-140.0,53.0,126.0,"Place at playhead","place",0,true)
+}
+
+// Keys follow the physical keyboard from the bottom row up. Match each
+// bank's accent to its sequencer lanes, even when a pad has no sample yet.
+priv fn kit_tint(i: u64) -> u64 {
+    match i/4 { 0 => MINT, 1 => 0x83bafa, 2 => 0xc8a5ff, _ => AMBER }
+}
+
+priv fn kit_pads(e: Editor,mut hits: Vec<Hit>,width: f64,height: f64) needs { Desktop } {
+    let w = (width+6.0)/4.0
+    let h = (height+6.0)/4.0
+    label(14.0,89.0,70.0,DIM,"PADS")
+    label(82.0,89.0,width-68.0,DIM,"Click or press a key to play")
+    for i in 0..16 {
+        let p = e.p.kit.pads[i]
+        let x = 14.0+(i%4).to_f64()*w
+        let y = 111.0+(3-i/4).to_f64()*h
+        let selected = e.beat.pad == i
+        let held = e.beat.held.any { live => live.pad == i }
+        let tint = kit_tint(i)
+        let ink = if selected || held { BG } else if p.asset == 0 { DIM } else { FG }
+        let face = if held { FG } else if selected { tint } else if p.asset == 0 { PANEL } else { KEY }
+        Desktop.rect(x,y,w-6.0,h-6.0,face,7.0)
+        Desktop.text(x+9.0,y+7.0,29.0,19.0,if selected || held { BG } else { tint },KIT_KEYS[i..i+1])
+        label(x+w-33.0,y+10.0,24.0,ink,"${i+1}")
+        if p.mute || p.solo { label(x+9.0,y+h-48.0,w-21.0,ink,if p.mute { "Muted" } else { "Solo" }) }
+        label(x+9.0,y+h-30.0,w-21.0,ink,if p.name != "" { p.name.clone() } else if p.asset == 0 { "Empty" } else { "Pad ${i+1}" })
+        if !selected && p.asset != 0 { box(x+8.0,y+h-10.0,w-22.0,2.0,tint) }
+        hit(mut hits,x,y,w-6.0,h-6.0,"pad",i)
+    }
+}
+
+priv fn kit_lane(mut hits: Vec<Hit>,p: Pad,i: u64,x: f64,y: f64,w: f64,h: f64,selected: bool) needs { Desktop } {
+    let tint = kit_tint(i)
+    let top = y+(h-15.0)*0.5
+    if selected { box(x,y,w-3.0,h-1.0,0x303744) }
+    box(x,y+1.0,3.0,h-3.0,tint)
+    label(x+8.0,top,23.0,tint,"${i+1}")
+    label(x+32.0,top,w-87.0,if selected { FG } else { DIM },if p.name == "" { "Pad ${i+1}" } else { p.name.clone() })
+    hit(mut hits,x,y,w-51.0,h,"row",i)
+    for k in 0..2 {
+        let left = x+w-51.0+24.0*k.to_f64()
+        let on = if k == 0 { p.mute } else { p.solo }
+        let color = if k == 0 { 0xff9485 } else { AMBER }
+        Desktop.rect(left,y+1.0,21.0,h-3.0,if on { color } else { KEY },3.0)
+        label(left+5.0,top,15.0,if on { BG } else { DIM },if k == 0 { "M" } else { "S" })
+        hit(mut hits,left,y,23.0,h,if k == 0 { "mutePad" } else { "soloPad" },i)
+    }
+}
+
+priv fn kit_grid(e: Editor,mut hits: Vec<Hit>,left: f64,height: f64) needs { Desktop } {
+    let d = e.beat
+    let pat = e.p.patterns[d.pattern]
+    let start = d.page*16
+    let x = left+std.num.clamp(e.w*0.15,165.0,235.0)
+    let w = (e.w-14.0-x)/16.0
+    let h = height/16.0
+    let current = ticks(d.position,e.p.bpm,48000)/240
+    label(left,89.0,x-left,DIM,"SEQUENCER    /    1⁄16")
+    for i in 0..16 {
+        kit_lane(mut hits,e.p.kit.pads[i],i,left,111.0+i.to_f64()*h,x-left,h,d.pad == i)
+    }
+    for col in 0..16 {
+        let step = start+col
+        let px = x+col.to_f64()*w
+        let playing = d.playing && current == step
+        let down = col%4 == 0
+        let ink = if playing { BG } else if down { FG } else { DIM }
+        if playing { Desktop.rect(px,87.0,w-3.0,20.0,AMBER,4.0) }
+        label(px+w*0.5-if step < 9 { 5.0 } else { 9.0 },89.0,21.0,ink,"${step+1}")
+        for i in 0..16 {
+            let y = 111.0+i.to_f64()*h
+            let bg = if playing { 0x504134 } else if d.pad == i { 0x374454 } else if down { 0x303743 } else if col/4%2 == 0 { 0x242933 } else { PANEL }
+            if d.pad == i && d.step == step { Desktop.rect(px-1.0,y-1.0,w-1.0,h-1.0,FG,4.0) }
+            Desktop.rect(px,y,w-3.0,h-3.0,bg,3.0)
+            hit(mut hits,px,y,w,h,"cell",i*64+step)
+        }
+    }
+    // Paint only the notes on this page; no note search in the cell loop.
+    for n in pat.notes {
+        if n.step < start || n.step >= start+16 { continue }
+        let px = x+(n.step-start).to_f64()*w
+        let y = 111.0+n.pad.to_f64()*h
+        let tint = if e.p.kit.pads[n.pad].mute { DIM } else { kit_tint(n.pad) }
+        let level = 4.0+(h-9.0)*n.velocity.to_f64()/127.0
+        Desktop.rect(px+1.0,y+h-4.0-level,w-5.0,level,tint,2.0)
+        if n.shift != 0 {
+            let offset = (w-11.0)*(n.shift.to_f64()+120.0)/240.0
+            box(px+4.0+offset,y+h-8.0,2.0,4.0,BG)
+        }
+    }
+}
+
+priv fn kit_note_bar(e: Editor,mut hits: Vec<Hit>,y: f64) needs { Desktop } {
+    let d = e.beat
+    let pat = e.p.patterns[d.pattern]
+    label(14.0,y+5.0,44.0,DIM,"PAGE")
+    for i in 0..pat.steps/16 {
+        let x = 60.0+i.to_f64()*37.0
+        button(mut hits,x,y,33.0," ${i+1}","page",i,d.page == i)
+        if d.playing && ticks(d.position,e.p.bpm,48000)/3840 == i { box(x+5.0,y+22.0,23.0,3.0,AMBER) }
+    }
+    label(222.0,y+5.0,e.w-627.0,DIM,"Click to toggle    ·    Drag for velocity    ·    Shift-drag for timing")
+    for n in pat.notes {
+        if n.pad != d.pad || n.step != d.step { continue }
+        label(e.w-391.0,y+5.0,74.0,kit_tint(n.pad),"STEP ${n.step+1}")
+        button(mut hits,e.w-320.0,y,98.0,"Velocity ${n.velocity}","velocity",0,false)
+        button(mut hits,e.w-217.0,y,96.0,"Shift ${n.shift}","shift",0,false)
+        button(mut hits,e.w-116.0,y,102.0,if n.gate == 0 { "Gate  Full" } else { "Gate ${n.gate}" },"gate",0,false)
+        return
+    }
+    label(e.w-391.0,y+5.0,377.0,DIM,"Select a note to edit velocity, timing and gate")
+}
+
+priv fn kit_grip(mut hits: Vec<Hit>,x: f64,y: f64,h: f64,start: bool,close: bool) needs { Desktop } {
+    let top = if start { y } else { y+h-17.0 }
+    box(x-1.0,y,2.0,h,AMBER)
+    Desktop.rect(x-6.0,top,12.0,17.0,AMBER,3.0)
+    box(x-2.0,top+4.0,1.0,9.0,BG)
+    box(x+1.0,top+4.0,1.0,9.0,BG)
+    // Even a one-frame selection can be trimmed from either end.
+    let height = if close { h*0.5 } else { h }
+    hit(mut hits,x-8.0,if start { y } else { y+h-height },16.0,height,if start { "padIn" } else { "padOut" },0)
+}
+
+priv fn kit_wave(e: Editor,mut hits: Vec<Hit>,y: f64,h: f64) needs { Desktop } {
+    let d = e.beat
+    let pad = e.p.kit.pads[d.pad]
+    let right = e.w-14.0
+    let width = right-14.0
+    box(14.0,y,width,h,BG)
+    if pad.asset == 0 {
+        Desktop.text(28.0,y+h*0.5-11.0,width-28.0,15.0,DIM,if e.asset == 0 { "Select a recording in the library, then assign it to this pad" } else { "Assign the selected library recording to this pad" })
+        return
+    }
+    for a in e.p.assets {
+        if a.id != pad.asset || a.frames == 0 { continue }
+        let base = d.view.start(14.0,width)
+        let full = width*d.view.zoom
+        let scale = full/a.frames.to_f64()
+        let first = base+scale*pad.first.to_f64()
+        let end = base+scale*pad.end.to_f64()
+        let left = std.num.max(14.0,first)
+        let stop = std.num.min(right,end)
+        hit(mut hits,14.0,y,width,h,"navigate",0)
+        hit(mut hits,14.0,y,width,h,"kitWave",0)
+        if stop > left { box(left,y,stop-left,h,0x202a35) }
+        box(14.0,y+h*0.5,width,1.0,KEY)
+        let slot = find_sample(e.pool.bank,a.hash)
+        if slot < e.pool.bank.len() {
+            let s = e.pool.bank[slot]
+            if first > 14.0 { wave(s,0,a.frames,base,y+4.0,full,h-8.0,14.0,std.num.min(right,first),0x535e70) }
+            if stop > left { wave(s,0,a.frames,base,y+4.0,full,h-8.0,left,stop,kit_tint(d.pad)) }
+            if end < right { wave(s,0,a.frames,base,y+4.0,full,h-8.0,std.num.max(14.0,end),right,0x535e70) }
+        } else { label(31.0,y+8.0,width-36.0,AMBER,"Sample unavailable   ·   ${a.label}") }
+        let close = end-first < 16.0 && first >= 14.0 && end <= right
+        if first >= 14.0 && first <= right { kit_grip(mut hits,first,y,h,true,close) }
+        if end >= 14.0 && end <= right { kit_grip(mut hits,end,y,h,false,close) }
+        return
+    }
+    label(31.0,y+8.0,width-36.0,AMBER,"Missing recording")
+}
+
+priv fn kit_inspector(e: Editor,mut hits: Vec<Hit>,top: f64) needs { Desktop } {
+    let i = e.beat.pad
+    let p = e.p.kit.pads[i]
+    box(0.0,top,e.w,e.h-top-33.0,PANEL)
+    let y = top+7.0
+    label(14.0,y+5.0,58.0,kit_tint(i),"PAD ${i+1}")
+    button(mut hits,74.0,y,e.w-806.0,if p.name == "" { "Name pad…" } else { p.name.clone() },"padName",0,false)
+    let source = "Assign from library"
+    for a in e.p.assets { if a.id == e.asset { source = "Assign: ${a.label}"; break } }
+    button(mut hits,e.w-727.0,y,203.0,source,"assign",0,p.asset == 0 && e.asset != 0)
+    button(mut hits,e.w-519.0,y,65.0,"Empty","empty",0,false)
+    if p.asset != 0 {
+        button(mut hits,e.w-440.0,y,120.0,"In ${p.first}","first",0,false)
+        button(mut hits,e.w-315.0,y,125.0,"Out ${p.end}","end",0,false)
+        navigation_buttons(mut hits,e.w-176.0,y)
+    }
+    let row = e.h-65.0
+    kit_wave(e,mut hits,top+39.0,row-top-46.0)
+    let w = (e.w-24.0)/9.0
+    button(mut hits,14.0,row,w-4.0,"Gain ${p.gain} dB","gain",0,false)
+    button(mut hits,14.0+w,row,w-4.0,"Pan ${p.pan}","pan",0,false)
+    button(mut hits,14.0+2.0*w,row,w-4.0,"Pitch ${p.pitch} st","pitch",0,false)
+    button(mut hits,14.0+3.0*w,row,w-4.0,"Speed ×${p.speed}","speed",0,false)
+    button(mut hits,14.0+4.0*w,row,w-4.0,"Attack ${p.attack} ms","attack",0,false)
+    button(mut hits,14.0+5.0*w,row,w-4.0,"Decay ${p.decay} ms","decay",0,false)
+    button(mut hits,14.0+6.0*w,row,w-4.0,"Reverse","reverse",0,p.reverse)
+    button(mut hits,14.0+7.0*w,row,w-4.0,"Hold","hold",0,p.hold)
+    button(mut hits,14.0+8.0*w,row,w-4.0,if p.choke == 0 { "Choke  Off" } else { "Choke ${p.choke}" },"choke",0,p.choke != 0)
+    label(14.0,e.h-24.0,e.w-449.0,FG,e.status)
+    label(e.w-420.0,e.h-24.0,406.0,DIM,"Scroll to zoom   ·   Drag gold grips to trim   ·   Esc back")
+}
+
+pub fn draw_kit(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
+    let top = e.h-std.num.clamp(e.h*0.27,184.0,320.0)
+    let height = top-150.0
+    let width = std.num.clamp(e.w*0.29,320.0,520.0)
+    kit_header(e,mut hits)
+    kit_pads(e,mut hits,width,height)
+    kit_grid(e,mut hits,width+32.0,height)
+    kit_note_bar(e,mut hits,top-33.0)
+    kit_inspector(e,mut hits,top)
+}
