@@ -121,6 +121,43 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     e.selected = [id]
     e.asset = e.p.clips[0].asset
     draw(mut e)
+    // Chop owns the keyboard and playback cursor, but not project edits.
+    let cue = e.tr.position
+    assert event(mut e,"key\tc\t0")
+    assert e.chop.active && e.chop.cuts.len() == 9
+    draw(mut e)
+    let divider = 32.0+(e.w-64.0)/8.0
+    let shifted = divider+17.0
+    let original_cut = e.chop.cuts[1]
+    assert event(mut e,"down\t$divider\t151\t0")
+    assert event(mut e,"drag\t$shifted\t151\t0")
+    assert event(mut e,"up\t$shifted\t151\t0")
+    assert e.chop.cuts[1] > original_cut
+    assert event(mut e,"key\ts\t0")
+    assert e.chop.current.pad == 1 && e.chop.current.first == e.chop.cuts[1]
+    assert event(mut e,"repeat\ta\t0")
+    assert e.chop.current.pad == 1
+    assert event(mut e,"key\tspace\t0")
+    assert e.chop.backing && e.chop.running
+    assert event(mut e,"key\t3\t0")
+    assert e.chop.grid == 480
+    std.sys.Clock.sleep(std.time.millis(24))
+    e.pump()
+    assert event(mut e,"key\tg\t0")
+    assert e.chop.queued.pad == 4 && e.chop.queued.at == 12000
+    draw(mut e)
+    assert event(mut e,"down\t270\t98\t0")
+    assert e.chop.cuts.len() == 3 && e.chop.cuts[1] == 20000
+    assert event(mut e,"down\t215\t98\t0")
+    assert e.chop.cuts.len() == 17
+    assert event(mut e,"key\t1\t0")
+    assert event(mut e,"key\tw\t0")
+    assert e.chop.current.pad == 9
+    draw(mut e)
+    assert event(mut e,"key\tescape\t0")
+    assert !e.chop.active && e.tr.position == cue && !e.tr.playing
+    assert std.json.encode(e.p) == expected && !e.dirty
+    draw(mut e)
     // Preserve gestures keep the previous plan alive while two adjacent
     // transforms run. Do not publish the first half of a new map.
     dispatch(mut e,"play",0)

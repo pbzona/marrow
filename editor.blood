@@ -6,6 +6,7 @@ pub struct Hit {
 }
 
 pub struct Editor {
+    pub chop: Chop = Chop {}
     pub p: Project, pub history: History = History {}, pub pool: Pool = Pool {}
     pub tr: Transport = Transport {}, pub parked: Transport = Transport {}, pub r: Plan = Plan {}, pub device: bool = false
     pub block: Vec<f32>, pub cursor: u64 = 0, pub preview: u64 = 0, pub peak: u64 = 0
@@ -118,6 +119,7 @@ pub fn Editor.listen(mut e: Editor,sync: bool) needs { Device } {
 }
 
 pub fn Editor.pump(mut e: Editor) needs { Device, Media } {
+    if e.chop.active { e.pump_chop(); return }
     if !e.tr.playing { return }
     e.tr.sync(Device.position())
     if e.r.right == 0 && e.tr.position >= e.r.length {

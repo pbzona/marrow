@@ -238,14 +238,15 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     for a in e.p.assets {
         if a.id != e.asset { continue }
         if id != 0 { button(mut hits,14.0,y+3.0,78.0,"Warp   W","warp",id,e.warping()) }
+        button(mut hits,if e.warping() { 297.0 } else if id == 0 { 14.0 } else { 100.0 },y+3.0,79.0,"Chop   C","chop",a.id,false)
         if e.warping() {
             button(mut hits,99.0,y+3.0,26.0,"−","wider",id,false)
             button(mut hits,129.0,y+3.0,26.0,"+","closer",id,false)
             button(mut hits,159.0,y+3.0,45.0,"All","overview",id,false)
             button(mut hits,211.0,y+3.0,78.0,"Clear pins","unpin",id,false)
-            label(300.0,y+8.0,e.w-938.0,FG,a.label)
+            label(385.0,y+8.0,e.w-1023.0,FG,a.label)
         } else {
-            let start: f64 = if id == 0 { 14.0 } else { 102.0 }
+            let start: f64 = if id == 0 { 102.0 } else { 188.0 }
             label(start,y+8.0,e.w-start-637.0,FG,"${a.label}   •   ${a.rate} Hz   ${a.channels}ch   ${a.frames} fr    ${a.source}   ${a.path}")
         }
         button(mut hits,e.w-630.0,y+3.0,109.0,"${a.tempo()} BPM","tempo",a.id,false)
@@ -332,10 +333,13 @@ pub fn draw(mut e: Editor) needs { Desktop, Device } {
     let hits: Vec<Hit> = []
     Desktop.begin()
     box(0.0,0.0,e.w,e.h,BG)
-    toolbar(e,mut hits)
-    library(e,mut hits)
-    arrangement(e,mut hits)
-    inspector(e,mut hits)
+    if e.chop.active { draw_chop(e,mut hits) }
+    else {
+        toolbar(e,mut hits)
+        library(e,mut hits)
+        arrangement(e,mut hits)
+        inspector(e,mut hits)
+    }
     Desktop.end()
     e.hits = move hits
 }

@@ -44,7 +44,7 @@ static void key(NSEvent *event) {
     }
     int mask = mods(event.modifierFlags);
     if (mask == 2 && ([name isEqual:@"q"] || [name isEqual:@"w"])) [events addObject:@"close"];
-    else [events addObject:[NSString stringWithFormat:@"key\t%@\t%d", name, mask]];
+    else [events addObject:[NSString stringWithFormat:@"%@\t%@\t%d", event.isARepeat ? @"repeat" : @"key", name, mask]];
 }
 
 @interface MMCanvas : NSView <NSWindowDelegate, NSApplicationDelegate, NSDraggingDestination>

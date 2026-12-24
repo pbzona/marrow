@@ -1,0 +1,118 @@
+namespace marrow
+
+priv const PAD_KEYS: str = "asdfghjkqwertyui"
+priv const PAD_LABELS: str = "ASDFGHJKQWERTYUI"
+
+pub fn enter_chop(mut e: Editor) needs { Device, Media } {
+    if e.drag.action != "" || e.chop.active { return }
+    if e.pending_warp { e.status = "Wait for the warp to finish before chopping"; return }
+    if e.preview != 0 { e.rebuild() }
+    let d = chop_plan(e.p,e.pool.bank,e.asset,e.focus())
+    if !d.active { e.status = d.source.error.clone(); return }
+    if !e.device { e.device = Device.start() == 1 }
+    if !e.device { e.status = "Chop needs an audio output"; return }
+    e.tr.sync(Device.position())
+    d.backing = e.tr.playing && d.loop_mix.error == ""
+    d.running = d.backing
+    e.chop = move d
+    Device.reset(0)
+    e.pump_chop()
+}
+
+priv fn leave_chop(mut e: Editor) needs { Device } {
+    e.chop = Chop {}
+    e.hits.clear()
+    e.flush()
+    e.status = "Back in arrangement • temporary slices discarded"
+}
+
+pub fn Editor.pump_chop(mut e: Editor) needs { Device } {
+    if !e.chop.running { return }
+    e.chop.advance(Device.position())
+    if !e.chop.backing && !e.chop.click && e.chop.grid == 0 && e.chop.current.end == 0 {
+        // No clock to follow in free solo mode. Park after the device has
+        // consumed the full slice rather than redrawing silence forever.
+        e.chop.running = false
+        Device.reset(0)
+        return
+    }
+    for _ in 0..Device.room() {
+        let pos = e.chop.cursor
+        e.chop.mix(e.pool.bank,pos,mut e.block)
+        Device.submit(e.block,pos,0,0)
+        e.chop.cursor += e.block.len()/2
+    }
+}
+
+priv fn chop_action(mut e: Editor,action: str,id: u64) needs { Device } {
+    if action == "exit" { leave_chop(mut e); return }
+    if action == "cut" { e.chop.dragging = id; return }
+    if action == "backing" && e.chop.loop_mix.error != "" { return }
+    if action == "stop" || action == "backing" {
+        let backing = action == "backing" && !e.chop.backing
+        e.chop.silence()
+        e.chop.backing = backing
+        e.chop.running = backing
+        e.chop.cursor = 0
+        e.chop.now = 0
+        Device.reset(0)
+    } else {
+        let now = Device.recue()
+        e.chop.cursor = now
+        e.chop.advance(now)
+        match action {
+            "pad" => { e.chop.running = true; e.chop.trigger(e.p,id,now) },
+            "divide" => e.chop.divide(id),
+            "grid" => { e.chop.grid = id; e.chop.queued = Strike {} },
+            "click" => {
+                e.chop.click = !e.chop.click
+                if e.chop.click { e.chop.running = true }
+            },
+            _ => ()
+        }
+    }
+    // Refill before repainting. A key press never waits for the old ring's
+    // 85 ms of lookahead, nor for another display refresh.
+    e.pump_chop()
+}
+
+pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Device } {
+    if parts.len() == 3 && parts[0] == "key" {
+        let mods = std.num.parse_u64(parts[2]) ?? 0
+        if mods & 6 != 0 { return }
+        let key = parts[1]
+        match key {
+            "c" | "escape" => chop_action(mut e,"exit",0),
+            "space" => chop_action(mut e,"backing",0),
+            "return" => chop_action(mut e,"stop",0),
+            "m" => chop_action(mut e,"click",0),
+            "1" => chop_action(mut e,"grid",0),
+            "2" => chop_action(mut e,"grid",960),
+            "3" => chop_action(mut e,"grid",480),
+            "4" => chop_action(mut e,"grid",240),
+            _ => {
+                if key.len() != 1 { return }
+                let index = PAD_KEYS.find(key) ?? 16
+                if index+1 < e.chop.cuts.len() { chop_action(mut e,"pad",index) }
+            }
+        }
+        return
+    }
+    if parts.len() < 4 { return }
+    let x = std.num.parse_f64(parts[1]) ?? 0.0
+    let y = std.num.parse_f64(parts[2]) ?? 0.0
+    if parts[0] == "down" {
+        let h = Hit {}
+        for t in e.hits {
+            if x >= t.x && x < t.x+t.w && y >= t.y && y < t.y+t.h { h = t.clone() }
+        }
+        if h.action != "" { chop_action(mut e,h.action,h.id) }
+    }
+    if e.chop.dragging != 0 && (parts[0] == "drag" || parts[0] == "up") {
+        let ratio = std.num.clamp((x-32.0)/(e.w-64.0),0.0,1.0)
+        let frame = (ratio*e.chop.length().to_f64()+0.5).to_u64()
+        let index = e.chop.dragging
+        e.chop.cut(index,frame)
+        if parts[0] == "up" { e.chop.dragging = 0 }
+    }
+}

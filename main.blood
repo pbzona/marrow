@@ -45,13 +45,16 @@ priv fn run_editor() needs { Desktop, Device, Media, Discovery, std.sys.Clock, s
     let redraw = true
     while true {
         let playing = e.tr.playing
+        let chopping = e.chop.running
         e.pump()
-        if playing != e.tr.playing { redraw = true }
+        if playing != e.tr.playing || chopping != e.chop.running { redraw = true }
         let now = std.sys.Clock.now()
         if now-poll > 60000000 {
             poll = now
             if poll_search(mut e.search) { redraw = true }
-            if !e.pool.jobs.is_empty() && e.drag.action != "pin" {
+            // Freeze sample-bank indices for the temporary pad plans. Native
+            // workers can finish, but apply their results only after exit.
+            if !e.chop.active && !e.pool.jobs.is_empty() && e.drag.action != "pin" {
                 // Only stem registration can add editable project records.
                 let before = if (e.pool.jobs.any { j => j.kind == 2 }) { e.p.clone() } else { Project {} }
                 let analyzing = e.pool.jobs.any { j => j.kind == 1 }
@@ -64,7 +67,8 @@ priv fn run_editor() needs { Desktop, Device, Media, Discovery, std.sys.Clock, s
             }
             e.recover()
         }
-        if redraw || (e.tr.playing && now-last > 33333333) {
+        let moving = if e.chop.active { e.chop.running } else { e.tr.playing }
+        if redraw || (moving && now-last > 33333333) {
             last = now
             e.peak = Device.peak()
             draw(mut e)
