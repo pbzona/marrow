@@ -34,7 +34,12 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     draw(mut e)
     assert e.listing.rows.len() == 1 && e.p.assets.is_empty() && e.pool.bank.is_empty()
     assert e.listing.sources.assets[0].artist == "Fixture" && e.listing.sources.assets[0].label == "Saved break"
+    e.query = "no matches"
+    e.skip = 20
     import_files(mut e,a,1,0)
+    draw(mut e)
+    assert e.skip == 0 && e.query == "" && e.listing.rows.len() == 2
+    assert e.listing.sources.assets[e.listing.rows[0]].id == e.asset
     assert e.library.pending && e.library.sync(e.p)
     e.p.assets[0].tags = "drum"
     let _ = e.p.add_cue(e.asset,8000,16000,"Hit")
@@ -45,7 +50,10 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     e.open_library(root)
     draw(mut e)
     assert !e.dirty && e.listing.rows.len() == 2 && e.pool.bank.is_empty()
-    assert event(mut e,"down\t100\t150\t0")
+    assert e.listing.sources.assets[e.listing.rows[1]].label == "Saved break"
+    assert event(mut e,"down\t100\t219\t0")
+    draw(mut e)
+    assert e.listing.sources.assets[e.listing.rows[1]].id == e.asset && e.skip == 0
     assert event(mut e,"up\t420\t150\t0")
     assert e.p.assets.len() == 1 && e.p.clips.len() == 1 && e.pool.bank.len() == 1
     assert event(mut e,"key\tb\t0")
@@ -61,6 +69,19 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     import_files(mut e,a,0,0)
     assert e.p.assets.len() == 1 && e.p.assets[0].tags == "drum"
     assert e.p.assets[0].cues[0].first == 8000 && e.p.valid()
+    draw(mut e)
+    let saved = e.listing.rows[1]
+    assert timeline_hit(e,224.0,208.0,0,false).action == "removeRecording"
+    assert e.remove_recording(saved)
+    e.replace(fresh(),"")
+    e.open_library(root)
+    draw(mut e)
+    assert e.listing.rows.len() == 1 && e.listing.sources.assets[0].path == a
+    assert std.sys.Fs.exists(audio) ?? false
+    import_files(mut e,audio,0,0)
+    assert e.library.sync(e.p)
+    draw(mut e)
+    assert e.listing.rows.len() == 2 && e.listing.sources.assets[e.listing.rows[0]].id == e.asset
     e.replace(fresh(),"")
     e.library = Library {}
     e.listing.stale = true

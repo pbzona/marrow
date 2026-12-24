@@ -81,6 +81,7 @@ priv fn keep_slice(mut e: Editor,action: str) -> str needs { Desktop, Device, Me
         let reason = if !assigned { "Kit full • clear a pad first" } else { "Slice outside project limits" }
         return if already { reason } else { "$reason${remove_slice(path)}" }
     }
+    e.restore_import(id)
     if std.json.encode(e.p) != std.json.encode(before) {
         record_change(mut e,before)
         e.mark()

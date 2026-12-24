@@ -28,6 +28,7 @@ Install **FFmpeg** (`brew install ffmpeg`) for pitch-preserving stretch, indepen
 
 - Downloads stay in `~/Music/Marrow/YouTube/`. Marrow discovers completed downloads from earlier versions on launch. Local imports stay at their original paths.
 - **Songs** holds recordings. **Chops** collects the hits you keep with Save slice, Add to kit or Send to arrangement. Older Marrow slices appear there automatically. Each tab has its own search. Click **+ Kit** on a chop to fill the next free pad.
+- **Songs** and **Chops** show newest imports first. Click **×** on a row and confirm to remove it from the shared library without deleting the audio or changing clips and kit pads. Import the file again to bring it back.
 - The shared catalog remembers recordings, chops, credits, tags, analysis and saved cues in `~/Library/Application Support/Marrow/library.json`. You don't need to save a project just to keep an import. For older local recordings, open a project that references them or import the original files once.
 - Click a **Saved** row or drag it to a track to load it into the current project. Unused recordings aren't decoded at launch or added to the project file. Save your project separately to keep your arrangement. Undoing an import removes the project reference, not the shared recording.
 

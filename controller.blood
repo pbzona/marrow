@@ -111,6 +111,14 @@ priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64,double: bool) needs {
     e.dx = 0.0
     e.down_x = x
     e.down_y = y
+    if h.action == "removeRecording" {
+        if h.id >= e.listing.sources.assets.len() { return }
+        let name = e.listing.sources.assets[h.id].label.clone()
+        if dialog(4,"Remove from library?","Remove “$name” from the shared library? Audio files, project clips and kit pads stay intact. Import again to restore the row.") == "yes" {
+            let _ = e.remove_recording(h.id)
+        }
+        return
+    }
     if h.action == "collect" { collect_chop(mut e,h.id,false); return }
     if h.action == "saved" {
         let index = h.id
@@ -188,7 +196,7 @@ priv fn pointer_up(mut e: Editor,x: f64,y: f64) needs { Media, Device, std.sys.C
 
 priv fn scroll(mut e: Editor,x: f64,y: f64,dx: f64,dy: f64,mods: u64) {
     if x < e.side() {
-        let n = if e.tab == 0 || e.tab == 3 { e.listing.rows.len() } else if e.tab == 1 { e.search.results.len() } else { e.p.bookmarks.len() }
+        let n = if e.tab == 0 || e.tab == 3 { e.library_limit()+1 } else if e.tab == 1 { e.search.results.len() } else { e.p.bookmarks.len() }
         if dy < 0.0 && e.skip+1 < n { e.skip += 1 }
         if dy > 0.0 && e.skip > 0 { e.skip -= 1 }
     } else if x >= e.origin() && mods & 2 != 0 {

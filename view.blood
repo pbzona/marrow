@@ -130,26 +130,26 @@ priv fn library(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         button(mut hits,9.0,87.0,156.0,if query == "" { "Search / filter…" } else { query.clone() },"filter",0,false)
         if chops { button(mut hits,169.0,87.0,76.0,"Kit    K","kit",0,false) }
         else { button(mut hits,169.0,87.0,76.0,"＋ Import","import",0,false) }
-        let selected = e.asset != 0 && (e.listing.sources.assets.any { a => a.id == e.asset && a.chopped == chops })
-        let reserve = if selected { cue_shelf(e,mut hits,bottom-38.0) } else { 0.0 }
+        let selected = e.asset != 0 && (e.listing.rows.any { i => e.listing.sources.assets[i].id == e.asset })
+        if selected { cue_shelf(e,mut hits,bottom-38.0) }
         let rows = e.listing.rows
         if rows.is_empty() { label(14.0,132.0,230.0,DIM,if query != "" { "No matches • edit the filter" } else if chops { "Use Save slice in Chop to collect hits" } else { "Drop files or import a folder" }) }
-        for k in std.num.min(e.skip,rows.len())..rows.len() {
-            if y+68.0 > bottom-38.0-reserve { break }
+        for k in e.skip..std.num.min(rows.len(),e.skip+e.library_page()) {
             let a = e.listing.sources.assets[rows[k]]
             let saved = rows[k] >= e.p.assets.len()
             let slot = find_sample(e.pool.bank,a.hash)
             Desktop.rect(8.0,y,238.0,64.0,if a.id == e.asset { WINE } else { KEY },5.0)
-            label(16.0,y+4.0,if chops { 158.0 } else { 221.0 },FG,"${a.label}  ${a.artist}")
+            label(16.0,y+4.0,if chops { 136.0 } else { 192.0 },FG,"${a.label}  ${a.artist}")
             let pending = false
             for j in e.pool.jobs { if j.asset == a.id && j.kind == 1 { pending = true } }
             let state = if saved { "Saved • click to load" } else if slot == e.pool.bank.len() { "Missing" } else if pending { "Analyzing…" } else if a.analyzed || a.bpm > 0.0 { "≈${a.tempo()}  ${a.tonic()}" } else { "Not analyzed" }
             let duration = if chops { "${a.frames*1000/a.rate} ms" } else { "${a.frames/a.rate}s" }
-            label(16.0,y+21.0,if chops { 158.0 } else { 224.0 },DIM,"$duration   $state   ${a.tags}")
+            label(16.0,y+21.0,if chops { 136.0 } else { 192.0 },DIM,"$duration   $state   ${a.tags}")
             if slot < e.pool.bank.len() { wave(e.pool.bank[slot],0,a.frames,16.0,y+40.0,219.0,18.0,16.0,236.0,WAVE_RED) }
             if saved { hit(mut hits,8.0,y,238.0,64.0,"saved",rows[k]) }
             else { hit(mut hits,8.0,y,238.0,64.0,"asset",a.id) }
-            if chops { button(mut hits,179.0,y+7.0,60.0,"+ Kit","collect",rows[k],false) }
+            if chops { button(mut hits,156.0,y+7.0,52.0,"+ Kit","collect",rows[k],false) }
+            button(mut hits,214.0,y+7.0,26.0,"×","removeRecording",rows[k],false)
             y += 69.0
         }
         if selected {
@@ -361,8 +361,8 @@ pub fn draw(mut e: Editor) needs { Desktop, Device } {
     e.h = Desktop.height().to_f64()
     if (e.tab == 0 || e.tab == 3) && !e.collapsed && !e.beat.active {
         let query = if e.tab == 3 { e.chop_query.clone() } else { e.query.clone() }
-        e.listing.refresh(e.p,e.library,query,e.asset,e.tab == 3)
-        if e.skip >= e.listing.rows.len() { e.skip = 0 }
+        e.listing.refresh(e.p,e.library,query,e.tab == 3)
+        e.skip = std.num.min(e.skip,e.library_limit())
     }
     let focus = e.focus()
     if e.warp.owner != focus { e.warp.fit(focus) }

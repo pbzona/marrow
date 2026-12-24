@@ -8,7 +8,7 @@ pub struct ChopPicker {
 priv fn picker_rows(e: Editor) -> u64 { ((e.h-176.0)/54.0).to_u64() }
 
 priv fn filter_picker(mut e: Editor) {
-    e.listing.refresh(e.p,e.library,e.chop_query,0,true)
+    e.listing.refresh(e.p,e.library,e.chop_query,true)
     e.beat.picker.top = 0
 }
 

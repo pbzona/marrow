@@ -23,14 +23,14 @@ pub fn Editor.place_range(mut e: Editor,asset: u64,track: u64,tick: u64,first: u
     }
 }
 
-priv fn import_path(mut e: Editor,path: str,track: u64,tick: u64,depth: u64) needs { Media, std.sys.Fs } {
+priv fn import_path(mut e: Editor,path: str,track: u64,tick: u64,depth: u64,mut imported: Vec<u64>) needs { Media, std.sys.Fs } {
     if path == "" || depth > 20 { return }
     if (try std.sys.Fs.lstat(path)) is .Ok(info) {
         if info.kind == .Dir {
             let entries = std.sys.Fs.list(path) ?? []
             for entry in entries {
                 if entry.name.starts_with(".") || entry.kind == .Symlink { continue }
-                import_path(mut e,std.path.join(path,entry.name),0,0,depth+1)
+                import_path(mut e,std.path.join(path,entry.name),0,0,depth+1,mut imported)
             }
             return
         }
@@ -41,6 +41,7 @@ priv fn import_path(mut e: Editor,path: str,track: u64,tick: u64,depth: u64) nee
     }
     let id = e.import_sample(path)
     if id == 0 { return }
+    imported.push(id)
     e.asset = id
     e.selected.clear()
     e.tab = if (e.p.assets.any { a => a.id == id && a.is_chop() }) { 3 } else { 0 }
@@ -52,8 +53,12 @@ priv fn import_path(mut e: Editor,path: str,track: u64,tick: u64,depth: u64) nee
 pub fn import_files(mut e: Editor,paths: str,track: u64,tick: u64) needs { Media, Device, std.sys.Fs, std.sys.Clock } {
     let before = e.p.clone()
     e.pool.error = ""
-    for path in paths.lines() { import_path(mut e,path,track,tick,0) }
+    let imported: Vec<u64> = []
+    for path in paths.lines() { import_path(mut e,path,track,tick,0,mut imported) }
     e.commit(before)
+    if imported.is_empty() { return }
+    for id in imported { e.restore_import(id) }
+    e.reveal_import(e.asset)
 }
 
 pub fn discard_ok(e: Editor) -> bool needs { Desktop } {

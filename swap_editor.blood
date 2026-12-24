@@ -136,6 +136,7 @@ pub fn enter_swap(mut e: Editor) needs { Device, Media } {
     d.chops = d.sources.assets.any { a => a.id == c.asset && a.chopped }
     d.query = if d.chops { e.chop_query.clone() } else { e.query.clone() }
     d.rows = swap_choices(d.sources,e.pool.bank,d.query,c,e.p.assets.len())
+    d.rows.retain { row => !e.library.shelf.removed.contains(d.sources.assets[row.index].hash) }
     if d.rows.is_empty() { e.status = "No fitting samples • shorten the slot, add recordings or clear the library filter"; return }
     if !e.device { e.device = Device.start() == 1 }
     if !e.device { e.status = "Cannot open CoreAudio output"; return }

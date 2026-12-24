@@ -269,7 +269,7 @@ pub fn cue_event(mut e: Editor,phase: str,action: str,id: u64,x: f64,y: f64,mods
 }
 
 // Keep the selected sample's cue chips within reach even in Warp view.
-pub fn cue_shelf(e: Editor,mut hits: Vec<Hit>,bottom: f64) -> f64 needs { Desktop } {
+pub fn cue_shelf(e: Editor,mut hits: Vec<Hit>,bottom: f64) needs { Desktop } {
     for a in e.p.assets {
         if a.id != e.asset || a.cues.is_empty() { continue }
         let selected = a.active_cue(e.cues.selected)
@@ -284,7 +284,6 @@ pub fn cue_shelf(e: Editor,mut hits: Vec<Hit>,bottom: f64) -> f64 needs { Deskto
             label(x+6.0,y+5.0,83.0,theme_tint(c.color),c.name)
             hit(mut hits,x,y,95.0,25.0,"cueDrag",c.id)
         }
-        return 32.0
+        return
     }
-    0.0
 }

@@ -3,7 +3,7 @@ namespace marrow
 // A recording belongs to the shared shelf by hash. IDs, stem references
 // and cue IDs belong to one document, never to the shared namespace.
 @derive(std.Json)
-priv struct Shelf { version: u64 = 1, items: Vec<Asset> = [] }
+priv struct Shelf { version: u64 = 1, items: Vec<Asset> = [], removed: Vec<str> = [] }
 
 pub struct Library {
     priv path: str = "", priv shelf: Shelf = Shelf {}
@@ -98,7 +98,7 @@ pub fn Library.sync(mut lib: Library,p: Project) -> bool needs { std.sys.Fs } {
     for i in 0..lib.shelf.items.len() { indices.insert(lib.shelf.items[i].hash.clone(),i) }
     let next: Map<str,Asset> = Map.new()
     for a in p.assets {
-        if !a.path.starts_with("/") { continue }
+        if !a.path.starts_with("/") || lib.shelf.removed.contains(a.hash) { continue }
         let old = lib.previous.get_view(a.hash)
         if indices.lookup(a.hash) is .Some(i) {
             if !lib.shelf.items[i].chopped && (a.is_chop() || lib.shelf.items[i].is_chop()) {
@@ -138,7 +138,7 @@ priv fn Library.scan(mut lib: Library,root: str) -> bool needs { Media, std.sys.
         let bytes = Vec.filled<u8>(9000,0)
         let n = Media.existing(folder,mut bytes)
         let fields = utf8(bytes,n).split("\t")
-        if fields.len() != 5 || !hashes.insert(fields[0].clone()) { continue }
+        if fields.len() != 5 || lib.shelf.removed.contains(fields[0]) || !hashes.insert(fields[0].clone()) { continue }
         let .Ok(item) = try std.json.decode<Recording>(fields[4]) else { continue }
         let frames = std.num.parse_u64(fields[1]) ?? 0
         let rate = std.num.parse_u64(fields[2]) ?? 0
@@ -208,4 +208,51 @@ pub fn Editor.use_saved(mut e: Editor,index: u64) -> u64 needs { Device, Media, 
     e.commit(before)
     if e.p.assets.len() == before.assets.len() { return 0 }
     id
+}
+
+// Keep a hash exclusion so project sync and startup download recovery do
+// not undo removal. Publish atomically before changing the visible list.
+pub fn Editor.remove_recording(mut e: Editor,index: u64) -> bool needs { std.sys.Fs } {
+    if !e.listing.rows.contains(index) || index >= e.listing.sources.assets.len() { return false }
+    let hash = e.listing.sources.assets[index].hash.clone()
+    let previous = e.library.shelf.clone()
+    e.library.shelf.items.retain { a => a.hash != hash }
+    e.library.shelf.removed.push(hash.clone())
+    if !e.library.save() {
+        e.library.shelf = move previous
+        e.status = "Cannot save library • nothing removed"
+        return false
+    }
+    e.hits.clear()
+    e.listing.stale = true
+    e.status = "Removed from library • audio and projects kept"
+    true
+}
+
+pub fn Editor.restore_import(mut e: Editor,id: u64) {
+    if e.library.shelf.removed.is_empty() { return }
+    for a in e.p.assets {
+        if a.id != id { continue }
+        if e.library.shelf.removed.contains(a.hash) {
+            e.library.shelf.removed.retain { hash => hash != a.hash }
+            e.library.pending = true
+            e.listing.stale = true
+        }
+        return
+    }
+}
+
+pub fn Editor.reveal_import(mut e: Editor,id: u64) {
+    let chops = e.p.assets.any { a => a.id == id && a.is_chop() }
+    e.tab = if chops { 3 } else { 0 }
+    e.collapsed = false
+    if chops { e.chop_query = "" } else { e.query = "" }
+    e.listing.refresh(e.p,e.library,"",chops)
+    e.skip = 0
+    for i in 0..e.listing.rows.len() {
+        if e.listing.sources.assets[e.listing.rows[i]].id == id {
+            e.skip = std.num.min(i,e.library_limit())
+            break
+        }
+    }
 }

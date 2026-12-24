@@ -61,18 +61,44 @@ test "catalog handles empty and malformed filters" {
     }
 }
 
-test "listing refreshes on filter, reference and analysis changes" {
+test "listing refreshes filters after analysis without changing import order" {
     let p = Project { assets: [catalog_asset(1,100.0,"",""), catalog_asset(2,120.0,"","")] }
     let list = Listing {}
-    list.refresh(p,Library {},"",0,false)
+    list.refresh(p,Library {},"",false)
     assert list.rows[0] == 1
-    list.refresh(p,Library {},"",1,false)
-    assert list.rows[0] == 0
-    list.refresh(p,Library {},"bpm:115-125",1,false)
+    list.refresh(p,Library {},"bpm:115-125",false)
     assert list.rows.len() == 1 && list.rows[0] == 1
     p.assets[0].bpm = 0.0
     p.assets[0].estimated = 121.0
     list.stale = true
-    list.refresh(p,Library {},"bpm:115-125",1,false)
-    assert list.rows.len() == 2 && list.rows[0] == 0
+    list.refresh(p,Library {},"bpm:115-125",false)
+    assert list.rows.len() == 2 && list.rows[0] == 1
+}
+
+test "loading an older song and finishing analysis keep newest imports first" {
+    let p = fresh()
+    let a = catalog_asset(5,100.0,"Am","")
+    let b = catalog_asset(6,120.0,"D","")
+    b.hash = "def"
+    let lib = Library {}
+    lib.shelf.items = [a.clone(),b.clone()]
+    let list = Listing {}
+    list.refresh(p,lib,"",false)
+    assert list.sources.assets[list.rows[0]].hash == b.hash
+    let _ = p.include_sample(a)
+    list.stale = true
+    list.refresh(p,lib,"",false)
+    assert list.sources.assets[list.rows[1]].hash == a.hash
+    p.assets[0].bpm = 120.0
+    list.stale = true
+    list.refresh(p,lib,"",false)
+    assert list.sources.assets[list.rows[0]].hash == b.hash
+}
+
+test "scrolling two songs in a tall sidebar never hides the first" {
+    let e = editor()
+    e.h = 800.0
+    e.listing.rows = [0,1]
+    scroll(mut e,80.0,150.0,0.0,-1.0,0)
+    assert e.skip == 0
 }

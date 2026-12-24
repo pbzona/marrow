@@ -11,16 +11,16 @@ test "Chops separates legacy managed slices from short songs and keeps project i
     let p = fresh()
     let _ = p.include_sample(recording)
     let list = Listing {}
-    list.refresh(p,lib,"tag:kick",0,false)
+    list.refresh(p,lib,"tag:kick",false)
     assert list.rows.len() == 1 && list.rows[0] == 0
-    list.refresh(p,lib,"tag:kick",0,true)
+    list.refresh(p,lib,"tag:kick",true)
     assert list.rows.len() == 1 && list.rows[0] == 1 && list.sources.assets[1].chopped
     old.path = "/moved.wav"
     let _ = p.include_sample(old)
     list.stale = true
-    list.refresh(p,lib,"",0,true)
+    list.refresh(p,lib,"",true)
     assert list.rows.len() == 1 && list.sources.assets.len() == 2 && list.sources.assets[1].path == "/moved.wav"
-    list.refresh(p,lib,"",0,false)
+    list.refresh(p,lib,"",false)
     assert list.rows.len() == 1 && list.rows[0] == 0
 }
 

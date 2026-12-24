@@ -94,14 +94,8 @@ pub fn import_recording(mut e: Editor,video: str,body: str) -> bool needs { Medi
     e.commit(before)
     e.asset = id
     e.selected.clear()
-    e.tab = 0
-    e.collapsed = false
-    e.query = ""
-    e.listing.refresh(e.p,e.library,"",id,false)
-    e.skip = 0
-    for i in 0..e.listing.rows.len() {
-        if e.listing.sources.assets[e.listing.rows[i]].id == id { e.skip = i; break }
-    }
+    e.restore_import(id)
+    e.reveal_import(id)
     e.status = if added { "Imported ${item.title} • drag to a track" } else { "Already in library • selected existing sample" }
     true
 }

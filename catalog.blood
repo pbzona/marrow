@@ -146,23 +146,48 @@ pub fn catalog(p: Project, query: str, reference: u64) -> Vec<u64> {
     indices
 }
 
-// Metadata and the ranking reference change much less often than the playhead.
-// Keep sorted indices until a document change, analysis, selection or new query.
+// Order belongs to the shelf, not the current project's decode order or
+// the similarity score used by Swap. Row values still index combined().
 pub struct Listing {
     pub sources: Project = Project {}
     pub rows: Vec<u64> = [], pub stale: bool = true
-    priv query: str = "", priv reference: u64 = 0, priv chops: bool = false
+    priv query: str = "", priv chops: bool = false
 }
 
-pub fn Listing.refresh(mut list: Listing,p: Project,lib: Library,query: str,reference: u64,chops: bool) {
-    if !list.stale && chops == list.chops && reference == list.reference && query == list.query { return }
+pub fn Listing.refresh(mut list: Listing,p: Project,lib: Library,query: str,chops: bool) {
+    if !list.stale && chops == list.chops && query == list.query { return }
     list.sources = lib.combined(p)
     list.rows.clear()
-    for i in catalog(list.sources,query,reference) {
-        if list.sources.assets[i].chopped == chops { list.rows.push(i) }
-    }
     list.chops = chops
-    list.reference = reference
     list.query = query.clone()
     list.stale = false
+    let .Some(filter) = catalog_filter(query) else { return }
+    let positions: Map<str,u64> = Map.new()
+    for i in 0..lib.shelf.items.len() { positions.insert(lib.shelf.items[i].hash.clone(),i) }
+    let saved = Vec.filled<u64>(lib.shelf.items.len(),list.sources.assets.len())
+    // Unsynced imports will be appended to the shelf in project order.
+    for j in 0..list.sources.assets.len() {
+        let i = list.sources.assets.len()-1-j
+        let a = list.sources.assets[i]
+        if a.chopped != chops || lib.shelf.removed.contains(a.hash) { continue }
+        if query != "" && !filter.accepts(a,catalog_key(a.tonic()),catalog_tags(a.tags)) { continue }
+        if positions.lookup(a.hash) is .Some(pos) { saved[pos] = i }
+        else { list.rows.push(i) }
+    }
+    for j in 0..saved.len() {
+        let i = saved[saved.len()-1-j]
+        if i < list.sources.assets.len() { list.rows.push(i) }
+    }
+}
+
+pub fn Editor.library_page(e: Editor) -> u64 {
+    // Keep space for cue chips even before selection so clicking the last
+    // visible row cannot push it offscreen or shift the page.
+    let reserve: f64 = 32.0
+    std.num.max<u64>(1,(std.num.max<f64>(0.0,e.bottom()-122.0-38.0-reserve+1.0)/69.0).to_u64())
+}
+
+pub fn Editor.library_limit(e: Editor) -> u64 {
+    let n = e.listing.rows.len()
+    n-std.num.min(n,e.library_page())
 }

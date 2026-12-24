@@ -40,3 +40,35 @@ test "shared shelf rejects bad metadata before publishing" {
         assert !(std.sys.Fs.exists(lib.path) ?? true)
     }
 }
+
+test "removing a chop survives sync and restart without changing project pads or clips" {
+    provide { std.sys.MemFs } {
+        let e = editor()
+        e.library.path = "/app/library.json"
+        let .Ok(old) = try std.json.decode<Shelf>("{\"version\":1,\"items\":[]}") else { assert false; return }
+        assert old.removed.is_empty()
+        let a = catalog_asset(5,120.0,"Am","hit")
+        a.hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        a.chopped = true
+        let id = e.p.include_sample(a)
+        e.place(id,1,0)
+        e.p.ensure_kit()
+        e.p.kit.pads[0].asset = id
+        let before = std.json.encode(e.p)
+        assert e.library.sync(e.p)
+        e.listing.refresh(e.p,e.library,"",true)
+        assert e.remove_recording(e.listing.rows[0])
+        assert e.library.sync(e.p) && std.json.encode(e.p) == before
+        let json = std.sys.Fs.read_text(e.library.path) ?? ""
+        let .Ok(saved) = try std.json.decode<Shelf>(json) else { assert false; return }
+        e.library.shelf = move saved
+        e.listing.refresh(e.p,e.library,"",true)
+        assert e.listing.rows.is_empty() && e.library.shelf.items.is_empty()
+        e.restore_import(id)
+        assert e.library.sync(e.p)
+        e.listing.refresh(e.p,e.library,"",true)
+        assert e.listing.rows.len() == 1 && e.library.shelf.items.len() == 1
+        e.library.path = ""
+        assert !e.remove_recording(0) && e.library.shelf.items.len() == 1 && e.library.shelf.removed.is_empty()
+    }
+}
