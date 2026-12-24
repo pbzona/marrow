@@ -4,12 +4,18 @@
 
 **C** opens Chop on the selected recording or clip. Zoom, pan, move the gold dividers and play a pad. The selected pad letter appears in the top bar. Use the buttons there or right-click a pad:
 
-- **Save slice** (⌘S in Chop) keeps a standalone sample in the shared Library.
+- **Save slice** (⌘S in Chop) keeps a standalone sample in **Chops**, separate from Songs.
 - **Add to kit** also assigns that sound to the first empty pad. Repeat across songs; you don't need a separate export or import step. If the kit is full, open it and use **Empty** on a pad.
 - **Send to arrangement** returns to the parked playhead and creates a normal clip on the source clip's track, or the first track for library audio.
 - **Export WAV** writes the selected slice. **Export all** writes one numbered WAV per slice into a folder, choosing another filename on collisions.
 
 These are 48 kHz stereo float WAVs of the individual hit, including its timing, gain and edge ramps, without the backing or metronome. Managed copies go in `~/Library/Application Support/Marrow/Samples/`. Identical audio can reuse an existing library entry. Undo changes the project, not the files. Leaving Chop discards only the temporary cut layout.
+
+## Reuse saved chops
+
+The **Chops** tab lists hits across projects, including the ones made by **Add to kit** and **Send to arrangement**. It shows lengths in milliseconds. Click **+ Kit** to fill the next empty pad, or drag a chop to a track. Use the inspector’s **Tags** field to label sounds, then filter by `tag:kick` or `tag:snare`.
+
+For a specific pad, open **Kit → Browse chops**. This stops the transport and opens the collection. Choose a pad on the left, click rows to audition them, and click **Assign to pad** to load one. This replaces the pad sound and its settings but keeps the pattern notes. ⌘Z undoes the assignment. Preview alone doesn’t add a file to your project. Esc returns to Kit. The browser and the Chops tab share a search, separate from Songs.
 
 ## Play and edit a kit
 
@@ -22,7 +28,7 @@ A S D F     pads  5–8
 Z X C V     pads  1–4
 ```
 
-Click a pad to play it or select its row silently. **Assign** uses the recording selected in the Library before opening Kit. To pick a different source, go back, select the recording and reopen Kit. Assignment replaces the sound for that row across all patterns, not its notes.
+Click a pad to play it or select its row silently. **Assign** uses the recording selected in Songs or Chops before opening Kit. **Browse chops** lets you pick a different hit without leaving Kit. Assignment replaces the sound for that row across all patterns, not its notes.
 
 - Drag across the waveform to select a range or use the gold handles and **In/Out** frame fields. Pinch or scroll vertically to zoom; swipe horizontally or Shift-scroll to pan. **All** resets the view without changing the trim.
 - Gain is in dB. Pan runs from −1 to +1. Pitch (semitones) and speed (multiplier) both change playback rate, like a turntable. Attack and decay are fades in milliseconds. **Reverse** plays the selected region backward.

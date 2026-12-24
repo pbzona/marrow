@@ -1,0 +1,53 @@
+namespace marrow
+
+test "Chops separates legacy managed slices from short songs and keeps project indices stable" {
+    let lib = Library {}
+    let old = catalog_asset(8,100.0,"Am","kick")
+    old.path = "/Users/test/Library/Application Support/Marrow/Samples/01 A - Drum.wav"
+    let recording = catalog_asset(5,100.0,"Am","kick")
+    recording.hash = "other"
+    recording.path = "/Samples/01 A - Drum.wav"
+    lib.shelf.items.push(old.clone())
+    let p = fresh()
+    let _ = p.include_sample(recording)
+    let list = Listing {}
+    list.refresh(p,lib,"tag:kick",0,false)
+    assert list.rows.len() == 1 && list.rows[0] == 0
+    list.refresh(p,lib,"tag:kick",0,true)
+    assert list.rows.len() == 1 && list.rows[0] == 1 && list.sources.assets[1].chopped
+    old.path = "/moved.wav"
+    let _ = p.include_sample(old)
+    list.stale = true
+    list.refresh(p,lib,"",0,true)
+    assert list.rows.len() == 1 && list.sources.assets.len() == 2 && list.sources.assets[1].path == "/moved.wav"
+    list.refresh(p,lib,"",0,false)
+    assert list.rows.len() == 1 && list.rows[0] == 0
+}
+
+test "chop classification survives relink, shelf sync and an older project" {
+    provide { std.sys.MemFs } {
+        let p = fresh()
+        let a = catalog_asset(5,100.0,"Am","snare")
+        a.hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        a.path = "/home/Library/Application Support/Marrow/Samples/hit.wav"
+        let _ = p.include_sample(a)
+        let lib = Library { path: "/app/library.json" }
+        assert lib.sync(p)
+        a.path = "/external/hit.wav"
+        assert relink(mut p.assets[0],a) && p.assets[0].chopped
+        assert lib.sync(p)
+        p.assets[0].chopped = false
+        assert lib.sync(p)
+        let .Ok(saved) = try std.json.decode<Shelf>(std.sys.Fs.read_text(lib.path)?) else { assert false; return }
+        assert saved.items.len() == 1 && saved.items[0].chopped && saved.items[0].path == a.path
+    }
+}
+
+test "song swaps exclude chops and chopped clips compare against chops" {
+    let p = swap_fixture()
+    p.assets[1].chopped = true
+    let bank: Vec<Sample> = [Sample { key: p.assets[1].hash.clone(),data: [] }]
+    assert swap_choices(p,bank,"",p.clips[0],p.assets.len()).is_empty()
+    p.assets[0].chopped = true
+    assert !swap_choices(p,bank,"",p.clips[0],p.assets.len()).is_empty()
+}

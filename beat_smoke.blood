@@ -100,6 +100,39 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     assert beat_write(e,e.p.patterns[0],"beatWav",std.path.join(root,"loop.wav"),{ _ => true }).starts_with("Exported")
     assert beat_write(e,e.p.patterns[0],"beatMidi",std.path.join(root,"loop.mid"),{ _ => true }).starts_with("Exported")
     assert beat_write(e,e.p.patterns[0],"beatStems",std.path.join(root,"stems"),{ _ => true }).starts_with("Exported 2")
+    assert e.library.sync(e.p)
+    e.pool.cancel()
+    // Reopen just the shared shelf. Previewing a chop must not quietly
+    // materialize it in the new project or pin a copy in the sample bank.
+    e = editor()
+    e.device = true
+    e.open_library(std.path.join(root,"kit-home"))
+    draw(mut e)
+    assert e.listing.rows.len() == 2
+    for index in e.listing.rows { assert !e.listing.sources.assets[index].chopped }
+    tap(mut e,"tab",3)
+    draw(mut e)
+    assert e.listing.rows.len() == 2
+    for index in e.listing.rows { assert e.listing.sources.assets[index].chopped }
+    assert event(mut e,"key\tk\t0")
+    tap(mut e,"browseChops",0)
+    let first_hit = e.listing.rows[0]
+    tap(mut e,"listenChop",first_hit)
+    assert e.p.assets.is_empty() && !e.dirty && e.pool.bank.len() == 1
+    assert event(mut e,"key\tescape\t0") && e.beat.active && e.pool.bank.is_empty()
+    tap(mut e,"browseChops",0)
+    tap(mut e,"pickPad",6)
+    tap(mut e,"listenChop",first_hit)
+    tap(mut e,"pickChop",first_hit)
+    assert !e.beat.picker.open && e.p.assets.len() == 1 && e.pool.bank.len() == 1
+    assert e.p.kit.pads[6].asset == e.p.assets[0].id && e.p.valid()
+    assert event(mut e,"key\tescape\t0") && event(mut e,"key\tz\t2")
+    assert e.p.assets.is_empty() && e.p.kit.pads.is_empty()
+    draw(mut e)
+    let other = e.listing.rows[1]
+    tap(mut e,"collect",other)
+    assert e.p.assets.len() == 1 && e.p.kit.pads[0].asset == e.p.assets[0].id
+    assert e.p.assets[0].chopped && e.p.valid()
     e.pool.cancel()
     Device.reset(0)
 }

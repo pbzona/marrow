@@ -27,8 +27,11 @@ Install **FFmpeg** (`brew install ffmpeg`) for pitch-preserving stretch, indepen
 ## Where your samples live
 
 - Downloads stay in `~/Music/Marrow/YouTube/`. Marrow discovers completed downloads from earlier versions on launch. Local imports stay at their original paths.
-- The shared Library remembers recordings, credits, tags, analysis and saved cues in `~/Library/Application Support/Marrow/library.json`. You don't need to save a project just to keep an import. For older local recordings, open a project that references them or import the original files once.
+- **Songs** holds recordings. **Chops** collects the hits you keep with Save slice, Add to kit or Send to arrangement. Older Marrow slices appear there automatically. Each tab has its own search. Click **+ Kit** on a chop to fill the next free pad.
+- The shared catalog remembers recordings, chops, credits, tags, analysis and saved cues in `~/Library/Application Support/Marrow/library.json`. You don't need to save a project just to keep an import. For older local recordings, open a project that references them or import the original files once.
 - Click a **Saved** row or drag it to a track to load it into the current project. Unused recordings aren't decoded at launch or added to the project file. Save your project separately to keep your arrangement. Undoing an import removes the project reference, not the shared recording.
+
+To reuse hits in another kit, press **K → Browse chops**. Choose a pad, click any hit to preview it, then **Assign**. Only the chosen hit is added to the project. Esc backs out without assigning it.
 
 ## Make a beat from different songs
 
@@ -59,7 +62,7 @@ Open `fixtures/practice.json` and press Space. The top clip **Try me** plays the
 
 **Hot cues and regions.** Select a library recording or press **W** on a selected clip to show Source. Shift-click the waveform to add a cue; ordinary clicks set the downbeat. A point plays up to the next later cue or the end of the file. **Save trim** saves the selected clip's exact, fixed source interval instead. Click a colored chip to preview it or drag it from the inspector or library to a lane. Move a flag or enter an exact start frame via **Move**. Rename, recolor or delete the selected cue. Changed cues become defaults for future uses of this recording. They don't change other saved projects, existing clips or the original file. **Chop cue** opens just the selected interval on the keyboard; **Use cues** in regular Chop mode divides the recording or clip at cue starts and fixed ends, up to 16 slices.
 
-**A/B swap.** Select an audible clip and press **B**. The existing loop is used if enabled and overlapping; otherwise the clip's musical slot loops. Use the arrows to browse recordings and saved cues ranked against the selected sample. The local library filter still applies. **Tab** toggles A (original) and B (candidate), **Space** pauses, **Return** keeps the ready B as one undoable edit, and **Esc** cancels. Both exits restore the parked transport. Swapping preserves placement, musical duration, track, fades and gain, not source-specific warp pins.
+**A/B swap.** Select an audible clip and press **B**. The existing loop is used if enabled and overlapping; otherwise the clip's musical slot loops. Use the arrows to browse recordings and saved cues ranked against the selected sample. Songs compare with songs and chops with chops, using the corresponding tab’s filter. **Tab** toggles A (original) and B (candidate), **Space** pauses, **Return** keeps the ready B as one undoable edit, and **Esc** cancels. Both exits restore the parked transport. Swapping preserves placement, musical duration, track, fades and gain, not source-specific warp pins.
 
 Rate mode is immediate and changes pitch with speed. **P** toggles Preserve; **K** requests the shortest pitch shift to the original tonic including its pitch setting, enabling Preserve. This does not turn major into minor. A plays while FFmpeg prepares B. Unknown keys get no shift. Known tempos use the closest normal, half or double interpretation. Measured phrases too short to cover the slot (1% tolerance) are skipped rather than silently slowed down. For unknown BPM, fitting uses the project tempo and available frames; correct the source BPM for beat-accurate comparisons.
 
@@ -120,7 +123,7 @@ Select a library recording or an arrangement clip and press **C** (or click **Ch
 
 ## Import YouTube audio
 
-For public recordings you have permission to download, choose **Discovery → Import YouTube link…** and paste a single video URL. No API key is needed for a pasted link. Or click **Import** beside a search result or bookmark. Choose WAV, FLAC, M4A or MP3 (320/192 kbps) and click **Download & Import**. Marrow remembers the preset, selects the finished sample in Library, and starts local waveform, BPM and key analysis. The status bar lets you cancel.
+For public recordings you have permission to download, choose **Discovery → Import YouTube link…** and paste a single video URL. No API key is needed for a pasted link. Or click **Import** beside a search result or bookmark. Choose WAV, FLAC, M4A or MP3 (320/192 kbps) and click **Download & Import**. Marrow remembers the preset, selects the finished recording in Songs, and starts local waveform, BPM and key analysis. The status bar lets you cancel.
 
 Requires [yt-dlp](https://github.com/yt-dlp/yt-dlp), FFmpeg and ffprobe (`brew install yt-dlp ffmpeg`). Marrow prefers a dedicated install if present. See [setup and updates](docs/discovery.md#optional-audio-import). The original download limit is 20 minutes and 128 MiB. Files stay in `~/Music/Marrow/YouTube/`, not the analysis cache. Undo removes the project edit, not the file.
 

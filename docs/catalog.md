@@ -4,9 +4,13 @@
 
 `library.blood` saves a versioned, atomic index in `~/Library/Application Support/Marrow/library.json`. Project IDs and cue IDs are reassigned on insertion. Editing metadata updates the shared defaults, but opening an older project does not replace them. New projects start empty; a saved row is loaded on selection, drag, or temporary A/B audition. Only accepting a swap adds its recording to the project. If a recording moved, select it and use **Relink**. A damaged catalog is not overwritten automatically. Back up both the index and the files, since the index contains no audio.
 
+## Songs and Chops
+
+The tabs use one shared index and separate filters. Managed Chop captures carry a `chopped` flag in the project, library and kit preset metadata. Older entries from Marrow’s `Library/Application Support/Marrow/Samples/` folder are recognized by location. The shared flag follows the content hash even when a project has its own copy or path. Neither file length nor a name like `kick.wav` changes the category of a normal import. Exporting a WAV by itself does not add a catalog entry.
+
 ## Search
 
-Try `drums live bpm:90-120 key:Am tag:break source:tape`. Every whitespace-separated term must match. Matching is case-insensitive. A blank query ranks the whole library.
+Try `drums live bpm:90-120 key:Am tag:break source:tape`. Every whitespace-separated term must match. Matching is case-insensitive. A blank query shows the full selected collection.
 
 - Plain words match substrings in the label, artist, file path, tags, source or key. Different words can match different fields.
 - `bpm:90-120` includes both endpoints. Decimal bounds are allowed. The filter uses actual BPM, not half- or double-time alternatives. Unknown tempos do not match.
