@@ -74,8 +74,8 @@ test "versioned document round trip and reference validation" {
 
 pub fn same_file(a: str,b: str) -> bool needs { std.sys.Fs } {
     if std.path.normalize(a) == std.path.normalize(b) { return true }
-    let .Ok(x) = try std.sys.Fs.lstat(a) else { return false }
-    let .Ok(y) = try std.sys.Fs.lstat(b) else { return false }
+    let .Ok(x) = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(a)) else { return false }
+    let .Ok(y) = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(b)) else { return false }
     x.file_id().is_some() && x.file_id() == y.file_id()
 }
 

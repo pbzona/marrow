@@ -138,6 +138,22 @@ class RoundTrip(unittest.TestCase):
         self.save()
         self.reject_render("Invalid or unreadable project")
 
+    def test_source_alias_cannot_overwrite_the_real_recording(self):
+        alias = self.mono.with_name("alias.wav")
+        alias.symlink_to(self.mono)
+        self.doc["assets"][0]["path"] = str(alias)
+        self.save()
+        before = self.mono.read_bytes()
+        self.cli("render", self.project, self.mono, error="Cannot overwrite input")
+        self.assertEqual(self.mono.read_bytes(), before)
+
+    def test_project_alias_cannot_overwrite_the_real_document(self):
+        alias = self.project.with_name("alias.json")
+        alias.symlink_to(self.project)
+        before = self.project.read_bytes()
+        self.cli("render", alias, self.project, error="Cannot overwrite input")
+        self.assertEqual(self.project.read_bytes(), before)
+
     def test_cannot_overwrite_inputs(self):
         for path in (self.project, self.mono, self.stereo):
             with self.subTest(path=path.name):
