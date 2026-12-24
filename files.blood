@@ -61,6 +61,7 @@ pub fn discard_ok(e: Editor) -> bool needs { Desktop } {
 }
 
 pub fn Editor.replace(mut e: Editor,move p: Project,path: str) needs { Media, Device } {
+    e.cancel_transfer()
     e.pool.cancel()
     let next = editor()
     next.p = move p

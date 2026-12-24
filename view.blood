@@ -138,9 +138,10 @@ priv fn library(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         if e.tab == 1 {
             button(mut hits,9.0,87.0,174.0,if e.term == "" { "Search YouTube…" } else { e.term.clone() },"search",0,false)
             button(mut hits,187.0,87.0,58.0,"API Key","apiKey",0,false)
+            button(mut hits,9.0,y,174.0,"↓ Import YouTube link…","pasteLink",0,false)
             if e.search.next != "" { button(mut hits,187.0,y,58.0,"Next","next",0,false) }
-            label(12.0,y+4.0,if e.search.next == "" { 231.0 } else { 170.0 },DIM,e.search.status)
-            y += 32.0
+            label(12.0,y+32.0,231.0,DIM,e.search.status)
+            y += 55.0
         } else { label(12.0,91.0,232.0,DIM,"Link uses selected local asset") }
         let rows = if e.tab == 1 { e.search.results.clone() } else { e.p.bookmarks.clone() }
         for i in std.num.min(e.skip,rows.len())..rows.len() {
@@ -150,11 +151,15 @@ priv fn library(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
             label(12.0,y+17.0,230.0,DIM,c.creator)
             label(12.0,y+33.0,230.0,MINT,if e.tab == 1 { c.description.clone() } else if c.linked == 0 { c.notes.clone() } else { "#${c.linked} ${c.notes}" })
             button(mut hits,10.0,y+52.0,56.0,"Open","browse",i,false)
-            if e.tab == 1 { button(mut hits,71.0,y+52.0,98.0,"Bookmark","bookmark",i,false) }
+            if e.tab == 1 {
+                button(mut hits,71.0,y+52.0,90.0,"Bookmark","bookmark",i,false)
+                button(mut hits,166.0,y+52.0,78.0,"↓ Import","download",i,false)
+            }
             else {
-                button(mut hits,71.0,y+52.0,53.0,"Note","note",i,false)
-                button(mut hits,129.0,y+52.0,52.0,"Link","link",i,false)
-                button(mut hits,186.0,y+52.0,55.0,"Drop","unmark",i,false)
+                button(mut hits,69.0,y+52.0,45.0,"Note","note",i,false)
+                button(mut hits,117.0,y+52.0,40.0,"Link","link",i,false)
+                button(mut hits,160.0,y+52.0,58.0,"Import","download",i,false)
+                button(mut hits,221.0,y+52.0,24.0,"×","unmark",i,false)
             }
             y += 87.0
         }
@@ -298,7 +303,11 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         let timing = if c.preserve { "Preserve on release" } else { "Rate • live" }
         "Source frame ${m.source}    →    ${t/3840+1}.${t/960%4+1} + ${t%960} ticks      $timing     •     ⇧ free    Esc cancel"
     } else if e.pending_warp { "Preserving pitch • playing previous timing until ready" } else if e.pool.error != "" { e.pool.error.clone() } else if e.r.error != "" { e.r.error.clone() } else { e.status.clone() }
-    label(14.0,e.h-25.0,e.w-253.0,if e.pool.error != "" || e.r.error != "" { AMBER } else { DIM },msg)
+    if e.transfer.job != 0 {
+        button(mut hits,e.w-456.0,e.h-30.0,216.0,"↓ YouTube import • Cancel","stopDownload",0,false)
+    }
+    let margin: f64 = if e.transfer.job != 0 { 474.0 } else { 253.0 }
+    label(14.0,e.h-25.0,e.w-margin,if e.pool.error != "" || e.r.error != "" { AMBER } else { DIM },msg)
     if !e.pool.jobs.is_empty() { button(mut hits,e.w-232.0,e.h-30.0,220.0,"Processing ${e.pool.jobs.len()} • Cancel all","cancel",0,false) }
 }
 

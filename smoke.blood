@@ -22,6 +22,21 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     let e = editor()
     e.device = Device.start() == 1
     defer Device.stop()
+    // Exercise the completion path with a synthetic local result. No
+    // external request or user credentials are needed by this test.
+    let item = Recording { path: a.clone(),title: "Fixture break",creator: "Local" }
+    let body = std.json.encode(item)
+    e.p.bookmarks.push(Candidate { source: "Test0Abcd_1",title: "Fixture",creator: "Local" })
+    e.tab = 1
+    draw(mut e)
+    assert (e.hits.any { h => h.action == "pasteLink" })
+    assert import_recording(mut e,"Test0Abcd_1",body)
+    assert e.tab == 0 && e.asset != 0 && e.p.bookmarks[0].linked == e.asset
+    assert e.p.assets[0].label == "Fixture break" && !e.pool.bank[0].levels.is_empty()
+    assert import_recording(mut e,"Test0Abcd_1",body) && e.p.assets.len() == 1
+    dispatch(mut e,"undo",0)
+    assert e.p.assets.is_empty() && e.p.bookmarks[0].linked == 0
+    e.replace(fresh(),"")
     draw(mut e)
     assert event(mut e,"drop\t408\t150\t0\t$a")
     dispatch(mut e,"copy",0)

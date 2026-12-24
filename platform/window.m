@@ -252,6 +252,29 @@ uint64_t mm_dialog(uint64_t kind, const char *title, size_t n, const char *initi
                    char *out, size_t cap) {
     @autoreleasepool {
         NSString *message = string(title, n), *value = string(initial, m);
+        if (kind == 5) {
+            NSAlert *panel = [NSAlert new];
+            panel.messageText = @"Import YouTube audio";
+            panel.informativeText = @"Only import public recordings you have permission to download. One video, up to 20 minutes. Saved in Music/Marrow/YouTube.";
+            NSView *options = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 405, 71)];
+            NSTextField *url = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 43, 405, 26)];
+            url.placeholderString = @"Paste a YouTube link or video ID";
+            url.stringValue = value;
+            [options addSubview:url];
+            NSPopUpButton *format = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 3, 405, 28) pullsDown:NO];
+            [format addItemsWithTitles:@[@"WAV — best audio, uncompressed", @"FLAC — best audio, lossless encoding",
+                                          @"M4A — prefer original AAC", @"MP3 — 320 kbps", @"MP3 — 192 kbps"]];
+            NSInteger last = [NSUserDefaults.standardUserDefaults integerForKey:@"MarrowDownloadPreset"];
+            if (last >= 0 && last < format.numberOfItems) [format selectItemAtIndex:last];
+            [options addSubview:format];
+            panel.accessoryView = options;
+            panel.window.initialFirstResponder = url;
+            [panel addButtonWithTitle:@"Download & Import"];
+            [panel addButtonWithTitle:@"Cancel"];
+            if ([panel runModal] != NSAlertFirstButtonReturn) return 0;
+            [NSUserDefaults.standardUserDefaults setInteger:format.indexOfSelectedItem forKey:@"MarrowDownloadPreset"];
+            return output([NSString stringWithFormat:@"%ld\t%@",(long)format.indexOfSelectedItem,url.stringValue],out,cap);
+        }
         if (kind == 0 || kind == 4) {
             NSAlert *alert = [NSAlert new];
             alert.messageText = message;

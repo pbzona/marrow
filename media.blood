@@ -7,6 +7,7 @@ pub extern service Media {
     fn release() = "mm_release"
     fn copy(mut dst: [f32]) = "mm_copy"
     fn hash(mut dst: [u8]) -> u64 = "mm_hash"
+    fn download(video: [u8],preset: u64) -> u64 = "mm_download"
     fn job(path: [u8], hash: [u8], first: u64, end: u64, target: u64, pitch: f64, kind: u64) -> u64 = "mm_job"
     fn poll(id: u64, mut dst: [u8]) -> i64 = "mm_poll"
     fn cancel(id: u64) = "mm_cancel"

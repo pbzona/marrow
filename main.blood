@@ -56,6 +56,9 @@ priv fn run_editor() needs { Desktop, Device, Media, Discovery, std.sys.Clock, s
             // workers can finish, but apply their results only after exit.
             if e.drag.action == "slip" && poll_slip(mut e,now) { redraw = true }
             if e.swap.active && poll_swap(mut e) { redraw = true }
+            if !e.swap.active && !e.chop.active && e.drag.action == "" && e.transfer.job != 0 {
+                if poll_download(mut e) { redraw = true }
+            }
             if !e.swap.active && !e.chop.active && !e.pool.jobs.is_empty() && e.warp.draft.id == 0 {
                 // Only stem registration can add editable project records.
                 let before = if (e.pool.jobs.any { j => j.kind == 2 }) { e.p.clone() } else { Project {} }
@@ -83,6 +86,7 @@ priv fn run_editor() needs { Desktop, Device, Media, Discovery, std.sys.Clock, s
             redraw = true
         }
     }
+    e.cancel_transfer()
     e.pool.cancel()
     Device.stop()
     Desktop.quit()

@@ -6,6 +6,7 @@ pub struct Hit {
 }
 
 pub struct Editor {
+    pub transfer: Transfer = Transfer {}
     pub swap: Swap = Swap {}
     pub cues: CueView = CueView {}
     pub chop: Chop = Chop {}

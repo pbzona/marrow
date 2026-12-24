@@ -1,0 +1,107 @@
+namespace marrow
+
+// Transient and project-scoped. Only the finished, decoded asset is saved.
+pub struct Transfer { pub job: u64 = 0, pub video: str = "" }
+
+@derive(std.Json)
+priv struct Recording { path: str, title: str, creator: str }
+
+// Harden the worker boundary: never pass a pasted URL, parameters or user
+// flags through to yt-dlp. Reconstruct one public watch URL from its ID.
+pub fn video_id(input: str) -> str {
+    let value = input.trim()
+    if valid_video(value) { return value }
+    let url = value.split("#")
+    if url.is_empty() { return "" }
+    let parts = url[0].split("?")
+    if parts.is_empty() { return "" }
+    let path = parts[0].split("/")
+    if path.len() < 4 || (path[0] != "https:" && path[0] != "http:") || path[1] != "" { return "" }
+    let host = std.text.lower(path[2])
+    if host == "youtu.be" && path.len() == 4 && valid_video(path[3]) { return path[3].clone() }
+    if host != "www.youtube.com" && host != "youtube.com" && host != "m.youtube.com" && host != "music.youtube.com" { return "" }
+    if path.len() == 5 && (path[3] == "shorts" || path[3] == "embed") && valid_video(path[4]) { return path[4].clone() }
+    if path.len() == 4 && path[3] == "watch" && parts.len() == 2 {
+        for pair in parts[1].split("&") {
+            if pair.starts_with("v=") && valid_video(pair[2..pair.len()]) { return pair[2..pair.len()].clone() }
+        }
+    }
+    ""
+}
+
+pub fn start_download(mut e: Editor,cmd: str,id: u64) needs { Desktop, Media } {
+    if e.transfer.job != 0 { e.status = "Already downloading • wait or cancel the current import"; return }
+    let initial = ""
+    if cmd == "download" {
+        if e.tab == 1 && id < e.search.results.len() { initial = e.search.results[id].source.clone() }
+        else if e.tab == 2 && id < e.p.bookmarks.len() { initial = e.p.bookmarks[id].source.clone() }
+        if !valid_video(initial) { e.status = "Invalid YouTube result"; return }
+        initial = "https://www.youtube.com/watch?v=$initial"
+    }
+    let choice = dialog(5,"Import YouTube audio",initial)
+    if choice.is_empty() { return }
+    let args = choice.split("\t")
+    if args.len() != 2 { e.status = "Paste one YouTube link"; return }
+    let video = video_id(args[1])
+    let preset = std.num.parse_u64(args[0]) ?? 99
+    if video == "" || preset > 4 { e.status = "Expected a YouTube watch link, short link or video ID"; return }
+    let job = Media.download(video,preset)
+    if job == 0 { e.status = "Could not start yt-dlp"; return }
+    e.transfer = Transfer { job, video: move video }
+    e.status = "Downloading audio to Music/Marrow/YouTube…"
+}
+
+pub fn Editor.cancel_transfer(mut e: Editor) needs { Media } {
+    if e.transfer.job == 0 { return }
+    Media.cancel(e.transfer.job)
+    e.transfer = Transfer {}
+    e.status = "YouTube import cancelled"
+}
+
+priv fn attribute_recording(mut p: Project,id: u64,video: str,item: Recording,added: bool) {
+    for a in mut p.assets {
+        if a.id != id { continue }
+        if added && !item.title.is_empty() { a.label = item.title.clone() }
+        if a.artist == "" { a.artist = item.creator.clone() }
+        if a.source == "" { a.source = "https://www.youtube.com/watch?v=$video" }
+    }
+    for c in mut p.bookmarks {
+        if c.source == video && c.linked == 0 { c.linked = id }
+    }
+}
+
+pub fn poll_download(mut e: Editor) -> bool needs { Media, Device, std.sys.Clock } {
+    let bytes = Vec.filled<u8>(8192,0)
+    let n = Media.poll(e.transfer.job,mut bytes)
+    if n == 0 { return false }
+    let done = std.mem.replace(mut e.transfer,Transfer {})
+    if n > 8192 || n < -8192 { Media.cancel(done.job); e.pool.error = "Download response too long"; return true }
+    if n < 0 { e.pool.error = utf8(bytes,(0-n).to_u64()); return true }
+    return import_recording(mut e,done.video,utf8(bytes,n.to_u64()))
+}
+
+pub fn import_recording(mut e: Editor,video: str,body: str) -> bool needs { Media, Device, std.sys.Clock } {
+    let .Ok(item) = try std.json.decode<Recording>(body) else {
+        e.pool.error = "Invalid download result"
+        return true
+    }
+    let before = e.p.clone()
+    e.pool.error = ""
+    let id = e.pool.insert(mut e.p,item.path,0)
+    if id == 0 { return true }
+    let added = e.p.assets.len() != before.assets.len()
+    attribute_recording(mut e.p,id,video,item,added)
+    e.commit(before)
+    e.asset = id
+    e.selected.clear()
+    e.tab = 0
+    e.collapsed = false
+    e.query = ""
+    e.listing.refresh(e.p,"",id)
+    e.skip = 0
+    for i in 0..e.listing.rows.len() {
+        if e.p.assets[e.listing.rows[i]].id == id { e.skip = i; break }
+    }
+    e.status = if added { "Imported ${item.title} • drag to a track" } else { "Already in library • selected existing sample" }
+    true
+}
