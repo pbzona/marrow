@@ -61,7 +61,7 @@ test "key management stays outside project state and ignores stale replies" {
     key_feedback(mut s,0)
     assert s.busy && s.status == "Searching"
     key_feedback(mut s,1)
-    assert !s.busy && s.status.contains("Keychain") && s.results.len() == 1
+    assert !s.busy && s.status.contains("saved locally") && s.results.len() == 1
     key_feedback(mut s,2)
     assert s.status.contains("removed")
     key_feedback(mut s,3)

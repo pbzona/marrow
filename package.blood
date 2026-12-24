@@ -8,7 +8,7 @@ Package {
         macos: Link {
             c_sources: ["platform/device.c", "platform/media.m", "platform/window.m", "platform/search.m"]
             c_flags: ["-fobjc-arc"]
-            frameworks: ["AVFoundation", "Accelerate", "AppKit", "Security", "CoreGraphics", "AudioToolbox", "AudioUnit", "CoreAudio"]
+            frameworks: ["AVFoundation", "Accelerate", "AppKit", "CoreGraphics", "AudioToolbox", "AudioUnit", "CoreAudio"]
         }
     }
 }

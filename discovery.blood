@@ -80,9 +80,9 @@ priv fn read_page(mut s: Search, body: str) fails { std.json.Bad } {
 priv fn search_error(code: i64) -> str {
     match code {
         -1 => "Click API Key to set up search",
-        -5 => "Cannot access macOS Keychain",
+        -5 => "Check key file permissions",
         -6 => "Paste only the API key and retry",
-        -7 => "Could not save key to Keychain",
+        -7 => "Could not save local key file",
         -8 => "Could not remove saved key",
         -2 => "YouTube unavailable. Check your connection",
         -3 => "YouTube response too large",
@@ -105,8 +105,8 @@ priv fn key_feedback(mut s: Search,code: i64) {
     if code == 0 { return }
     s.busy = false
     s.status = match code {
-        1 => "Saved in macOS Keychain",
-        2 => "Key removed from Keychain",
+        1 => "API key saved locally",
+        2 => "Local key removed",
         3 => "Removed • using environment key",
         _ => search_error(code)
     }
