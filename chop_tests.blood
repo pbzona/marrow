@@ -1,0 +1,83 @@
+namespace marrow
+
+priv fn pad_project() -> Project {
+    let p = fresh()
+    p.assets.push(Asset { id: 5, path: "test",label: "Vocal",hash: "pcm", rate: 48000,frames: 96000 })
+    p.clips.push(Clip { id: 6, asset: 5, track: 1,tick: 960,end: 96000 })
+    p
+}
+
+priv fn pad_bank() -> Vec<Sample> {
+    let data = Vec.filled<f32>(192000,0.25)
+    for i in 24000..48000 { data[i] = -0.5 }
+    [Sample { key: "pcm", data: move data }]
+}
+
+test "chops use rendered trim and pins without duplicating the selected clip" {
+    let p = pad_project()
+    p.clips[0].first = 12000
+    p.clips[0].target = 1920
+    p.clips[0].markers = [Marker { tick: 480,source: 36000 }]
+    let bank = pad_bank()
+    let d = chop_plan(p,bank,5,6)
+    assert d.active && d.length() == 48000 && d.loop_mix.voices.is_empty()
+    d.divide(0)
+    assert d.cuts.len() == 3 && d.cuts[1] == 12000
+    d.cut(1,999999)
+    assert d.cuts[1] == 47999 && p.clips[0].markers[0].tick == 480
+    let full = chop_plan(p,bank,5,0)
+    assert full.length() == 96000 && full.loop_mix.voices.len() == 1
+    assert !chop_plan(p,[],5,6).active
+}
+
+test "last pending key wins on an exact in-block beat, then chokes and retriggers" {
+    let p = pad_project()
+    let bank = pad_bank()
+    let d = chop_plan(p,bank,5,6)
+    d.divide(2)
+    d.cut(1,12000)
+    d.grid = 240
+    d.trigger(p,0,0)
+    d.trigger(p,0,123)
+    d.trigger(p,1,345)
+    assert d.queued.at == 6000 && d.current.pad == 0
+    let out = Vec.filled<f32>(256,0.0)
+    d.mix(bank,5968,mut out)
+    assert out[62] == 0.25 && out[64] == 0.0 && out[160] == -0.5
+    d.advance(6000)
+    assert d.current.pad == 1 && d.queued.end == 0
+    d.grid = 0
+    d.trigger(p,1,6500)
+    assert d.current.at == 6500
+    d.advance(90500)
+    assert d.current.end == 0
+}
+
+test "launch grid follows the loop start, fractional BPM and short final beat" {
+    let p = pad_project()
+    p.bpm = 137.5
+    p.left = 123
+    p.right = 2323
+    let d = chop_plan(p,pad_bank(),5,6)
+    d.grid = 960
+    let length = d.loop_mix.right-d.loop_mix.left
+    let beat = frame(p.left+960,p.bpm,48000)-d.loop_mix.left
+    assert d.launch(p,beat) == beat
+    assert d.launch(p,length*3+1) == length*3+beat
+    assert d.launch(p,length-1) == length
+}
+
+test "click restarts at loop edge and does not leak into the dry signal" {
+    let p = pad_project()
+    p.left = 47
+    p.right = 1007
+    let bank = pad_bank()
+    let d = chop_plan(p,bank,5,6)
+    let out = Vec.filled<f32>(256,0.0)
+    d.click = true
+    d.mix(bank,23936,mut out)
+    assert out[124] == 0.0 && out[130] > 0.0 && out[130] == out[131]
+    d.click = false
+    d.mix(bank,23936,mut out)
+    assert out[130] == 0.0
+}

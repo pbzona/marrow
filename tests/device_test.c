@@ -48,6 +48,11 @@ static void offline(void) {
     mm_submit(pcm, 256, 777, 0, 0);
     consume(out, 1);
     assert(out[0] == 0.5f && mm_position() == 778);
+    mm_submit(pcm, 256, 905, 0, 0);
+    assert(mm_recue() == 778 && mm_room() == capacity);
+    mm_submit(pcm, 256, 778, 0, 0);
+    consume(out, 128);
+    assert(mm_position() == 906 && out[0] == 0.5f);
     puts("offline device tests passed");
 }
 

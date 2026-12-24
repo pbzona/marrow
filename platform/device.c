@@ -42,16 +42,24 @@ void mm_submit(const float *pcm, size_t samples, uint64_t start,
     atomic_store(&written, w + 1);
 }
 
-void mm_reset(uint64_t frame) {
+static uint64_t resetQueue(uint64_t frame, bool keepPosition) {
     // Only the main thread may wait, and only for an in-progress copy.
     while (atomic_flag_test_and_set(&consuming)) sched_yield();
+    if (keepPosition) frame = atomic_load(&position);
     atomic_store(&readCount, atomic_load(&written));
     offset = 0;
     playing = false;
     atomic_store(&position, frame);
     atomic_store(&peak, 0);
     atomic_flag_clear(&consuming);
+    return frame;
 }
+
+void mm_reset(uint64_t frame) { resetQueue(frame, false); }
+
+// Drop producer lookahead on a live pad hit. Read the next unconsumed
+// frame under the same gate so a racing callback cannot rewind the beat.
+uint64_t mm_recue(void) { return resetQueue(0, true); }
 
 static void consume(float *out, unsigned count) {
     if (atomic_flag_test_and_set(&consuming)) {

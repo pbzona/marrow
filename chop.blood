@@ -1,0 +1,181 @@
+namespace marrow
+
+// A single choking voice and one replaceable launch. Neither the key order
+// nor the cut points belong to Project. The clock counts consumed frames
+// since starting Chop; only the backing track wraps at the loop boundary.
+@derive(Copy)
+pub struct Strike {
+    pub pad: u64 = 0, pub at: u64 = 0, pub first: u64 = 0, pub end: u64 = 0
+}
+
+pub struct Chop {
+    pub active: bool = false, pub running: bool = false, pub backing: bool = false
+    pub source: Plan = Plan {}, pub loop_mix: Plan = Plan {}
+    pub click: bool = false, pub cue: Vec<f32> = [], pub bpm: f64 = 120.0, pub left: u64 = 0
+    pub cuts: Vec<u64> = [], pub grid: u64 = 0, pub dragging: u64 = 0
+    pub current: Strike = Strike {}, pub queued: Strike = Strike {}
+    pub now: u64 = 0, pub cursor: u64 = 0, pub scratch: Vec<f32> = []
+    pub name: str = "", pub slot: u64 = 0
+    pub clip: Clip = Clip { id: 0, asset: 0, track: 0, tick: 0, end: 1 }
+}
+
+pub fn Chop.length(d: Chop) -> u64 { d.source.length-d.source.voices[0].start }
+
+pub fn Chop.silence(mut d: Chop) {
+    d.current = Strike {}
+    d.queued = Strike {}
+}
+
+pub fn Chop.divide(mut d: Chop,count: u64) {
+    d.silence()
+    d.cuts.clear()
+    if count == 0 {
+        let origin = d.source.voices[0].start
+        for seg in d.source.voices[0].regions { d.cuts.push(seg.start-origin) }
+        d.cuts.push(d.length())
+        return
+    }
+    let total = d.length()
+    let n = std.num.min(count,total)
+    for i in 0..=n { d.cuts.push(i*total/n) }
+}
+
+pub fn Chop.cut(mut d: Chop,i: u64,at: u64) {
+    if i == 0 || i+1 >= d.cuts.len() { return }
+    d.cuts[i] = std.num.clamp(at,d.cuts[i-1]+1,d.cuts[i+1]-1)
+}
+
+pub fn Chop.advance(mut d: Chop,now: u64) {
+    d.now = now
+    if d.queued.end > 0 && d.queued.at <= now {
+        d.current = d.queued
+        d.queued = Strike {}
+    }
+    if now >= d.current.at+d.current.end-d.current.first { d.current = Strike {} }
+}
+
+// Quantize relative to the ruler's left handle. Map the next boundary
+// from ticks, not a repeatedly rounded step size. A shortened final step
+// lands exactly on the loop downbeat, even for a non-grid loop length.
+pub fn Chop.launch(d: Chop,p: Project,now: u64) -> u64 {
+    if d.grid == 0 { return now }
+    let left = d.loop_mix.left
+    let length = d.loop_mix.right-left
+    let phase = now%length
+    let tick = ticks(left+phase,p.bpm,48000)
+    let base = p.left+((tick-p.left)/d.grid)*d.grid
+    let next = if frame(base,p.bpm,48000) < left+phase { base+d.grid } else { base }
+    now-phase+frame(std.num.min(next,p.right),p.bpm,48000)-left
+}
+
+pub fn Chop.trigger(mut d: Chop,p: Project,pad: u64,now: u64) {
+    if pad+1 >= d.cuts.len() { return }
+    d.advance(now)
+    let at = d.launch(p,now)
+    d.queued = Strike { pad,at,first: d.cuts[pad],end: d.cuts[pad+1] }
+    d.advance(now)
+}
+
+// Render exactly the requested part of the prepared clip, including its
+// original warp map. A short edge ramp softens hard sample cuts.
+priv fn mix_strike(s: Strike,source: Plan,bank: Vec<Sample>,pos: u64,until: u64,mut scratch: [f32],mut out: [f32]) {
+    if s.end == 0 { return }
+    let start = std.num.max(pos,s.at)
+    let end = std.num.min(until,s.at+s.end-s.first)
+    if start >= end { return }
+    let offset = s.first+start-s.at
+    let n = end-start
+    let _ = render(source,bank,source.voices[0].start+offset,mut scratch[0..n*2])
+    let ramp = std.num.min<u64>(48,(s.end-s.first)/4)
+    for i in 0..n {
+        let edge = std.num.min(offset+i-s.first,s.end-offset-i-1)
+        let gain: f32 = if edge < ramp { edge.to_f32()/ramp.to_f32() } else { 1.0 }
+        let j = (start-pos+i)*2
+        out[j] += scratch[i*2]*gain
+        out[j+1] += scratch[i*2+1]*gain
+    }
+}
+
+pub fn Chop.mix(mut d: Chop,bank: Vec<Sample>,pos: u64,mut out: [f32]) {
+    if d.backing {
+        let at = d.loop_mix.left + pos%(d.loop_mix.right-d.loop_mix.left)
+        let _ = render(d.loop_mix,bank,at,mut out)
+    } else { for x in mut out { x = 0.0 } }
+    let end = pos+out.len()/2
+    let cut = if d.queued.end > 0 { std.num.min(end,d.queued.at) } else { end }
+    mix_strike(d.current,d.source,bank,pos,cut,mut d.scratch,mut out)
+    if cut < end { mix_strike(d.queued,d.source,bank,pos,end,mut d.scratch,mut out) }
+    if d.click { add_click(d,pos,mut out) }
+}
+
+// Build two temporary plans once. The original clip is excluded only from
+// this backing, and a muted selection can still be played on the pads.
+pub fn chop_plan(p: Project,bank: Vec<Sample>,asset: u64,focus: u64) -> Chop {
+    let d = Chop {}
+    for a in p.assets {
+        if a.id != asset { continue }
+        d.slot = find_sample(bank,a.hash)
+        d.name = a.label.clone()
+        let solo = Project { bpm: p.bpm,master: p.master,assets: [a.clone()] }
+        if focus == 0 {
+            solo.tracks.push(Track { id: 1,name: "Chop", color: 0 })
+            d.clip = Clip { id: 1,asset,track: 1,tick: 0,end: a.frames }
+        } else {
+            for c in p.clips {
+                if c.id != focus || c.asset != asset { continue }
+                d.clip = c.clone()
+                d.clip.mute = false
+                for t in p.tracks {
+                    if t.id == c.track { solo.tracks.push(Track { mute: false, ..t.clone() }) }
+                }
+            }
+        }
+        if solo.tracks.is_empty() { break }
+        solo.clips.push(d.clip.clone())
+        d.source = plan(solo,bank,false)
+        if d.source.error != "" || d.source.voices.is_empty() { return d }
+        d.loop_mix = plan(p,bank,true)
+        if focus != 0 { d.loop_mix.voices.retain { v => v.clip != focus } }
+        d.bpm = p.bpm
+        d.left = p.left
+        for i in 0..480 {
+            let tail = 1.0f64-i.to_f64()/480.0
+            d.cue.push((0.13*tail*tail*std.f64.sin(i.to_f64()*0.19)).to_f32())
+        }
+        d.scratch = Vec.filled<f32>(256,0.0)
+        d.divide(8)
+        d.active = true
+        return d
+    }
+    d.source.error = "Select a sample or clip to chop"
+    d
+}
+
+pub fn Chop.phase(d: Chop,pos: u64) -> u64 {
+    d.loop_mix.left+pos%(d.loop_mix.right-d.loop_mix.left)
+}
+
+pub fn Chop.beat(d: Chop,phase: u64) -> u64 {
+    let beat = (ticks(phase,d.bpm,48000)-d.left)/960
+    if beat > 0 && frame(d.left+beat*960,d.bpm,48000) > phase { beat-1 } else { beat }
+}
+
+priv fn add_click(d: Chop,pos: u64,mut out: [f32]) {
+    let i: u64 = 0
+    while i < out.len()/2 {
+        let at = d.phase(pos+i)
+        let beat = d.beat(at)
+        let start = frame(d.left+beat*960,d.bpm,48000)
+        let stop = std.num.min(d.loop_mix.right,frame(d.left+(beat+1)*960,d.bpm,48000))
+        let n = std.num.min(out.len()/2-i,stop-at)
+        let offset = at-start
+        if offset < d.cue.len() {
+            for k in 0..std.num.min(n,d.cue.len()-offset) {
+                let sample = d.cue[offset+k]*if beat%4 == 0 { 1.0f32 } else { 0.65f32 }
+                out[(i+k)*2] += sample
+                out[(i+k)*2+1] += sample
+            }
+        }
+        i += n
+    }
+}

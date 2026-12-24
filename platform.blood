@@ -22,6 +22,7 @@ pub extern service Device {
     fn room() -> u64 = "mm_room"
     fn submit(block: [f32],start: u64,left: u64,right: u64) = "mm_submit"
     fn position() -> u64 = "mm_position"
+    fn recue() -> u64 = "mm_recue"
     fn reset(pos: u64) = "mm_reset"
     fn underruns() -> u64 = "mm_underruns"
     fn peak() -> u64 = "mm_peak"
