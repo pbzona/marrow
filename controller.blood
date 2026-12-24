@@ -13,7 +13,7 @@ priv fn shortcut(key: str,mods: u64) -> str {
         if key == "right" { return if mods & 1 == 0 { "nextFrame" } else { "nextGrid" } }
     }
     match key {
-        "b" => "swap", "c" => "chop", "w" => "warp", "space" => "play", "return" | "escape" => "stop", "l" => "loop", "s" => "split", "delete" => "delete",
+        "k" => "kit", "b" => "swap", "c" => "chop", "w" => "warp", "space" => "play", "return" | "escape" => "stop", "l" => "loop", "s" => "split", "delete" => "delete",
         "=" | "+" => "in", "-" => "out", "tab" => "side", "g" => "snap", "left" => "left", "right" => "right", _ => ""
     }
 }
@@ -26,6 +26,7 @@ pub fn dispatch(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Discove
         "download" | "pasteLink" => { e.flush(); start_download(mut e,cmd,id) },
         "stopDownload" => e.cancel_transfer(),
         "apiKey" => { e.flush(); manage_key(mut e.search) },
+        "kit" => enter_kit(mut e),
         "swap" => enter_swap(mut e),
         "chop" => enter_chop(mut e),
         "warp" => if e.focus() != 0 { e.warp.source = !e.warp.source },
@@ -83,6 +84,7 @@ pub fn dispatch(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Discove
 // Keep the inspector on the same sample through history and clipboard edits.
 priv fn reconcile(mut e: Editor) {
     e.selected.retain { id => e.p.clips.any { c => c.id == id } }
+    reconcile_blocks(mut e)
     let id = e.focus()
     for c in e.p.clips { if c.id == id { e.asset = c.asset; break } }
 }
@@ -182,7 +184,14 @@ priv fn scroll(mut e: Editor,x: f64,y: f64,dx: f64,dy: f64,mods: u64) {
 
 pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
     let parts = text.split("\t")
+    if parts.is_empty() { return true }
+    let double = parts[0] == "double"
+    if double { parts[0] = "down" }
     if navigation(mut e,parts) { return true }
+    if e.beat.active {
+        if text == "close" { cancel_gesture(mut e); leave_kit(mut e) }
+        else { kit_event(mut e,parts); return true }
+    }
     if e.swap.active {
         if text == "close" { leave_swap(mut e,false) }
         else { swap_event(mut e,parts); return true }
@@ -213,6 +222,9 @@ pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery
             return true
         }
     }
+    if double { parts[0] = "double" }
+    if beat_arrange_event(mut e,parts) { return true }
+    if double { parts[0] = "down" }
     if text.starts_with("key\tescape") && e.drag.action != "" { e.drag = Hit {}; return true }
     if text == "close" { e.flush(); return !discard_ok(e) }
     if parts.len() == 3 && (parts[0] == "key" || parts[0] == "repeat") {

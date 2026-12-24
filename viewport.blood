@@ -66,12 +66,13 @@ priv fn navigation(mut e: Editor,parts: Vec<str>) -> bool {
         let at = (x-h.x)/h.w
         let id = h.id
         let delta = dx/h.w
-        if e.chop.active { navigate(mut e.chop.view,id,at,scale,delta) }
+        if e.beat.active { if e.beat.gesture.action == "" { navigate(mut e.beat.view,id,at,scale,delta) } }
+        else if e.chop.active { navigate(mut e.chop.view,id,at,scale,delta) }
         else if e.swap.active { navigate(mut e.swap.view,id,at,scale,delta) }
         else if e.warping() { navigate(mut e.warp.view,id,at,scale,delta) }
         else { navigate(mut e.cues.view,id,at,scale,delta) }
         return true
     }
-    if pinch && !e.chop.active && !e.swap.active && e.drag.action == "" && x >= e.origin() && y >= 86.0 && y < e.bottom() { e.magnify(x,scale) }
+    if pinch && !e.beat.active && !e.chop.active && !e.swap.active && e.drag.action == "" && x >= e.origin() && y >= 86.0 && y < e.bottom() { e.magnify(x,scale) }
     pinch
 }

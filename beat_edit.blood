@@ -1,0 +1,184 @@
+namespace marrow
+
+// Seeding an empty Kit for display is not an edit. Don't save that seed in
+// history, on close or on a canceled gesture.
+priv fn remove_seed(mut p: Project,empty: bool) {
+    p.next -= 1
+    p.patterns.clear()
+    if empty { p.kit.pads.clear() }
+}
+
+priv fn unseed(mut e: Editor) {
+    if e.beat.seeded { remove_seed(mut e.p,e.beat.empty_kit); e.beat.seeded = false }
+}
+
+priv fn record_change(mut e: Editor,before: Project) {
+    if e.beat.seeded {
+        let prior = before.clone()
+        remove_seed(mut prior,e.beat.empty_kit)
+        e.history.record(prior)
+        e.beat.seeded = false
+    } else { e.history.record(before) }
+}
+
+// A grid edit publishes only a new drum loop, not the parked arrangement.
+priv fn commit_beat(mut e: Editor,before: Project,take: bool) needs { Device, std.sys.Clock } {
+    if !e.p.valid() {
+        e.p = before.clone()
+        e.status = "Edit exceeds pattern or project limits"
+        e.beat.pattern = std.num.min(e.beat.pattern,e.p.patterns.len()-1)
+    } else if std.json.encode(before) != std.json.encode(e.p) {
+        record_change(mut e,before)
+        e.mark()
+    }
+    refresh_beat(mut e,take)
+}
+
+priv fn select_pad(mut e: Editor,i: u64) {
+    if e.beat.pad != i { e.beat.view = Viewport {}; e.beat.step = 64 }
+    e.beat.pad = i
+}
+
+pub fn Pattern.note_index(pat: Pattern,pad: u64,step: u64) -> u64 {
+    for i in 0..pat.notes.len() {
+        if pat.notes[i].pad == pad && pat.notes[i].step == step { return i }
+    }
+    pat.notes.len()
+}
+
+priv fn put_note(mut pat: Pattern,n: BeatNote) {
+    let i = pat.note_index(n.pad,n.step)
+    if i == pat.notes.len() { pat.notes.push(n) } else { pat.notes[i] = n }
+}
+
+// Quantize against the nearest swung step, including step one of the next
+// cycle. Retain the distance from the grid in ticks for partial strength.
+pub fn capture_note(pat: Pattern,pad: u64,at: u64,strength: u64) -> BeatNote {
+    let length = pat.steps*240
+    let phase = at%length
+    let best = BeatNote { pad,step: 0 }
+    let distance = length
+    let delta: i64 = 0
+    for i in 0..=pat.steps {
+        let n = BeatNote { pad,step: i%pat.steps }
+        let t = if i == pat.steps { length } else { note_tick(pat,n) }
+        let d = std.num.max(phase,t)-std.num.min(phase,t)
+        if d < distance { distance = d; best = n; delta = phase.to_i64()-t.to_i64() }
+    }
+    let amount = (100.0-strength.to_f64())/100.0
+    best.shift = std.f64.round(delta.to_f64()*amount).to_i64()
+    // A take just ahead of the next downbeat still belongs at the end
+    // of this cycle unless quantization moved it all the way to step one.
+    if best.step == 0 && best.shift < 0 {
+        best.step = pat.steps-1
+        best.shift += length.to_i64()-note_tick(pat,BeatNote { pad,step: best.step }).to_i64()
+    }
+    best
+}
+
+priv fn trigger_pad(mut e: Editor,i: u64) needs { Device, std.sys.Clock } {
+    select_pad(mut e,i)
+    if e.p.kit.pads[i].asset == 0 { e.status = "Empty pad • assign the selected recording or send a slice from Chop"; return }
+    if !e.device { e.status = "No audio output"; return }
+    let now = Device.recue()
+    e.beat.cursor = now
+    let .Some(v) = pad_voice(e.p,e.pool.bank,i,now,100) else { e.status = "Pad muted, excluded by solo or missing audio"; return }
+    for old in mut e.beat.live {
+        if (v.choke != 0 && v.choke == old.choke) || (old.pad == i && e.p.kit.pads[i].hold) { silence_voice(mut old,now) }
+    }
+    if e.beat.playing && v.choke != 0 { choke_across_grid(mut e.beat,mut v) }
+    if e.beat.live.len() >= 64 { let _ = e.beat.live.try_remove(0) }
+    e.beat.live.push(move v)
+    e.beat.held.retain { h => h.pad != i }
+    let held = HeldPad { pad: i,start: now }
+    if e.beat.recording && e.beat.playing && e.beat.playback.length > 0 {
+        let before = e.p.clone()
+        let at = ticks(now%e.beat.playback.length,e.p.bpm,48000)
+        let n = capture_note(e.p.patterns[e.beat.pattern],i,at,e.beat.quantize)
+        put_note(mut e.p.patterns[e.beat.pattern],n)
+        held.step = n.step
+        held.pattern = e.p.patterns[e.beat.pattern].id
+        e.beat.step = n.step
+        e.beat.page = n.step/16
+        commit_beat(mut e,before,true)
+    }
+    e.beat.held.push(held)
+    e.pump_kit()
+}
+
+priv fn release_pad(mut e: Editor,i: u64) needs { Device, std.sys.Clock } {
+    let key = HeldPad { pad: 16,start: 0 }
+    for h in e.beat.held { if h.pad == i { key = h; break } }
+    if key.pad == 16 { return }
+    e.beat.held.retain { h => h.pad != i }
+    if !e.p.kit.pads[i].hold { return }
+    let now = Device.recue()
+    e.beat.cursor = now
+    for v in mut e.beat.live { if v.pad == i { silence_voice(mut v,now) } }
+    if key.step < 64 && e.beat.recording && now >= key.start && key.pattern == e.p.patterns[e.beat.pattern].id {
+        let pat = e.p.patterns[e.beat.pattern]
+        let idx = pat.note_index(i,key.step)
+        if idx < pat.notes.len() {
+            e.p.patterns[e.beat.pattern].notes[idx].gate = std.num.clamp<u64>(ticks(now-key.start,e.p.bpm,48000),1,15360)
+            e.mark()
+            refresh_beat(mut e,true)
+        }
+    }
+    e.pump_kit()
+}
+
+priv fn edit_pad(mut pad: Pad,cmd: str,frames: u64) needs { Desktop } {
+    match cmd {
+        "padName" => pad.name = field("Pad name",pad.name),
+        "first" => pad.first = integer("Start frame",pad.first,0,pad.end-1),
+        "end" => pad.end = integer("End frame (exclusive)",pad.end,pad.first+1,frames),
+        "gain" => pad.gain = number("Pad gain • dB",pad.gain,-90.0,24.0),
+        "pan" => pad.pan = number("Pan • left to right",pad.pan,-1.0,1.0),
+        "pitch" => pad.pitch = number("Semitones • changes playback rate",pad.pitch,-24.0,24.0),
+        "speed" => pad.speed = number("Playback speed • multiplier",pad.speed,0.25,4.0),
+        "attack" => pad.attack = integer("Attack • ms",pad.attack,0,60000),
+        "decay" => pad.decay = integer("Fade out • ms",pad.decay,0,60000),
+        "choke" => pad.choke = integer("Choke group • 0 off",pad.choke,0,16),
+        "reverse" => pad.reverse = !pad.reverse,
+        "hold" => pad.hold = !pad.hold,
+        _ => ()
+    }
+}
+
+priv fn pad_frames(e: Editor) -> u64 {
+    let id = e.p.kit.pads[e.beat.pad].asset
+    for a in e.p.assets { if a.id == id { return a.frames } }
+    0
+}
+
+priv fn assign_selected(mut e: Editor) {
+    for a in e.p.assets {
+        if a.id != e.asset { continue }
+        e.p.kit.pads[e.beat.pad] = Pad { asset: a.id,name: a.label.clone(),end: a.frames }
+        e.beat.view = Viewport {}
+        e.status = "Assigned ${a.label} • drag the trim handles to isolate a hit"
+        return
+    }
+    e.status = "Select a library row first, then reopen Kit"
+}
+
+// A live closed hat also chokes an open hat on the grid. Keep an unedited
+// plan for the following cycle and don't lengthen any existing gate.
+priv fn choke_across_grid(mut d: BeatSession,mut live: Voice) {
+    let length = d.playback.length
+    if length == 0 { return }
+    let phase = live.start%length
+    let boundary = live.start-phase+length
+    if d.boundary == 0 {
+        d.upcoming = d.playback.clone()
+        d.boundary = boundary
+    }
+    for v in mut d.playback.voices {
+        if v.choke != live.choke { continue }
+        if v.start <= phase { silence_voice(mut v,phase) }
+        else { silence_voice(mut live,live.start-phase+v.start) }
+    }
+    for v in d.upcoming.voices {
+        if v.choke == live.choke { silence_voice(mut live,boundary+v.start); break }
+    }
+}

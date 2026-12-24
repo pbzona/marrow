@@ -44,6 +44,10 @@ static void key(NSEvent *event) {
         case NSRightArrowFunctionKey: name = @"right"; break;
         case NSTabCharacter: case NSBackTabCharacter: name = @"tab"; break;
     }
+    if (event.type == NSEventTypeKeyUp) {
+        [events addObject:[NSString stringWithFormat:@"release\t%@\t0", name]];
+        return;
+    }
     int mask = mods(event.modifierFlags);
     if (mask == 2 && ([name isEqual:@"q"] || [name isEqual:@"w"])) [events addObject:@"close"];
     else [events addObject:[NSString stringWithFormat:@"%@\t%@\t%d", event.isARepeat ? @"repeat" : @"key", name, mask]];
@@ -59,7 +63,9 @@ static void key(NSEvent *event) {
     [frame drawInRect:self.bounds fromRect:NSZeroRect operation:NSCompositingOperationCopy
              fraction:1 respectFlipped:YES hints:nil];
 }
-- (void)mouseDown:(NSEvent *)e { pointer(@"down", e.locationInWindow, e.modifierFlags, @""); }
+- (void)mouseDown:(NSEvent *)e { pointer(e.clickCount == 2 ? @"double" : @"down", e.locationInWindow, e.modifierFlags, @""); }
+- (void)rightMouseDown:(NSEvent *)e { pointer(@"right", e.locationInWindow, e.modifierFlags, @""); }
+- (void)applicationDidResignActive:(NSNotification *)note { [events addObject:@"blur"]; }
 - (void)mouseDragged:(NSEvent *)e { pointer(@"drag", e.locationInWindow, e.modifierFlags, @""); }
 - (void)mouseUp:(NSEvent *)e { pointer(@"up", e.locationInWindow, e.modifierFlags, @""); }
 - (void)magnifyWithEvent:(NSEvent *)e {
@@ -155,7 +161,7 @@ uint64_t mm_event(char *out, size_t cap) {
                     taken.modifierFlags != e.modifierFlags) [NSApp sendEvent:e];
                 e = taken;
             }
-            if (e.type == NSEventTypeKeyDown && e.window == window) key(e);
+            if ((e.type == NSEventTypeKeyDown || e.type == NSEventTypeKeyUp) && e.window == window) key(e);
             else if (e) [NSApp sendEvent:e];
             [NSApp updateWindows];
         }
@@ -302,10 +308,12 @@ uint64_t mm_dialog(uint64_t kind, const char *title, size_t n, const char *initi
             if ([panel runModal] != NSModalResponseOK) return 0;
             return output(panel.URL.path, out, cap);
         }
-        if (kind != 1 && kind != 2) return 0;
+        if (kind != 1 && kind != 2 && kind != 6) return 0;
         NSOpenPanel *panel = NSOpenPanel.openPanel;
         panel.title = message;
-        panel.canChooseDirectories = kind == 1;
+        panel.canChooseDirectories = kind == 1 || kind == 6;
+        panel.canChooseFiles = kind != 6;
+        panel.canCreateDirectories = kind == 6;
         panel.allowsMultipleSelection = kind == 1;
         if (value.isAbsolutePath) panel.directoryURL = [NSURL fileURLWithPath:value];
         if ([panel runModal] != NSModalResponseOK) return 0;

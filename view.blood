@@ -96,8 +96,9 @@ priv fn toolbar(e: Editor,mut hits: Vec<Hit>) needs { Desktop, Device } {
     button(mut hits,sx+390.0,54.0,28.0,"+","in",0,false)
     let name = if e.preview != 0 { "PREVIEW" } else { e.p.name.clone() }
     button(mut hits,sx+423.0,54.0,78.0,"Swap   B","swap",0,false)
-    label(sx+515.0,59.0,e.w-sx-745.0,if e.preview != 0 { MINT } else { DIM },name)
-    hit(mut hits,sx+515.0,54.0,e.w-sx-745.0,25.0,"name",0)
+    button(mut hits,sx+505.0,54.0,73.0,"Kit    K","kit",0,false)
+    label(sx+584.0,59.0,e.w-sx-813.0,if e.preview != 0 { MINT } else { DIM },name)
+    hit(mut hits,sx+584.0,54.0,e.w-sx-813.0,25.0,"name",0)
     label(e.w-224.0,59.0,220.0,if e.device { DIM } else { AMBER },if e.device { "CoreAudio • 48 kHz   ${Device.underruns()} underruns" } else { "No device • Space to retry" })
 }
 
@@ -229,6 +230,7 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
                 if slot < e.pool.bank.len() { clip_wave(e.pool.bank[slot],c,px,y+29.0,end-px,46.0,x,e.w,BG,false) }
             }
         }
+        draw_beat_lane(e,t,y,mut hits)
         y += 88.0
     }
     let playhead = e.x(e.now())
@@ -298,6 +300,7 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         label(16.0,y+79.0,600.0,DIM,"Or import a folder, audition a sample, then drag it from the library to a lane.")
         button(mut hits,16.0,y+110.0,144.0,"Import audio    ⌘ I","import",0,true)
     }
+    draw_beat_badge(e,mut hits)
     let msg = if e.drag.action == "slip" { e.status.clone() } else if e.drag.action == "pin" {
         let c = e.warp.draft
         let m = c.markers[e.warp.index]
@@ -326,7 +329,8 @@ pub fn draw(mut e: Editor) needs { Desktop, Device } {
     let hits: Vec<Hit> = []
     Desktop.begin()
     box(0.0,0.0,e.w,e.h,BG)
-    if e.swap.active { draw_swap(e,mut hits) }
+    if e.beat.active { draw_kit(e,mut hits) }
+    else if e.swap.active { draw_swap(e,mut hits) }
     else if e.chop.active { draw_chop(e,mut hits) }
     else {
         toolbar(e,mut hits)

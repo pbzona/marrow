@@ -9,6 +9,7 @@ pub struct Editor {
     pub transfer: Transfer = Transfer {}
     pub swap: Swap = Swap {}
     pub cues: CueView = CueView {}
+    pub beat: BeatSession = BeatSession {}
     pub chop: Chop = Chop {}
     pub p: Project, pub history: History = History {}, pub pool: Pool = Pool {}
     pub tr: Transport = Transport {}, pub parked: Transport = Transport {}, pub r: Plan = Plan {}, pub device: bool = false
@@ -139,6 +140,7 @@ priv fn Editor.audition(mut e: Editor,asset: u64,first: u64,end: u64,sync: bool)
 }
 
 pub fn Editor.pump(mut e: Editor) needs { Device, Media } {
+    if e.beat.active { e.pump_kit(); return }
     if e.chop.active { e.pump_chop(); return }
     if !e.tr.playing { return }
     e.tr.sync(Device.position())
@@ -162,7 +164,7 @@ pub fn Editor.mark(mut e: Editor) needs { std.sys.Clock } {
 pub fn Editor.commit(mut e: Editor,before: Project) needs { Device, Media, std.sys.Clock } {
     if std.json.encode(e.p) == std.json.encode(before) { return }
     if !e.p.valid() { e.p = before.clone(); e.status = "Edit outside permitted range"; return }
-    e.history.record(before)
+    record_change(mut e,before)
     e.mark()
     e.rebuild()
 }

@@ -121,7 +121,7 @@ priv fn kit_grid(e: Editor,mut hits: Vec<Hit>,left: f64,height: f64) needs { Des
         let level = 4.0+(h-9.0)*n.velocity.to_f64()/127.0
         Desktop.rect(px+1.0,y+h-4.0-level,w-5.0,level,tint,2.0)
         if n.shift != 0 {
-            let offset = (w-11.0)*(n.shift.to_f64()+120.0)/240.0
+            let offset = (w-11.0)*(n.shift.to_f64()+240.0)/480.0
             box(px+4.0+offset,y+h-8.0,2.0,4.0,BG)
         }
     }

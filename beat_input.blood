@@ -1,0 +1,141 @@
+namespace marrow
+
+priv fn cancel_gesture(mut e: Editor) needs { Device } {
+    if (std.mem.replace(mut e.beat.before,.None)) is .Some(p) {
+        e.p = move p
+        refresh_beat(mut e,false)
+    }
+    e.beat.gesture = Hit {}
+}
+
+priv fn begin_beat_drag(mut e: Editor,h: Hit,x: f64,y: f64,mods: u64) {
+    e.down_x = x
+    e.down_y = y
+    if h.action == "padIn" || h.action == "padOut" { e.down_x = x-h.x-h.w/2.0 }
+    e.beat.gesture = h.clone()
+    e.beat.changed = false
+    e.beat.before = .Some(e.p.clone())
+    if h.action == "cell" {
+        select_pad(mut e,h.id/64)
+        e.beat.step = h.id%64
+        let pat = e.p.patterns[e.beat.pattern]
+        let idx = pat.note_index(e.beat.pad,e.beat.step)
+        e.beat.existed = idx < pat.notes.len()
+        e.beat.original = if e.beat.existed { pat.notes[idx] } else { BeatNote { pad: e.beat.pad,step: e.beat.step } }
+        e.free_drag = mods & 1 != 0
+    }
+}
+
+priv fn grid_drag(mut e: Editor,x: f64,y: f64,release: bool) {
+    let n = e.beat.original
+    let dx = x-e.down_x
+    let dy = e.down_y-y
+    if std.f64.abs(dx) >= 3.0 || std.f64.abs(dy) >= 3.0 { e.beat.changed = true }
+    if e.beat.changed {
+        if e.free_drag { n.shift = std.num.clamp<i64>(n.shift+std.f64.round(dx*2.0).to_i64(),-240,240) }
+        else { n.velocity = std.num.clamp<i64>(n.velocity.to_i64()+std.f64.round(dy).to_i64(),1,127).to_u64() }
+    } else if !release || e.free_drag { return }
+    else if e.beat.existed {
+        let idx = e.p.patterns[e.beat.pattern].note_index(n.pad,n.step)
+        let _ = e.p.patterns[e.beat.pattern].notes.try_remove(idx)
+        return
+    }
+    put_note(mut e.p.patterns[e.beat.pattern],n)
+}
+
+priv fn beat_drag(mut e: Editor,x: f64,y: f64,release: bool) needs { Device, std.sys.Clock } {
+    let cmd = e.beat.gesture.action.clone()
+    if cmd == "cell" { grid_drag(mut e,x,y,release) }
+    else {
+        let length = pad_frames(e)
+        if length == 0 { cancel_gesture(mut e); return }
+        let px = if cmd == "kitWave" { x } else { x-e.down_x }
+        let at = e.beat.view.position(std.num.clamp((px-14.0)/(e.w-28.0),0.0,1.0),length)
+        let i = e.beat.pad
+        if cmd == "padIn" { e.p.kit.pads[i].first = std.num.min(at,e.p.kit.pads[i].end-1) }
+        if cmd == "padOut" { e.p.kit.pads[i].end = std.num.max(at,e.p.kit.pads[i].first+1) }
+        if cmd == "kitWave" && std.f64.abs(x-e.down_x) >= 3.0 {
+            let start = e.beat.view.position((e.down_x-14.0)/(e.w-28.0),length)
+            if start != at {
+                e.p.kit.pads[i].first = std.num.min(start,at)
+                e.p.kit.pads[i].end = std.num.max(start,at)
+            }
+        }
+    }
+    if release {
+        e.beat.gesture = Hit {}
+        if (std.mem.replace(mut e.beat.before,.None)) is .Some(before) { commit_beat(mut e,before,false) }
+    } else if e.beat.playing { refresh_beat(mut e,false) }
+}
+
+priv fn beat_key(mut e: Editor,key: str,mods: u64) needs { Device, Media, Desktop, Discovery, std.sys.Clock, std.sys.Fs } {
+    if mods & 2 != 0 {
+        if key == "z" || key == "s" {
+            stop_kit(mut e)
+            unseed(mut e)
+            dispatch(mut e,shortcut(key,mods),0)
+            seed_kit(mut e)
+            e.beat.view = Viewport {}
+            Device.reset(0)
+            refresh_beat(mut e,false)
+        } else if key == "d" { kit_action(mut e,"dup",0) }
+        return
+    }
+    if mods & 4 != 0 { return }
+    match key {
+        "escape" | "k" => leave_kit(mut e),
+        "space" => kit_action(mut e,"play",0),
+        "return" => stop_kit(mut e),
+        "m" => kit_action(mut e,"click",0),
+        "left" => kit_action(mut e,"prev",0),
+        "right" => kit_action(mut e,"next",0),
+        _ => if key.len() == 1 {
+            let index = KIT_KEYS.find(key) ?? 16
+            if index < 16 { trigger_pad(mut e,index) }
+        }
+    }
+}
+
+pub fn kit_event(mut e: Editor,parts: Vec<str>) needs { Device, Media, Desktop, Discovery, std.sys.Clock, std.sys.Fs } {
+    if parts[0] == "blur" || parts[0] == "resize" {
+        cancel_gesture(mut e)
+        if parts[0] == "blur" { stop_kit(mut e) }
+        return
+    }
+    if parts.len() == 3 && parts[0] == "release" {
+        if parts[1].len() == 1 { release_pad(mut e,KIT_KEYS.find(parts[1]) ?? 16) }
+        return
+    }
+    if parts.len() == 3 && parts[0] == "key" {
+        if e.beat.before.is_some() { if parts[1] == "escape" { cancel_gesture(mut e) }; return }
+        beat_key(mut e,parts[1],std.num.parse_u64(parts[2]) ?? 0)
+        return
+    }
+    if parts.len() < 4 { return }
+    let x = std.num.parse_f64(parts[1]) ?? 0.0
+    let y = std.num.parse_f64(parts[2]) ?? 0.0
+    let mods = std.num.parse_u64(parts[3]) ?? 0
+    if parts[0] == "up" && e.beat.mouse < 16 {
+        let i = e.beat.mouse
+        e.beat.mouse = 16
+        release_pad(mut e,i)
+    }
+    if e.beat.before.is_some() {
+        if parts[0] == "up" || parts[0] == "drag" { beat_drag(mut e,x,y,parts[0] == "up") }
+        return
+    }
+    if parts[0] != "down" && parts[0] != "right" { return }
+    let h = Hit {}
+    for t in e.hits { if x >= t.x && x < t.x+t.w && y >= t.y && y < t.y+t.h { h = t.clone() } }
+    if parts[0] == "right" {
+        if h.action == "cell" { select_pad(mut e,h.id/64); e.beat.step = h.id%64 }
+        return
+    }
+    match h.action {
+        "cell" | "padIn" | "padOut" | "kitWave" => begin_beat_drag(mut e,h,x,y,mods),
+        "pad" => { e.beat.mouse = h.id; trigger_pad(mut e,h.id) },
+        "row" => select_pad(mut e,h.id),
+        "" | "navigate" => (),
+        _ => kit_action(mut e,h.action,h.id)
+    }
+}

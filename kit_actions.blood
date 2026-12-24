@@ -1,0 +1,114 @@
+namespace marrow
+
+priv fn note_field(mut pat: Pattern,i: u64,step: u64,cmd: str) needs { Desktop } {
+    let idx = pat.note_index(i,step)
+    if idx == pat.notes.len() { return }
+    let n = pat.notes[idx]
+    if cmd == "velocity" { n.velocity = integer("Note velocity",n.velocity,1,127) }
+    if cmd == "shift" { n.shift = std.f64.round(number("Timing • ticks",n.shift.to_f64(),-240.0,240.0)).to_i64() }
+    if cmd == "gate" { n.gate = integer("Gate • ticks, 0 for full sample",n.gate,0,15360) }
+    pat.notes[idx] = n
+}
+
+priv fn pattern_change(mut e: Editor,cmd: str,id: u64) needs { Desktop } {
+    let i = e.beat.pattern
+    let n = e.p.patterns.len()
+    match cmd {
+        "new" => e.beat.pattern = new_pattern(mut e.p),
+        "dup" => e.beat.pattern = duplicate_pattern(mut e.p,i),
+        "prev" => e.beat.pattern = (i+n-1)%n,
+        "next" => e.beat.pattern = (i+1)%n,
+        "steps" => {
+            if id != 16 && id != 32 && id != 64 { return }
+            if (e.p.patterns[i].notes.any { note => note.step >= id }) && dialog(4,"Shorten pattern?","Steps beyond $id will be removed. Undo restores them.") != "yes" { return }
+            e.p.patterns[i].steps = id
+            let notes = e.p.patterns[i].notes.clone()
+            notes.retain { note => note.step < id }
+            e.p.patterns[i].notes = move notes
+        },
+        "clear" => e.p.patterns[i].notes.clear(),
+        _ => ()
+    }
+    e.beat.selected = 0
+    e.beat.step = 64
+    e.beat.page = 0
+}
+
+priv fn kit_action(mut e: Editor,cmd: str,id: u64) needs { Device, Media, Desktop, std.sys.Clock, std.sys.Fs } {
+    let index = e.beat.pattern
+    let pad = e.beat.pad
+    match cmd {
+        "exit" => { leave_kit(mut e); return },
+        "place" => {
+            if e.p.patterns[index].notes.is_empty() { e.status = "Add a step before placing a pattern"; return }
+            leave_kit(mut e)
+            place_pattern(mut e)
+            return
+        },
+        "play" | "record" => {
+            if !e.device { e.status = "No audio output"; return }
+            if cmd == "play" && e.beat.playing { stop_kit(mut e); return }
+            if !e.beat.playing {
+                stop_kit(mut e)
+                refresh_beat(mut e,false)
+                e.beat.playing = true
+            }
+            if cmd == "record" { e.beat.recording = !e.beat.recording }
+            e.pump_kit()
+            return
+        },
+        "click" => { e.beat.click = !e.beat.click; e.beat.cursor = Device.recue(); return },
+        "page" => { e.beat.page = id; e.beat.step = 64; return },
+        "quantize" => { e.beat.quantize = (e.beat.quantize+25)%125; return },
+        "beatWav" | "beatStems" | "beatMidi" => {
+            stop_kit(mut e)
+            let pat = e.p.patterns[index].clone()
+            beat_export(mut e,pat,cmd)
+            return
+        },
+        "kitLoad" | "kitSave" => {
+            stop_kit(mut e)
+            kit_file(mut e,cmd == "kitSave")
+            e.beat.view = Viewport {}
+            Device.reset(0)
+            refresh_beat(mut e,false)
+            return
+        },
+        _ => ()
+    }
+    let before = e.p.clone()
+    // Numeric panels block the application loop. Park the output before a
+    // dialog and resume at the same musical position, not elapsed wall time.
+    let was_playing = e.beat.playing
+    let at = e.beat.position
+    let interactive = cmd == "mutePad" || cmd == "soloPad" || cmd == "reverse" || cmd == "hold" || cmd == "assign" || cmd == "empty" || cmd == "clear" || cmd == "dup" || cmd == "new" || cmd == "prev" || cmd == "next"
+    if !interactive { stop_kit(mut e) }
+    match cmd {
+        "kitName" => e.p.kit.name = field("Kit name",e.p.kit.name),
+        "patName" => e.p.patterns[index].name = field("Pattern name",e.p.patterns[index].name),
+        "bpm" => {
+            e.p.bpm = number("Project BPM",e.p.bpm,20.0,400.0)
+            e.tr.tempo(before.bpm,e.p.bpm)
+            e.parked.tempo(before.bpm,e.p.bpm)
+        },
+        "swing" => e.p.patterns[index].swing = number("Sixteenth swing • %",e.p.patterns[index].swing,50.0,75.0),
+        "velocity" | "shift" | "gate" => note_field(mut e.p.patterns[index],pad,e.beat.step,cmd),
+        "new" | "dup" | "prev" | "next" | "steps" | "clear" => pattern_change(mut e,cmd,id),
+        "mutePad" => e.p.kit.pads[id].mute = !e.p.kit.pads[id].mute,
+        "soloPad" => e.p.kit.pads[id].solo = !e.p.kit.pads[id].solo,
+        "assign" => assign_selected(mut e),
+        "empty" => { e.p.kit.pads[pad] = Pad {}; e.beat.view = Viewport {} },
+        _ => {
+            let frames = pad_frames(e)
+            if frames > 0 { edit_pad(mut e.p.kit.pads[pad],cmd,frames) }
+            else { e.status = "Assign a sample to this pad first" }
+        }
+    }
+    if cmd == "assign" || cmd == "empty" || cmd == "mutePad" || cmd == "soloPad" { e.beat.live.clear(); e.beat.held.clear() }
+    if !interactive && was_playing {
+        e.beat.playing = true
+        Device.reset(frame(ticks(at,before.bpm,48000),e.p.bpm,48000))
+    }
+    commit_beat(mut e,before,false)
+    e.pump_kit()
+}

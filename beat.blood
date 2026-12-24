@@ -1,0 +1,142 @@
+namespace marrow
+
+priv const KIT_KEYS: str = "zxcvasdfqwer1234"
+
+pub struct BeatSession {
+    pub active: bool = false, pub playing: bool = false, pub recording: bool = false
+    pub pattern: u64 = 0, pub selected: u64 = 0, pub pad: u64 = 0, pub page: u64 = 0, pub step: u64 = 64
+    pub click: bool = false, pub clock: Chop = Chop {}
+    pub quantize: u64 = 100, pub view: Viewport = Viewport {}
+    pub position: u64 = 0, pub cursor: u64 = 0
+    pub playback: Plan = Plan {}, pub upcoming: Plan = Plan {}, pub boundary: u64 = 0
+    pub live: Vec<Voice> = [], pub held: Vec<HeldPad> = []
+    pub gesture: Hit = Hit {}, pub original: BeatNote = BeatNote { pad: 0,step: 0 }
+    pub existed: bool = false, pub changed: bool = false, pub before: Option<Project> = .None
+    pub mouse: u64 = 16, pub seeded: bool = false, pub empty_kit: bool = false
+}
+
+@derive(Copy)
+pub struct HeldPad { pub pad: u64, pub start: u64, pub step: u64 = 64, pub pattern: u64 = 0 }
+
+pub fn assign_hit(mut e: Editor,asset: u64,name: str) -> bool {
+    for a in e.p.assets {
+        if a.id != asset { continue }
+        let end = a.frames
+        e.p.ensure_kit()
+        for i in 0..16 {
+            if e.p.kit.pads[i].asset != 0 { continue }
+            e.p.kit.pads[i] = Pad { asset,name: name.clone(),end }
+            e.beat.pad = i
+            e.beat.view = Viewport {}
+            return true
+        }
+        break
+    }
+    false
+}
+
+priv fn seed_kit(mut e: Editor) {
+    e.beat.seeded = e.p.patterns.is_empty()
+    e.beat.empty_kit = e.p.kit.pads.is_empty()
+    e.p.ensure_kit()
+    e.beat.pattern = std.num.min(e.beat.pattern,e.p.patterns.len()-1)
+    e.beat.page = std.num.min(e.beat.page,e.p.patterns[e.beat.pattern].steps/16-1)
+}
+
+pub fn enter_kit(mut e: Editor) needs { Device, Media } {
+    if e.drag.action != "" || e.beat.active || e.chop.active || e.swap.active { return }
+    if e.preview != 0 { e.rebuild() }
+    if !e.device { e.device = Device.start() == 1 }
+    e.tr.sync(Device.position())
+    e.tr.pause()
+    e.selected.clear()
+    seed_kit(mut e)
+    e.beat.active = true
+    e.beat.view = Viewport {}
+    e.beat.step = 64
+    e.status = if e.device { "Tap a pad to play   ·   Click a step to toggle   ·   Drag vertically for velocity   ·   ⇧ drag for timing" } else { "No audio device • editing and export still available" }
+    e.hits.clear()
+    stop_kit(mut e)
+    refresh_beat(mut e,false)
+}
+
+priv fn stop_kit(mut e: Editor) needs { Device } {
+    e.beat.playing = false
+    e.beat.recording = false
+    e.beat.position = 0
+    e.beat.cursor = 0
+    e.beat.live.clear()
+    e.beat.held.clear()
+    e.beat.mouse = 16
+    e.beat.boundary = 0
+    e.beat.upcoming = Plan {}
+    Device.reset(0)
+}
+
+priv fn leave_kit(mut e: Editor) needs { Device, Media } {
+    stop_kit(mut e)
+    unseed(mut e)
+    e.beat.active = false
+    e.beat.playback = Plan {}
+    e.beat.before = .None
+    e.beat.gesture = Hit {}
+    e.hits.clear()
+    e.status = "Back in arrangement"
+    e.rebuild()
+}
+
+// The device counts monotonically in Kit mode. The grid wraps, but a live
+// one-shot can ring across the bar. A new take is heard live this cycle and
+// becomes part of the loop at the next boundary, not twice on the same hit.
+priv fn refresh_beat(mut e: Editor,next_cycle: bool) needs { Device } {
+    let pat = e.p.patterns[e.beat.pattern]
+    e.beat.clock.bpm = e.p.bpm
+    e.beat.clock.loop_mix.right = frame(pat.steps*240,e.p.bpm,48000)
+    if e.beat.clock.cue.is_empty() { e.beat.clock.cue = click_wave() }
+    let fresh_plan = pattern_plan(e.p,pat,e.pool.bank,16)
+    if fresh_plan.error != "" { e.status = fresh_plan.error.clone() }
+    if next_cycle && e.beat.playing && fresh_plan.length > 0 {
+        e.beat.boundary = (Device.position()/fresh_plan.length+1)*fresh_plan.length
+        e.beat.upcoming = move fresh_plan
+    } else {
+        e.beat.playback = move fresh_plan
+        e.beat.boundary = 0
+        e.beat.upcoming = Plan {}
+    }
+    e.beat.cursor = Device.recue()
+}
+
+pub fn BeatSession.mix(d: BeatSession,bank: Vec<Sample>,pos: u64,mut out: [f32]) {
+    if d.playing && d.playback.length > 0 {
+        let size = d.playback.length
+        let done: u64 = 0
+        while done < out.len()/2 {
+            let at = (pos+done)%size
+            let count = std.num.min(size-at,out.len()/2-done)
+            if d.boundary > 0 && pos+done >= d.boundary {
+                let _ = render(d.upcoming,bank,at,mut out[done*2..(done+count)*2])
+            } else { let _ = render(d.playback,bank,at,mut out[done*2..(done+count)*2]) }
+            done += count
+        }
+    } else { for x in mut out { x = 0.0 } }
+    if d.click && d.playing { add_click(d.clock,pos,mut out) }
+    for voice in d.live { add_voice(voice,bank,pos,mut out) }
+}
+
+pub fn Editor.pump_kit(mut e: Editor) needs { Device } {
+    if !e.device || (!e.beat.playing && e.beat.live.is_empty()) { return }
+    let now = Device.position()
+    if e.beat.boundary > 0 && now >= e.beat.boundary {
+        e.beat.playback = std.mem.replace(mut e.beat.upcoming,Plan {})
+        e.beat.boundary = 0
+    }
+    if e.beat.playing && e.beat.playback.length > 0 { e.beat.position = now%e.beat.playback.length }
+    e.beat.live.retain { v => v.stop > now }
+    if !e.beat.playing && e.beat.live.is_empty() { Device.reset(0); e.beat.cursor = 0; return }
+    for _ in 0..Device.room() {
+        let pos = e.beat.cursor
+        e.beat.mix(e.pool.bank,pos,mut e.block)
+        Device.submit(e.block,pos,0,0)
+        e.beat.cursor += e.block.len()/2
+    }
+}
