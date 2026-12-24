@@ -143,6 +143,11 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     assert event(mut e,"down\t48\t$row\t0")
     assert e.p.assets[0].cues[0].first == 24000 && e.p.assets[0].cues[0].end == 192000
     draw(mut e)
+    let source_bar = control(e,"overview",0)
+    let source_y = source_bar.y+8.0
+    assert event(mut e,"down\t$half\t$source_y\t0") && event(mut e,"up\t$half\t$source_y\t0")
+    assert e.cues.view.zoom == 8.0 && e.cues.view.pan == 0.4375 && !e.p.assets[0].anchored
+    tap(mut e,"navigate",3)
     let quarter = 14.0+(e.w-28.0)/4.0
     assert event(mut e,"pinch\t$half\t$wave_y\t0\t1")
     assert e.cues.view.zoom == 2.0 && e.offset == 0.0
@@ -188,6 +193,10 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     draw(mut e)
     assert event(mut e,"scroll\t600\t200\t0\t0\t120")
     assert e.swap.view.zoom == 2.0 && e.swap.row == 1
+    let compare_bar = control(e,"overview",0)
+    let jump_y = compare_bar.y+8.0
+    assert event(mut e,"down\t${compare_bar.x}\t$jump_y\t0") && event(mut e,"up\t${compare_bar.x}\t$jump_y\t0")
+    assert e.swap.view.pan == 0.0 && e.swap.view.zoom == 2.0 && e.swap.row == 1
     draw(mut e)
     assert event(mut e,"key\ttab\t0")
     assert e.swap.original && e.r.voices[0].regions[0].first == 24000
@@ -260,6 +269,10 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     assert event(mut e,"key\tz\t2")
     assert event(mut e,"scroll\t$center\t$y\t0\t0\t120")
     assert e.warp.view.zoom == 2.0 && e.warp.local(center,e.w,1920) == 960
+    let warp_bar = control(e,"overview",0)
+    let warp_y = warp_bar.y+8.0
+    assert event(mut e,"down\t14\t$warp_y\t0") && event(mut e,"up\t14\t$warp_y\t0")
+    assert e.warp.view.pan == 0.0 && e.p.clips[0].markers.len() == 1 && e.drag.action == ""
     let controls = e.bottom()+12.0
     assert event(mut e,"down\t170\t$controls\t0")
     assert e.warp.view.zoom == 1.0
@@ -322,6 +335,14 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     assert event(mut e,"down\t525\t98\t0")
     assert e.chop.view.zoom == 1.0 && e.chop.cuts[4] == 21250
     assert event(mut e,"down\t170\t98\t0")
+    draw(mut e)
+    let strip = control(e,"overview",0)
+    let strip_y = strip.y+7.0
+    assert event(mut e,"down\t$center\t$strip_y\t0")
+    assert e.chop.view.zoom == 8.0 && e.chop.view.position(0.5,40000) == 20000
+    assert event(mut e,"drag\t32\t151\t0") && event(mut e,"up\t32\t151\t0")
+    assert e.chop.view.pan == 0.0 && !e.chop.running && e.chop.dragging == 0
+    assert event(mut e,"key\t0\t0")
     draw(mut e)
     let divider = 32.0+(e.w-64.0)/8.0
     let shifted = divider+17.0

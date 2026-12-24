@@ -40,6 +40,12 @@ Install **FFmpeg** (`brew install ffmpeg`) for pitch-preserving stretch, indepen
 
 ## Sample a few seconds of a song
 
+**Jump around a long song:** Click or drag the narrow overview strip. Its mint window shows which part you're editing. Click halfway along to jump to the middle, or drag to the left edge to return to the start. The first click from a full view zooms in 8×; further jumps keep your zoom. It changes only the view, never the playhead, pads, trims or cuts.
+
+- **Arrangement:** Use **Start / All / End** beside the ruler. **All** fits the entire arrangement, including the loop range and repeated pattern blocks. The strip under the ruler shows all tracks.
+- **Waveforms:** **All** shows the full input. Shift-click **‹** or **›** to jump straight to the beginning or end. Source shows the whole recording; Warp, Chop, Kit and Swap show their respective inputs.
+- **Keyboard:** **0** fits the arrangement, or the waveform in Chop, Kit or Swap. **Home / End** (Fn-← / Fn-→ on compact Mac keyboards) jump to either edge in the same view.
+
 Point at a transient in **Source**, **Warp**, **Chop** or either **Swap** waveform. Pinch or scroll vertically to zoom there. Swipe horizontally or Shift-scroll to pan. The **‹ − All + ›** buttons pan half a screen, zoom out, reset the view, zoom in and pan right. Swap keeps A and B aligned. In the arrangement, pinch or ⌘-scroll to zoom and scroll to pan.
 
 - **Keep a sample:** Select the song in the library. Zoom in, then Shift-drag across the Source waveform in either direction to save a region. Click its chip to hear it, drag it to a track, or choose **Chop cue** to play just that region on pads.
@@ -103,6 +109,7 @@ Select a library recording or an arrangement clip and press **C** (or click **Ch
 | Space / Return or Esc | Play or pause / stop at cue, then stop again for zero |
 | Left / Right | Seek one snap unit, or one tick with snap off |
 | L / G / − or + | Loop / snap / zoom |
+| 0 / Home / End | Fit the whole timeline / jump to the beginning / jump to the end |
 | S / ⌘D / Delete | Split at playhead / duplicate / remove |
 | Shift-click / ⌘X, C, V | Toggle selection / cut, copy, paste at snapped playhead |
 | ⌘Z / ⇧⌘Z | Undo / redo, up to 64 edits |

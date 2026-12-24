@@ -43,6 +43,9 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     tap(mut e,"sliceKit",0)
     assert e.p.assets.len() == 4 && e.p.kit.pads[1].end == 48000
     assert event(mut e,"key\tk\t2") && e.beat.active && !e.chop.active
+    tap(mut e,"overview",0)
+    assert e.beat.view.zoom == 8.0 && e.p.kit.pads[1].first == 0 && e.p.kit.pads[1].end == 48000
+    assert event(mut e,"key\t0\t0") && e.beat.view.zoom == 1.0
     tap(mut e,"cell",0)
     tap(mut e,"cell",68)
     assert e.p.patterns[0].notes.len() == 2 && e.beat.playback.voices.len() == 2
@@ -86,6 +89,14 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     assert std.json.encode(e.p) == std.json.encode(saved)
     e.replace(move saved,project)
     assert e.r.error == "" && e.r.voices.len() == 4
+    tap(mut e,"timelineAll",0)
+    let map = control(e,"overview",1)
+    let mid = map.x+map.w*0.5
+    let line = map.y+6.0
+    let last = e.tr.position
+    assert event(mut e,"down\t$mid\t$line\t0") && e.offset > 0.0
+    assert event(mut e,"up\t${map.x}\t$line\t0") && e.offset == 0.0
+    assert e.tr.position == last && !e.dirty && e.drag.action == ""
     assert beat_write(e,e.p.patterns[0],"beatWav",std.path.join(root,"loop.wav"),{ _ => true }).starts_with("Exported")
     assert beat_write(e,e.p.patterns[0],"beatMidi",std.path.join(root,"loop.mid"),{ _ => true }).starts_with("Exported")
     assert beat_write(e,e.p.patterns[0],"beatStems",std.path.join(root,"stems"),{ _ => true }).starts_with("Exported 2")

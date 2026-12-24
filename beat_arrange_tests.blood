@@ -48,10 +48,10 @@ test "badge drop uses the preview, moving retains grab offset, shift bypasses sn
         let e = beat_editor()
         hit(mut e.hits,14.0,731.0,220.0,25.0,"beatBadge",5)
         assert beat_arrange_event(mut e,["down","30","740","0"])
-        assert beat_arrange_event(mut e,["drag","522","127","0"])
+        assert beat_arrange_event(mut e,["drag","522","145","0"])
         let .Some(dest) = beat_drop(e) else { assert false; return }
         assert dest.tick == 960 && dest.track == 1 && dest.pattern == 5 && e.p.blocks.is_empty()
-        assert beat_arrange_event(mut e,["up","522","127","0"])
+        assert beat_arrange_event(mut e,["up","522","145","0"])
         assert e.p.blocks[0].tick == dest.tick && e.beat.selected == 6 && e.p.valid()
         hit(mut e.hits,504.0,140.0,700.0,54.0,"beatBlock",6)
         assert beat_arrange_event(mut e,["down","544","150","0"])

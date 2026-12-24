@@ -1,0 +1,54 @@
+namespace marrow
+
+test "arrangement zoom fits a long recording and repeated pattern even while previewing a cue" {
+    let e = editor()
+    e.w = 1100.0
+    e.h = 680.0
+    e.p.assets.push(Asset { id: 5,rate: 48000,frames: 57600000,hash: "song",label: "song",path: "song.wav" })
+    e.p.clips.push(Clip { id: 6,asset: 5,track: 1,tick: 1920,end: 57600000 })
+    e.p.next = 7
+    e.preview = 5
+    e.r.length = 48000
+    let end: u64 = 1920+2400*960
+    assert e.extent() == end
+    e.timeline_jump(0.5)
+    assert e.offset > 0.0
+    for _ in 0..16 { e.magnify(900.0,0.5) }
+    assert e.offset == 0.0 && e.zoom < 1.0 && e.x(end) < e.w
+    e.p.ensure_kit()
+    e.p.blocks.push(BeatBlock { id: 8,pattern: 7,track: 3,tick: end,repeats: 32 })
+    e.fit_timeline()
+    assert e.extent() == end+32*3840 && std.f64.abs(e.x(e.extent())-1088.0) < 0.001
+    e.magnify(600.0,16.0)
+    e.timeline_jump(1.0)
+    assert std.f64.abs(e.x(e.extent())-1088.0) < 0.001
+    e.timeline_jump(0.0)
+    assert e.offset == 0.0
+}
+
+test "overview drag goes from the middle to the beginning without editing or losing sample zoom" {
+    let e = editor()
+    e.chop.active = true
+    e.chop.cuts = [0,12000,24000]
+    hit(mut e.hits,32.0,250.0,1000.0,16.0,"overview",0)
+    assert navigation(mut e,["down","532","258","0"])
+    assert e.chop.view.zoom == 8.0 && e.chop.view.position(0.5,24000) == 12000
+    assert navigation(mut e,["drag","10","115","0"])
+    assert navigation(mut e,["up","10","115","0"])
+    assert e.chop.view.pan == 0.0 && e.chop.view.zoom == 8.0
+    assert e.navigator.action == "" && e.chop.dragging == 0 && e.chop.cuts[1] == 12000
+    assert navigation(mut e,["key","end","0"]) && e.chop.view.pan == 0.875
+    assert navigation(mut e,["key","home","0"]) && e.chop.view.pan == 0.0
+    assert navigation(mut e,["key","0","0"]) && e.chop.view.zoom == 1.0
+    assert !e.dirty && e.offset == 0.0
+}
+
+test "zoomed overview jump clamps at both ends and retains the zoom" {
+    let v = Viewport { zoom: 131072.0 }
+    v.jump(0.5,true)
+    assert v.position(0.5,57600000) == 28800000
+    v.jump(1.0,true)
+    assert v.position(1.0,57600000) == 57600000
+    v.jump(0.0,true)
+    assert v.pan == 0.0 && v.zoom == 131072.0
+}
