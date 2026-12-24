@@ -214,21 +214,24 @@ void mm_wave(double x, double y, double h, uint64_t rgb, const float *ranges, si
     if (h <= 0 || count < 2) return;
     @autoreleasepool {
         CGContextRef ctx = drawing.CGContext;
-        CGContextSaveGState(ctx);
-        CGContextSetShouldAntialias(ctx, false);
         [color(rgb) setFill];
-        CGRect columns[256];
+        // Align edges to backing pixels to avoid blending every column boundary.
+        double scale = window.backingScaleFactor;
+        x = round(x * scale) / scale;
+        double center = (y + h * 0.5) * scale, amplitude = h * 0.5 * scale;
+        double last = round((y + fmax(0, h - 1)) * scale);
+        enum { batch = 256 };
+        CGRect columns[batch];
         for (size_t i = 0; i < count / 2;) {
-            size_t n = MIN(256, count / 2 - i);
+            size_t n = MIN(batch, count / 2 - i);
             for (size_t j = 0; j < n; j++, i++) {
                 double low = ranges[2 * i], high = ranges[2 * i + 1];
-                double top = fmin((1 - high) * h * 0.5, fmax(0, h - 1));
-                double height = fmax(1, (high - low) * h * 0.5);
-                columns[j] = CGRectMake(x + i, y + top, 1, height);
+                double top = fmin(last, round(center - high * amplitude));
+                double bottom = round(center - low * amplitude);
+                columns[j] = CGRectMake(x + i, top / scale, 1, fmax(1, (bottom - top) / scale));
             }
             CGContextFillRects(ctx, columns, n);
         }
-        CGContextRestoreGState(ctx);
     }
 }
 
