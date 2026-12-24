@@ -84,7 +84,7 @@ pub fn begin_pin(mut e: Editor,id: u64,x: f64,mods: u64) needs { Device, Media, 
             if index < c.markers.len() {
                 let before = e.p.clone()
                 let _ = e.p.clips[k].markers.try_remove(index)
-                e.commit(before)
+                commit_pin(mut e,before)
             }
             return
         }
@@ -106,7 +106,12 @@ pub fn move_pin(mut e: Editor,x: f64,mods: u64) {
     if !e.warp.moved && std.f64.abs(x-e.down_x) < 3.0 { return }
     e.warp.moved = true
     let t = e.warp.local(x-e.warp.offset,e.w,e.warp.draft.target)
-    let grid = if mods & 1 == 0 { e.grid } else { 0 }
+    // A beat can be several screens away when correcting vocal timing.
+    // Only attract the pointer to a grid line within ten screen points.
+    let at = e.warp.draft.tick+t
+    let line = snap(at,e.grid)
+    let distance = std.f64.abs(line.to_f64()-at.to_f64())*(e.w-28.0)*e.warp.zoom/e.warp.draft.target.to_f64()
+    let grid = if mods & 1 == 0 && distance <= 10.0 { e.grid } else { 0 }
     e.warp.draft.slide(e.warp.index,t,grid)
     audition_pin(mut e,false)
 }
@@ -115,19 +120,26 @@ pub fn finish_pin(mut e: Editor,accept: bool) needs { Device, Media, std.sys.Clo
     let draft = std.mem.replace(mut e.warp.draft,Clip { id: 0, asset: 0, track: 0, tick: 0, end: 1 })
     e.drag = Hit {}
     if !accept {
-        e.r = plan(e.p,e.pool.bank,e.p.looping)
-        e.flush()
+        if !draft.preserve { e.publish(); e.flush() }
         e.status = "Warp cancelled"
         return
     }
     for i in 0..e.p.clips.len() {
         if e.p.clips[i].id != draft.id { continue }
+        if std.json.encode(e.p.clips[i]) == std.json.encode(draft) { return }
         let before = e.p.clone()
         e.p.clips[i] = move draft
-        let playing = e.tr.playing
-        e.commit(before)
-        if playing && !e.tr.playing && !e.pool.jobs.is_empty() { e.resume_warp = true }
-        e.status = "Warp saved to clip • ⌥ click a pin to remove it"
+        commit_pin(mut e,before)
         return
     }
+}
+
+priv fn commit_pin(mut e: Editor,before: Project) needs { Device, Media, std.sys.Clock } {
+    e.history.record(before)
+    e.mark()
+    e.pool.error = ""
+    e.pool.prepare(e.p,true)
+    e.pending_warp = e.tr.playing
+    e.publish()
+    e.status = "Warp applied • ⌥ click a pin to remove it"
 }

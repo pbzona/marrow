@@ -17,16 +17,15 @@ priv fn shortcut(key: str,mods: u64) -> str {
 pub fn dispatch(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
     if cmd == "" { return }
     e.pool.error = ""
-    if cmd == "stop" || cmd == "play" || cmd == "cancel" || cmd == "preview" || cmd == "listen" || cmd == "export" || cmd == "range" { e.resume_warp = false }
     match cmd {
         "warp" => if e.focus() != 0 { e.warp.source = !e.warp.source },
         "overview" => { let focus = e.focus(); e.warp.fit(focus) },
         "closer" => e.warp.scroll(0.5,2.0,0.0),
         "wider" => e.warp.scroll(0.5,0.5,0.0),
         "play" => e.play(),
-        "stop" => { if e.preview != 0 { e.rebuild(); e.status = "Returned to arrangement" } else { e.tr.stop(); e.flush() } },
+        "stop" => { if e.preview != 0 { e.rebuild(); e.status = "Returned to arrangement" } else { e.tr.stop(); if e.pending_warp { e.publish() }; e.flush() } },
         "preview" | "listen" => e.listen(cmd == "listen"),
-        "cancel" => e.pool.cancel(),
+        "cancel" => { e.pool.cancel(); e.publish() },
         "retry" => e.rebuild(),
         "snap" => e.grid = match e.grid { 960 => 480, 480 => 240, 240 => 0, 0 => 3840, _ => 960 },
         "in" | "out" => {

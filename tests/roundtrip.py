@@ -96,6 +96,28 @@ class RoundTrip(unittest.TestCase):
         self.cli("render", self.project, self.output, error=message)
         self.assertFalse(self.output.exists())
 
+    def test_warped_ramp_at_pin_and_block_boundaries(self):
+        # Source 1..2501 over 5000 output frames, pinned 1000 source
+        # frames in at output 3000. Both sides use absolute source phase.
+        self.doc["clips"] = self.doc["clips"][:1]
+        self.doc["clips"][0].update(target=200, markers=[dict(source=1001, tick=120)])
+        self.save()
+        expected = [(0, 0)] * 50
+        for i in range(5000):
+            source = i / 3 if i < 3000 else 1000 + (i - 3000) * 0.75
+            value = round(-5000 + min(source, 2499) * 4)
+            expected.append((value, value))
+        self.check_mix(expected)
+        self.check_mix(expected[275:4850], "--loop")
+
+    def test_invalid_pins_are_not_rendered(self):
+        clip = self.doc["clips"][0]
+        for pins in [[(1, 2)], [(2, 0)], [(2501, 20)], [(1001, 200)],
+                     [(1001, 70), (900, 80)], [(1001, 70), (1002, 70)]]:
+            clip.update(target=200, markers=[dict(source=f, tick=t) for f, t in pins])
+            self.save()
+            self.reject_render("Invalid or unreadable project")
+
     def test_missing_audio(self):
         self.mono.unlink()
         self.reject_render("Missing or unsupported")

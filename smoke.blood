@@ -120,6 +120,25 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     assert e.r.voices[0].regions.len() == 2
     e.selected = [id]
     e.asset = e.p.clips[0].asset
+    draw(mut e)
+    // Preserve gestures keep the previous plan alive while two adjacent
+    // transforms run. Do not publish the first half of a new map.
+    dispatch(mut e,"play",0)
+    e.pump()
+    assert event(mut e,"down\t$center\t$y\t0")
+    assert event(mut e,"drag\t$px\t$y\t0")
+    assert e.warp.draft.markers[0].tick == 400 && e.pool.jobs.is_empty()
+    assert event(mut e,"up\t$px\t$y\t0")
+    assert e.pending_warp && e.tr.playing && e.pool.jobs.len() == 2
+    let waiting = std.sys.Clock.now()
+    while e.pending_warp && std.sys.Clock.now()-waiting < 10000000000 {
+        assert e.tr.playing && e.r.voices[0].regions[0].stop == 68000
+        e.pump()
+        if e.pool.update(mut e.p) { e.publish() }
+        std.sys.Clock.sleep(std.time.millis(2))
+    }
+    assert e.tr.playing && !e.pending_warp && e.r.voices[0].regions[0].stop == 58000
+    dispatch(mut e,"stop",0)
     e.tr.seek(96000)
     assert (bounce(e.r,e.pool.bank,std.path.join(root,"mix.wav"),{ _ => true }) ?? "error") == ""
     dispatch(mut e,"loop",0)

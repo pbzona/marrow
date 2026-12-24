@@ -14,7 +14,7 @@ pub struct Editor {
     pub grid: u64 = 960, pub zoom: f64 = 52.0, pub offset: f64 = 0.0, pub top: u64 = 0
     pub tab: u64 = 0, pub query: str = "", pub search: Search = Search {}, pub term: str = "", pub skip: u64 = 0
     pub collapsed: bool = false, pub drag: Hit = Hit {}, pub dx: f64 = 0.0, pub down_x: f64 = 0.0, pub down_y: f64 = 0.0, pub mx: f64 = 0.0, pub my: f64 = 0.0
-    pub warp: WarpView = WarpView {}, pub resume_warp: bool = false
+    pub warp: WarpView = WarpView {}, pub pending_warp: bool = false
     pub hits: Vec<Hit> = [], pub w: f64 = 0.0, pub h: f64 = 0.0
 }
 
@@ -43,17 +43,29 @@ pub fn Editor.flush(mut e: Editor) needs { Device } {
 }
 
 pub fn Editor.rebuild(mut e: Editor) needs { Device, Media } {
-    e.resume_warp = false
+    e.pending_warp = false
     if e.preview != 0 { e.tr = e.parked; e.tr.pause() }
     e.preview = 0
     e.pool.prepare(e.p,true)
+    e.pool.retire()
     e.r = plan(e.p,e.pool.bank,e.p.looping)
     if e.r.error != "" || e.r.length == 0 { e.tr.pause() }
     e.flush()
 }
 
+// The old timing remains audible until all required regions are ready.
+// Export always builds from the new document and refuses missing regions.
+pub fn Editor.publish(mut e: Editor) needs { Device } {
+    if e.preview != 0 { return }
+    if e.pending_warp && e.tr.playing && e.pool.error == "" && (e.pool.jobs.any { j => j.kind == 0 }) { return }
+    e.pending_warp = false
+    e.pool.retire()
+    e.r = plan(e.p,e.pool.bank,e.p.looping)
+    if e.r.error != "" && e.tr.playing { e.tr.pause(); e.flush() }
+}
+
 pub fn Editor.play(mut e: Editor) needs { Device, Media } {
-    if e.tr.playing { e.tr.pause() }
+    if e.tr.playing { e.tr.pause(); if e.pending_warp { e.publish() } }
     else {
         if !e.device { e.device = Device.start() == 1 }
         if !e.device { e.tr.fail_device(); e.status = "Cannot open CoreAudio output"; return }
@@ -78,6 +90,7 @@ pub fn Editor.listen(mut e: Editor,sync: bool) needs { Device } {
         p.clips.push(Clip { id: p.next+1, asset: a.id, track: p.next, tick: at, first, end: a.frames, target })
         if e.preview == 0 { e.parked = e.tr }
         e.r = plan(p,e.pool.bank,sync)
+        e.pending_warp = false
         e.preview = a.id
         e.tr.seek(e.r.left)
         e.tr.play(e.device && e.r.error == "" && e.r.length > 0)

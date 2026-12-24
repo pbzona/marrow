@@ -313,7 +313,7 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         let t = c.tick+m.tick
         let timing = if c.preserve { "Preserve on release" } else { "Rate • live" }
         "Source frame ${m.source}    →    ${t/3840+1}.${t/960%4+1} + ${t%960} ticks      $timing     •     ⇧ free    Esc cancel"
-    } else if e.pool.error != "" { e.pool.error.clone() } else if e.r.error != "" { e.r.error.clone() } else { e.status.clone() }
+    } else if e.pending_warp { "Preserving pitch • playing previous timing until ready" } else if e.pool.error != "" { e.pool.error.clone() } else if e.r.error != "" { e.r.error.clone() } else { e.status.clone() }
     label(14.0,e.h-25.0,e.w-253.0,if e.pool.error != "" || e.r.error != "" { AMBER } else { DIM },msg)
     if !e.pool.jobs.is_empty() { button(mut hits,e.w-232.0,e.h-30.0,220.0,"Processing ${e.pool.jobs.len()} • Cancel all","cancel",0,false) }
 }
