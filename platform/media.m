@@ -290,7 +290,14 @@ static BOOL run(MMediaJob *job, NSString *name, NSArray *args, BOOL (^feed)(int)
     task.arguments = args;
     NSMutableDictionary *environment = [NSProcessInfo.processInfo.environment mutableCopy];
     [environment removeObjectForKey:@"YOUTUBE_API_KEY"];
-    task.environment = environment;
+    if ([name isEqual:@"yt-dlp"]) {
+        // Do not pass API credentials, browser settings or unrelated secrets.
+        NSMutableDictionary *minimal = [NSMutableDictionary dictionary];
+        for (NSString *key in @[@"PATH", @"HOME", @"TMPDIR", @"LANG"]) {
+            if (environment[key]) minimal[key] = environment[key];
+        }
+        task.environment = minimal;
+    } else task.environment = environment;
     NSPipe *pipe = feed ? [NSPipe pipe] : nil;
     // A cancelled or failed ffmpeg can close stdin during a write. Suppress
     // SIGPIPE on this descriptor alone, leaving the host's signal policy intact.
@@ -437,38 +444,44 @@ static NSString *process(MMediaJob *job, NSString *path, NSString *hash, uint64_
 }
 
 static NSMutableDictionary<NSNumber *, MMediaJob *> *jobs;
-static dispatch_queue_t worker;
+static dispatch_queue_t worker, downloads;
 static uint64_t nextJob;
+
+typedef NSString *(^MediaWork)(MMediaJob *, NSString **);
+static uint64_t enqueue(BOOL network, MediaWork work) {
+    MMediaJob *job = [MMediaJob new];
+    uint64_t token;
+    @synchronized (MMediaJob.class) {
+        if (!jobs) {
+            jobs = [NSMutableDictionary dictionary];
+            worker = dispatch_queue_create("marrow.media", DISPATCH_QUEUE_SERIAL);
+            downloads = dispatch_queue_create("marrow.downloads", DISPATCH_QUEUE_SERIAL);
+        }
+        token = ++nextJob;
+        jobs[@(token)] = job;
+    }
+    dispatch_async(network ? downloads : worker, ^{ @autoreleasepool {
+        if (job.cancelled) return;
+        NSString *error = @"Media processing failed";
+        NSString *result = work(job, &error);
+        @synchronized (MMediaJob.class) {
+            if (!job.cancelled) {
+                job.failed = !result;
+                job.result = result ?: error;
+            }
+        }
+    }});
+    return token;
+}
 
 uint64_t mm_job(const char *path, size_t n, const char *hash, size_t hn, uint64_t first, uint64_t end,
                 uint64_t targetFrames, double pitch, uint64_t kind) {
     @autoreleasepool {
         NSString *source = localPath(path, n), *expected = string(hash, hn);
-        MMediaJob *job = [MMediaJob new];
-        uint64_t token;
-        @synchronized (MMediaJob.class) {
-            if (!jobs) {
-                jobs = [NSMutableDictionary dictionary];
-                worker = dispatch_queue_create("marrow.media", DISPATCH_QUEUE_SERIAL);
-            }
-            token = ++nextJob;
-            jobs[@(token)] = job;
-        }
-        dispatch_async(worker, ^{ @autoreleasepool {
-            if (job.cancelled) return;
-            NSString *error = @"Media processing failed";
-            NSString *result = nil;
-            if (source && (!hn || expected)) {
-                result = process(job, source, expected, first, end, targetFrames, pitch, kind, &error);
-            } else error = @"Invalid path or hash";
-            @synchronized (MMediaJob.class) {
-                if (!job.cancelled) {
-                    job.failed = !result;
-                    job.result = result ?: error;
-                }
-            }
-        }});
-        return token;
+        return enqueue(NO, ^NSString *(MMediaJob *job, NSString **error) {
+            if (!source || (hn && !expected)) { *error = @"Invalid path or hash"; return nil; }
+            return process(job, source, expected, first, end, targetFrames, pitch, kind, error);
+        });
     }
 }
 
@@ -499,5 +512,94 @@ void mm_cancel(uint64_t token) {
             [jobs removeObjectForKey:@(token)];
         }
         if (task.running) [task terminate];
+    }
+}
+
+// Keep completed recordings outside the disposable analysis cache. Only
+// publish a directory once its audio and small metadata record both validate.
+static NSString *recording(NSString *folder, NSString *format, NSString *video, NSString **error) {
+    NSString *path = [folder stringByAppendingPathComponent:[@"audio." stringByAppendingString:format]];
+    AVAudioFile *file = audio(path);
+    if (!file || file.length <= 0 || file.processingFormat.channelCount > 2) {
+        *error = @"No importable audio. Check that this is a public, non-live video under 20 minutes.";
+        return nil;
+    }
+    if ((uint64_t)file.length > maxFrames) { *error = @"Recording exceeds Marrow’s memory limit"; return nil; }
+    NSString *info = [folder stringByAppendingPathComponent:@"metadata.json"];
+    *error = @"Invalid YouTube metadata";
+    if ([files() attributesOfItemAtPath:info error:nil].fileSize > 16384) return nil;
+    NSData *data = [NSData dataWithContentsOfFile:info];
+    NSDictionary *metadata = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if (![metadata isKindOfClass:NSDictionary.class] || ![metadata[@"id"] isEqual:video]) return nil;
+    NSString *title = metadata[@"title"], *artist = metadata[@"channel"];
+    if (![artist isKindOfClass:NSString.class]) artist = metadata[@"uploader"];
+    NSDictionary *result = @{@"path":path,
+                             @"title":[title isKindOfClass:NSString.class] ? title : video,
+                             @"creator":[artist isKindOfClass:NSString.class] ? artist : @""};
+    NSData *json = [NSJSONSerialization dataWithJSONObject:result options:0 error:nil];
+    if (json.length > 8192) return nil;
+    return [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
+}
+
+static NSString *downloadAudio(MMediaJob *job, NSString *video, uint64_t preset, NSString *root, NSString **error) {
+    NSArray *formats = @[@"wav", @"flac", @"m4a", @"mp3", @"mp3"];
+    NSCharacterSet *alphabet = [NSCharacterSet characterSetWithCharactersInString:
+        @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"];
+    if (video.length != 11 || [video rangeOfCharacterFromSet:alphabet.invertedSet].location != NSNotFound || preset >= formats.count) {
+        *error = @"Invalid YouTube video or audio preset";
+        return nil;
+    }
+    NSString *format = formats[preset];
+    NSString *dest = [root stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%llu",video,preset]];
+    if ([files() fileExistsAtPath:dest]) return recording(dest,format,video,error);
+    NSString *ffmpeg = executable(@"ffmpeg");
+    if (!executable(@"yt-dlp") || !ffmpeg || !executable(@"ffprobe")) {
+        *error = @"Install yt-dlp and FFmpeg: brew install yt-dlp ffmpeg";
+        return nil;
+    }
+    NSString *stage = [root stringByAppendingPathComponent:[@".import-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    if (![files() createDirectoryAtPath:stage withIntermediateDirectories:YES attributes:nil error:nil]) {
+        *error = @"Cannot create the Marrow download directory in Music";
+        return nil;
+    }
+    @try {
+        // Ignore local plugins/config (especially exec hooks, credentials and
+        // custom output paths). Only a canonical single-video URL reaches the tool.
+        NSArray *args = @[@"--ignore-config", @"--no-plugin-dirs", @"--no-remote-components",
+                          @"--no-cookies", @"--no-cookies-from-browser", @"--no-cache-dir",
+                          @"--no-playlist", @"--no-overwrites", @"--no-progress", @"--no-simulate",
+                          @"--socket-timeout", @"20", @"--retries", @"2", @"--max-filesize", @"128M",
+                          @"--match-filters", @"availability=public & !is_live & !has_drm & duration<=1200",
+                          @"--ffmpeg-location", ffmpeg.stringByDeletingLastPathComponent,
+                          @"-f", preset == 2 ? @"bestaudio[ext=m4a]/bestaudio" : @"bestaudio",
+                          @"-x", @"--audio-format", format, @"--audio-quality", preset == 4 ? @"192K" : @"320K",
+                          @"--paths", stage, @"-o", @"audio.%(ext)s",
+                          @"--print-to-file", @"after_move:%(.{id,title,channel,uploader})j",
+                          [stage stringByAppendingPathComponent:@"metadata.json"],
+                          @"--", [@"https://www.youtube.com/watch?v=" stringByAppendingString:video]];
+        if (!run(job,@"yt-dlp",args,nil,error)) {
+            *error = @"yt-dlp failed. Check availability, your connection, and yt-dlp updates.";
+            return nil;
+        }
+        if (job.cancelled || !recording(stage,format,video,error)) return nil;
+        if (![files() moveItemAtPath:stage toPath:dest error:nil]) {
+            *error = @"Could not save recording in Music/Marrow/YouTube";
+            return nil;
+        }
+        return recording(dest,format,video,error);
+    } @finally {
+        [files() removeItemAtPath:stage error:nil];
+    }
+}
+
+uint64_t mm_download(const char *video, size_t n, uint64_t preset) {
+    @autoreleasepool {
+        NSString *source = string(video,n);
+        NSString *music = [files() URLsForDirectory:NSMusicDirectory inDomains:NSUserDomainMask].firstObject.path;
+        NSString *root = [music stringByAppendingPathComponent:@"Marrow/YouTube"];
+        if (!root || !source) return 0;
+        return enqueue(YES, ^NSString *(MMediaJob *job, NSString **error) {
+            return downloadAudio(job,source,preset,root,error);
+        });
     }
 }
