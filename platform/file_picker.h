@@ -11,6 +11,21 @@ static BOOL MMValidName(NSString *name) {
     return MMValidPath(name) && ![name containsString:@"/"] && ![name isEqual:@"."] && ![name isEqual:@".."];
 }
 
+// Keep the whole kit extension after the copy number, including for dotted kit names.
+static NSString *MMFreshKitName(NSString *directory, NSString *name) {
+    if (!MMValidName(name)) return name;
+    NSString *suffix = @".marrow.kit.json";
+    NSString *base = [name hasSuffix:suffix] ? [name substringToIndex:name.length - suffix.length] : name.stringByDeletingPathExtension;
+    suffix = [name substringFromIndex:base.length];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *candidate = name;
+    for (NSUInteger n = 2; ; n++) {
+        NSString *path = [directory stringByAppendingPathComponent:candidate];
+        if (![fm fileExistsAtPath:path] && ![fm destinationOfSymbolicLinkAtPath:path error:nil]) return candidate;
+        candidate = [NSString stringWithFormat:@"%@ %lu%@", base, (unsigned long)n, suffix];
+    }
+}
+
 static NSString *const MMLastDirectory = @"MarrowLastDirectory";
 
 enum { MMCreateFolder = 101, MMConfirmOverwrite };
@@ -18,6 +33,7 @@ enum { MMCreateFolder = 101, MMConfirmOverwrite };
 @interface MMFilePicker : NSObject <NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate> {
     uint64_t kind;
     NSString *directory, *result;
+    NSString *kitName, *suggestion;
     NSView *card;
     NSArray<NSString *> *places;
     NSMutableArray<NSString *> *history;
@@ -59,6 +75,11 @@ enum { MMCreateFolder = 101, MMConfirmOverwrite };
     }
     if (directory && ![directory isEqual:path]) [history addObject:directory];
     directory = path;
+    // Recompute from the original on navigation, but don't undo an explicit name.
+    if (kitName && (!suggestion || [filename.stringValue isEqual:suggestion])) {
+        suggestion = MMFreshKitName(directory, kitName);
+        filename.stringValue = suggestion;
+    }
     location.stringValue = directory;
     back.enabled = history.count > 0;
     up.enabled = ![directory isEqual:@"/"];
@@ -322,7 +343,8 @@ enum { MMCreateFolder = 101, MMConfirmOverwrite };
 }
 
 - (NSString *)run:(NSWindow *)host kind:(uint64_t)mode title:(NSString *)title value:(NSString *)value defaults:(NSUserDefaults *)defaults {
-    kind = mode;
+    kind = mode == 8 ? 3 : mode;
+    if (mode == 8) kitName = value.lastPathComponent ?: @"";
     history = [NSMutableArray new];
     [self build:title];
     NSString *last = [defaults stringForKey:MMLastDirectory];
@@ -333,13 +355,16 @@ enum { MMCreateFolder = 101, MMConfirmOverwrite };
         [self browse:folder ? value : value.stringByDeletingLastPathComponent];
     }
     if (!directory && ![self browse:NSHomeDirectory()]) return nil;
-    if (kind == 3) filename.stringValue = value.lastPathComponent ?: @"";
+    if (mode == 3) filename.stringValue = value.lastPathComponent ?: @"";
     // Run secondary prompts sequentially, never two modal loops on the same window.
     for (;;) {
         NSModalResponse response = MMRunOverlay(host, card, filename ?: (NSView *)table);
         if (response == MMCreateFolder) [self createFolder:host];
         else if (response == MMConfirmOverwrite) {
-            if (MMPrompt(host, @"Replace existing file?", result, nil, nil, @"Replace", @"Cancel", nil) == MMPrimary)
+            if (mode == 8) {
+                if (MMPrompt(host, @"Replace existing kit preset?", result, nil, nil, @"Cancel", @"Replace", nil) == MMSecondary)
+                    break;
+            } else if (MMPrompt(host, @"Replace existing file?", result, nil, nil, @"Replace", @"Cancel", nil) == MMPrimary)
                 break;
         } else if (response == NSModalResponseOK && result.length) break;
         else return nil;
@@ -353,6 +378,6 @@ enum { MMCreateFolder = 101, MMConfirmOverwrite };
 @end
 
 static NSString *MMChooseFile(NSWindow *window, uint64_t kind, NSString *title, NSString *value) {
-    if (!window || (kind != 1 && kind != 2 && kind != 3 && kind != 6)) return nil;
+    if (!window || (kind != 1 && kind != 2 && kind != 3 && kind != 6 && kind != 8)) return nil;
     return [[MMFilePicker new] run:window kind:kind title:title value:value defaults:NSUserDefaults.standardUserDefaults];
 }

@@ -1,0 +1,65 @@
+namespace marrow
+
+// A button gets one short accent. Only actions whose result is elsewhere
+// get a receipt. Nothing intercepts input or keeps the redraw loop running.
+pub struct Feedback {
+    pub button: Hit = Hit {}, pub pressed_until: u64 = 0
+    pub message: str = "", pub until: u64 = 0, pub kit_pad: u64 = 0
+}
+
+pub fn Editor.notice(mut e: Editor,message: str) needs { std.sys.Clock } {
+    e.feedback.message = message.clone()
+    e.feedback.until = std.sys.Clock.now()+1800000000
+    e.feedback.kit_pad = 0
+}
+
+pub fn Editor.pad_notice(mut e: Editor) needs { std.sys.Clock } {
+    let number = e.beat.pad+1
+    e.notice("Added to pad $number   ·   ${e.p.kit.name}")
+    e.feedback.kit_pad = number
+}
+
+pub fn Feedback.expire(mut f: Feedback,now: u64) -> bool {
+    let changed = false
+    if f.pressed_until != 0 && now >= f.pressed_until {
+        f.pressed_until = 0
+        f.button = Hit {}
+        changed = true
+    }
+    if f.until != 0 && now >= f.until {
+        f.until = 0
+        f.message = ""
+        f.kit_pad = 0
+        changed = true
+    }
+    changed
+}
+
+priv fn button_press(mut e: Editor,parts: Vec<str>) needs { std.sys.Clock } {
+    if parts[0] == "down" || parts[0] == "right" || parts[0] == "double" || parts[0] == "key" {
+        e.feedback = Feedback {}
+    }
+    if parts.len() != 4 || parts[0] != "down" { return }
+    let x = std.num.parse_f64(parts[1]) ?? 0.0
+    let y = std.num.parse_f64(parts[2]) ?? 0.0
+    let h = timeline_hit(e,x,y,0,false)
+    if !h.button { return }
+    e.feedback.button = move h
+    e.feedback.pressed_until = std.sys.Clock.now()+160000000
+}
+
+priv fn draw_feedback(e: Editor,hits: Vec<Hit>) needs { Desktop } {
+    let f = e.feedback
+    if f.pressed_until != 0 {
+        let h = f.button
+        if (hits.any { t => t.button && t.action == h.action && t.id == h.id && t.x == h.x && t.y == h.y }) {
+            box(h.x+4.0,h.y+h.h-3.0,h.w-8.0,2.0,SCARLET)
+        }
+    }
+    if f.message == "" || e.chop.menu || e.beat.picker.open || e.swap.active { return }
+    if !e.beat.active && !e.chop.active && (e.r.error != "" || e.pool.error != "") { return }
+    let y = if e.chop.active { 48.0 } else { e.h-32.0 }
+    let x = if e.chop.active { e.w-653.0 } else { 10.0 }
+    Desktop.rect(x,y,390.0,if e.chop.active { 22.0 } else { 29.0 },WINE,5.0)
+    label(x+9.0,y+if e.chop.active { 3.0 } else { 6.0 },370.0,FG,f.message)
+}

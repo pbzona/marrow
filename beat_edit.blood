@@ -28,6 +28,10 @@ priv fn commit_beat(mut e: Editor,before: Project,take: bool) needs { Device, st
         e.status = "Edit exceeds pattern or project limits"
         e.beat.pattern = std.num.min(e.beat.pattern,e.p.patterns.len()-1)
     } else if std.json.encode(before) != std.json.encode(e.p) {
+        let i = e.beat.pad
+        if !take && i < before.kit.pads.len() && i < e.p.kit.pads.len() && std.json.encode(before.kit.pads[i]) != std.json.encode(e.p.kit.pads[i]) {
+            refresh_pad_voices(mut e,i)
+        }
         record_change(mut e,before)
         e.mark()
     }

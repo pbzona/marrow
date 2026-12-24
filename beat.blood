@@ -4,6 +4,7 @@ priv const KIT_KEYS: str = "zxcvasdfqwer1234"
 
 pub struct BeatSession {
     pub picker: ChopPicker = ChopPicker {}
+    pub editing_sample: bool = false
     pub chop_asset: u64 = 0, pub chop_focus: u64 = 0, pub chop_cue: u64 = 0
     pub active: bool = false, pub playing: bool = false, pub recording: bool = false
     pub pattern: u64 = 0, pub selected: u64 = 0, pub pad: u64 = 0, pub page: u64 = 0, pub step: u64 = 64
@@ -99,6 +100,7 @@ priv fn leave_kit(mut e: Editor) needs { Device, Media } {
     stop_kit(mut e)
     unseed(mut e)
     e.beat.active = false
+    e.beat.editing_sample = false
     e.beat.playback = Plan {}
     e.beat.before = .None
     e.beat.gesture = Hit {}

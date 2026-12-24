@@ -71,7 +71,7 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     Desktop.text(32.0,22.0,110.0,19.0,SCARLET,"CHOP")
     Desktop.text(119.0,23.0,e.w-846.0,16.0,FG,d.name)
     label(e.w-713.0,27.0,80.0,FG,"Slice ${pad_name(d.selected)}")
-    slice_buttons(mut hits,e.w-653.0,22.0,false)
+    slice_buttons(mut hits,e.w-653.0,22.0,false,e.feedback.kit_pad)
     button(mut hits,e.w-148.0,22.0,116.0,"Back    Esc","exit",0,false)
     label(32.0,93.0,70.0,DIM,"DIVIDE")
     button(mut hits,100.0,88.0,45.0,"4","divide",4,n == 4)
@@ -116,18 +116,19 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         // No modal click or wheel gesture should reach the waveform behind it.
         hits.clear()
         Desktop.rect(d.menu_x-5.0,d.menu_y-5.0,174.0,152.0,PANEL,6.0)
-        slice_buttons(mut hits,d.menu_x,d.menu_y,true)
+        slice_buttons(mut hits,d.menu_x,d.menu_y,true,0)
     }
 }
 
-priv fn slice_buttons(mut hits: Vec<Hit>,left: f64,top: f64,menu: bool) needs { Desktop } {
+priv fn slice_buttons(mut hits: Vec<Hit>,left: f64,top: f64,menu: bool,assigned: u64) needs { Desktop } {
     let titles = ["Save slice  ⌘ S","Add to kit","Send to arrangement","Export WAV","Export all"]
+    if assigned != 0 { titles[1] = "✓ Pad $assigned" }
     let actions = ["sliceSave","sliceKit","sliceSend","sliceExport","sliceAll"]
     let widths: Vec<f64> = [101.0,77.0,145.0,91.0,67.0]
     let x = left
     let y = top
     for i in 0..actions.len() {
-        button(mut hits,x,y,if menu { 164.0 } else { widths[i] },titles[i],actions[i],0,i == 0)
+        button(mut hits,x,y,if menu { 164.0 } else { widths[i] },titles[i],actions[i],0,i == 0 || (i == 1 && assigned != 0))
         if menu { y += 29.0 } else { x += widths[i]+4.0 }
     }
 }

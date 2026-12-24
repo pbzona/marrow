@@ -60,6 +60,74 @@ static void pickerLocation(void) {
     assert([fm removeItemAtPath:root error:nil]);
 }
 
+static void onModal(void (^action)(void)) {
+    NSTimer *timer = [NSTimer timerWithTimeInterval:0.02 repeats:NO block:^(NSTimer *t) { action(); }];
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+}
+
+static void kitSaveAs(void) {
+    NSString *suite = NSUUID.UUID.UUIDString;
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:suite];
+    NSString *sub = [root stringByAppendingPathComponent:@"Kits"];
+    NSString *name = @"Drums.marrow.kit.json";
+    NSString *second = @"Drums 2.marrow.kit.json";
+    NSString *existing = [root stringByAppendingPathComponent:name];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    assert([fm createDirectoryAtPath:sub withIntermediateDirectories:YES attributes:nil error:nil]);
+    assert([fm createFileAtPath:existing contents:nil attributes:nil]);
+    assert([fm createFileAtPath:[sub stringByAppendingPathComponent:name] contents:nil attributes:nil]);
+    assert([fm createFileAtPath:[sub stringByAppendingPathComponent:second] contents:nil attributes:nil]);
+    [prefs setObject:root forKey:MMLastDirectory];
+
+    MMFilePicker *picker = [MMFilePicker new];
+    onModal(^{
+        NSTextField *field = [picker valueForKey:@"filename"];
+        assert([field.stringValue isEqual:second]);
+        assert([picker browse:sub]);
+        assert([field.stringValue isEqual:@"Drums 3.marrow.kit.json"]);
+        [picker goBack:nil];
+        assert([field.stringValue isEqual:second]);
+        [picker submit:nil];
+    });
+    assert([[picker run:window kind:8 title:@"Save As" value:name defaults:prefs] isEqual:[root stringByAppendingPathComponent:second]]);
+
+    MMFilePicker *replace = [MMFilePicker new];
+    __block BOOL clickedReplace = NO;
+    onModal(^{
+        NSTextField *field = [replace valueForKey:@"filename"];
+        field.stringValue = @"Custom.marrow.kit.json";
+        assert([replace browse:sub] && [field.stringValue isEqual:@"Custom.marrow.kit.json"]);
+        [replace goBack:nil];
+        NSTableView *table = [replace valueForKey:@"table"];
+        [table selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+        assert([field.stringValue isEqual:name]);
+        [replace submit:nil];
+        onModal(^{
+            sendKey(@"\r", 36);
+            onModal(^{
+                // If Return dismissed the confirmation, request it again.
+                if (field.window) [replace submit:nil];
+                onModal(^{
+                    NSView *prompt = window.contentView.subviews.lastObject.subviews.lastObject;
+                    NSButton *button = (NSButton *)[prompt viewWithTag:MMSecondary];
+                    assert([button.title isEqual:@"Replace"] && !button.keyEquivalent.length);
+                    clickedReplace = YES;
+                    [button performClick:nil];
+                });
+            });
+        });
+    });
+    assert([[replace run:window kind:8 title:@"Save As" value:name defaults:prefs] isEqual:existing]);
+    assert(clickedReplace);
+    MMFilePicker *normal = [MMFilePicker new];
+    sendKey(@"\033", 53);
+    assert(![normal run:window kind:3 title:@"Save" value:name defaults:prefs]);
+    assert([[[normal valueForKey:@"filename"] stringValue] isEqual:name]);
+    [prefs removePersistentDomainForName:suite];
+    assert([fm removeItemAtPath:root error:nil]);
+}
+
 int main(void) {
     @autoreleasepool {
         mm_window();
@@ -88,7 +156,8 @@ int main(void) {
         assert(!mm_dialog(7,"Save?",5,"Test",4,out,sizeof(out)));
         assert(window.contentView.subviews.count == 0);
         pickerLocation();
+        kitSaveAs();
         mm_quit();
-        puts("Inline entry, validation, keyboard focus and picker location passed");
+        puts("Inline entry, validation, keyboard focus, picker location and kit Save As passed");
     }
 }

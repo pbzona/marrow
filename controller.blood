@@ -213,6 +213,7 @@ priv fn scroll(mut e: Editor,x: f64,y: f64,dx: f64,dy: f64,mods: u64) {
 pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
     let parts = text.split("\t")
     if parts.is_empty() { return true }
+    button_press(mut e,parts)
     if value_event(mut e,parts) { return true }
     if e.drag.action.starts_with("seek") && scrub_event(mut e,parts) { return true }
     let double = parts[0] == "double"

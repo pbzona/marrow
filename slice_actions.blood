@@ -89,10 +89,12 @@ priv fn keep_slice(mut e: Editor,action: str) -> str needs { Desktop, Device, Me
     }
     if send {
         leave_chop(mut e)
+        e.notice("Slice sent to arrangement")
         e.status = "Sent $name to arrangement"
         return ""
     }
-    if kit { return "Added $name to kit pad ${e.beat.pad+1} • ⌘ K opens kit" }
+    if kit { e.pad_notice(); return "Added to kit pad ${e.beat.pad+1} • ⌘ K opens kit • $name" }
+    e.notice(if already { "Already saved in Chops" } else { "Slice saved in Chops" })
     if already { "Already saved in Chops" } else { "Saved to Chops • $name" }
 }
 
@@ -108,6 +110,7 @@ pub fn slice_action(mut e: Editor,action: str) needs { Desktop, Device, Media, s
     let message = if action == "sliceExport" || action == "sliceAll" { export_slices(e,action == "sliceAll") }
         else { keep_slice(mut e,action) }
     if e.chop.active {
+        if action == "sliceKit" && !message.starts_with("Added to kit pad") { e.notice(message) }
         e.chop.message = move message
         e.pump_chop()
     }

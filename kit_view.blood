@@ -5,10 +5,10 @@ priv fn kit_header(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     let pat = e.p.patterns[d.pattern]
     box(0.0,0.0,e.w,45.0,PANEL)
     Desktop.text(14.0,11.0,42.0,18.0,SCARLET,"KIT")
-    button(mut hits,58.0,10.0,e.w-1000.0,e.p.kit.name,"kitName",0,false)
-    button(mut hits,e.w-937.0,10.0,68.0,"New kit","kitNew",0,false)
-    button(mut hits,e.w-864.0,10.0,68.0,"Load kit","kitLoad",0,false)
-    button(mut hits,e.w-791.0,10.0,68.0,"Save kit","kitSave",0,false)
+    button(mut hits,58.0,10.0,e.w-1010.0,e.p.kit.name,"kitName",0,false)
+    button(mut hits,e.w-947.0,10.0,68.0,"New kit","kitNew",0,false)
+    button(mut hits,e.w-874.0,10.0,68.0,"Load kit","kitLoad",0,false)
+    button(mut hits,e.w-801.0,10.0,97.0,"Save kit as…","kitSave",0,false)
     button(mut hits,e.w-699.0,10.0,61.0,"Click","click",0,d.click)
     button(mut hits,e.w-633.0,10.0,79.0,if d.playing { "■  Stop" } else { "▶  Play" },"play",0,d.playing)
     Desktop.rect(e.w-549.0,10.0,86.0,25.0,if d.recording { 0xff806e } else { KEY },5.0)
@@ -47,7 +47,7 @@ priv fn kit_pads(e: Editor,mut hits: Vec<Hit>,width: f64,height: f64) needs { De
     let w = (width+6.0)/4.0
     let h = (height+6.0)/4.0
     label(14.0,89.0,70.0,DIM,"PADS")
-    label(82.0,89.0,width-68.0,DIM,"Click or press a key to play")
+    label(82.0,89.0,width-68.0,DIM,"Play • right-click to edit")
     for i in 0..16 {
         let p = e.p.kit.pads[i]
         let x = 14.0+(i%4).to_f64()*w
@@ -246,12 +246,16 @@ priv fn kit_inspector(e: Editor,mut hits: Vec<Hit>,top: f64) needs { Desktop } {
     button(mut hits,14.0+6.0*w,row,w-4.0,"Reverse","reverse",0,p.reverse)
     button(mut hits,14.0+7.0*w,row,w-4.0,"Hold","hold",0,p.hold)
     button(mut hits,14.0+8.0*w,row,w-4.0,if p.choke == 0 { "Choke  Off" } else { "Choke ${p.choke}" },"choke",0,p.choke != 0)
-    label(14.0,e.h-24.0,e.w-449.0,FG,e.status)
-    label(e.w-420.0,e.h-24.0,275.0,DIM,"Scroll to zoom   ·   Drag gold grips to trim")
+    if e.feedback.message == "" { label(14.0,e.h-24.0,e.w-449.0,FG,e.status) }
+    if p.asset != 0 && !e.beat.editing_sample {
+        button(mut hits,e.w-419.0,e.h-32.0,140.0,"Edit sample", "editSample",0,false)
+        button(mut hits,e.w-273.0,e.h-32.0,135.0,"▶ Preview", "hearSample",0,false)
+    }
     button(mut hits,e.w-132.0,e.h-32.0,118.0,"Open Chop   ⌘ C","openChop",0,false)
 }
 
 pub fn draw_kit(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
+    if e.beat.editing_sample { draw_sample_editor(e,mut hits); return }
     let top = e.h-std.num.clamp(e.h*0.27,184.0,320.0)
     let height = top-150.0
     let width = kit_pad_width(e.w)

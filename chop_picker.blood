@@ -77,6 +77,7 @@ priv fn collect_chop(mut e: Editor,index: u64,target: bool) needs { Device, Medi
         e.listing.stale = true
         commit_beat(mut e,before,false)
     } else { e.commit(before) }
+    e.pad_notice()
     e.status = "Pad ${e.beat.pad+1} • ${a.label}"
 }
 

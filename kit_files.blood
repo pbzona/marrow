@@ -91,7 +91,7 @@ priv fn load_kit(mut e: Editor,path: str) needs { Device,Media,std.sys.Fs,std.sy
 priv fn kit_save_path(e: Editor) -> str needs { Desktop } {
     let name = e.p.kit.name.replace("/","-").replace(":","-").trim()
     let base = if name == "" { "Kit" } else { name.clone() }
-    dialog(3,"Save kit preset","$base.marrow.kit.json")
+    dialog(8,"Save kit as…","$base.marrow.kit.json")
 }
 
 priv fn save_current_kit(mut e: Editor,path: str,incoming: str) -> bool needs { std.sys.Fs } {
@@ -115,7 +115,7 @@ priv fn switch_kit(mut e: Editor,path: str,choice: str,destination: str) needs {
 pub fn kit_file(mut e: Editor,save: bool) needs { Desktop,Device,Media,std.sys.Fs,std.sys.Clock } {
     if save {
         let destination = kit_save_path(e)
-        let _ = save_current_kit(mut e,destination,"")
+        if save_current_kit(mut e,destination,"") { e.notice("Kit saved • ${std.path.file_name(destination) ?? destination}") }
         return
     }
     let path = dialog(2,"Open kit preset","")

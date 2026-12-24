@@ -25,7 +25,7 @@ priv fn hit(mut hits: Vec<Hit>,x: f64,y: f64,w: f64,h: f64,action: str,id: u64) 
 priv fn button(mut hits: Vec<Hit>,x: f64,y: f64,w: f64,text: str,action: str,id: u64,active: bool) needs { Desktop } {
     Desktop.rect(x,y,w,25.0,if active { CRIMSON } else { KEY },5.0)
     label(x+7.0,y+5.0,w-10.0,FG,text)
-    hit(mut hits,x,y,w,25.0,action,id)
+    hits.push(Hit { x,y,w,h: 25.0,action: action.clone(),id,button: true })
 }
 
 priv fn wave(s: Sample,first: u64,end: u64,x: f64,y: f64,w: f64,h: f64,left: f64,right: f64,color: u64) needs { Desktop } {
@@ -355,7 +355,9 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
         button(mut hits,e.w-456.0,e.h-30.0,216.0,"↓ YouTube import • Cancel","stopDownload",0,false)
     }
     let margin: f64 = if e.transfer.job != 0 { 474.0 } else { 253.0 }
-    label(14.0,e.h-25.0,e.w-margin,if e.pool.error != "" || e.r.error != "" { AMBER } else { DIM },msg)
+    if e.feedback.message == "" || e.pool.error != "" || e.r.error != "" {
+        label(14.0,e.h-25.0,e.w-margin,if e.pool.error != "" || e.r.error != "" { AMBER } else { DIM },msg)
+    }
     if !e.pool.jobs.is_empty() { button(mut hits,e.w-232.0,e.h-30.0,220.0,"Processing ${e.pool.jobs.len()} • Cancel all","cancel",0,false) }
 }
 
@@ -383,6 +385,7 @@ pub fn draw(mut e: Editor) needs { Desktop, Device } {
         arrangement(e,mut hits)
         inspector(e,mut hits)
     }
+    draw_feedback(e,hits)
     draw_value(e)
     Desktop.end()
     e.hits = move hits

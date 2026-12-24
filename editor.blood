@@ -1,11 +1,13 @@
 namespace marrow
 
 pub struct Hit {
+    pub button: bool = false
     pub action: str = "", pub id: u64 = 0
     pub x: f64 = 0.0, pub y: f64 = 0.0, pub w: f64 = 0.0, pub h: f64 = 0.0
 }
 
 pub struct Editor {
+    pub feedback: Feedback = Feedback {}
     pub value_edit: ValueEdit = ValueEdit {}
     pub transfer: Transfer = Transfer {}
     pub swap: Swap = Swap {}

@@ -35,6 +35,7 @@ priv fn reset_kit(mut e: Editor) needs { Device, std.sys.Clock } {
     e.beat.step = 64
     e.beat.view = Viewport {}
     commit_beat(mut e,before,false)
+    e.notice("New kit • patterns kept")
     e.status = "New kit • patterns kept • click the kit name to rename it"
 }
 
@@ -43,6 +44,20 @@ priv fn kit_action(mut e: Editor,cmd: str,id: u64) needs { Device, Media, Deskto
     let pad = e.beat.pad
     match cmd {
         "exit" => { leave_kit(mut e); return },
+        "editSample" => { sample_editor(mut e,pad); return },
+        "doneSample" => { close_sample_editor(mut e); return },
+        "hearSample" => { hear_sample(mut e); return },
+        "resetTrim" => {
+            let length = pad_frames(e)
+            if length == 0 { return }
+            let before = e.p.clone()
+            e.p.kit.pads[pad].first = 0
+            e.p.kit.pads[pad].end = length
+            e.beat.view = Viewport {}
+            commit_beat(mut e,before,false)
+            e.status = "Pad ${pad+1} • full sample"
+            return
+        },
         "openChop" => { kit_to_chop(mut e); return },
         "browseChops" => { open_picker(mut e); return },
         "place" => {
@@ -75,7 +90,7 @@ priv fn kit_action(mut e: Editor,cmd: str,id: u64) needs { Device, Media, Deskto
         "kitNew" => {
             if (e.p.kit.pads.any { p => p.asset != 0 }) {
                 stop_kit(mut e)
-                if dialog(4,"Start a new kit?","Clear all 16 pads in this project? Patterns and saved chops stay. To reuse this kit later, cancel and choose Save kit first.") != "yes" { return }
+                if dialog(4,"Start a new kit?","Clear all 16 pads in this project? Patterns and saved chops stay. To reuse this kit later, cancel and choose Save kit as… first.") != "yes" { return }
             }
             reset_kit(mut e)
             return
@@ -103,12 +118,14 @@ priv fn kit_action(mut e: Editor,cmd: str,id: u64) needs { Device, Media, Deskto
         "new" | "dup" | "prev" | "next" | "steps" | "clear" => pattern_change(mut e,cmd,id),
         "mutePad" => e.p.kit.pads[id].mute = !e.p.kit.pads[id].mute,
         "soloPad" => e.p.kit.pads[id].solo = !e.p.kit.pads[id].solo,
-        "assign" => assign_selected(mut e),
+        "assign" => { assign_selected(mut e); if e.asset != 0 && e.p.kit.pads[pad].asset == e.asset { e.pad_notice() } },
         "removePad" => {
+            if e.beat.editing_sample { close_sample_editor(mut e) }
             e.p.kit.pads[pad] = Pad {}
             e.beat.view = Viewport {}
             e.beat.live.retain { v => v.pad != pad }
             e.beat.held.retain { h => h.pad != pad }
+            e.notice("Removed sample from pad ${pad+1}")
             e.status = "Removed sound from pad ${pad+1} • notes kept • ⌘Z to undo"
         },
         _ => {

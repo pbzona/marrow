@@ -1,0 +1,58 @@
+namespace marrow
+
+// A live key press owns a snapshot of the old pad. Keep the elapsed time
+// and any earlier choke boundary when the player edits a ringing sample.
+priv fn refresh_pad_voices(mut e: Editor,i: u64) {
+    for old in mut e.beat.live {
+        if old.pad != i { continue }
+        let .Some(next) = pad_voice(e.p,e.pool.bank,i,old.start,100) else { old.stop = old.start; continue }
+        if old.stop < old.regions[0].stop { silence_voice(mut next,old.stop) }
+        old = move next
+    }
+}
+
+priv fn sample_editor(mut e: Editor,i: u64) needs { Device } {
+    select_pad(mut e,i)
+    if e.p.kit.pads[i].asset == 0 { e.status = "Empty pad • use Browse chops to choose a sample"; return }
+    stop_kit(mut e)
+    e.beat.editing_sample = true
+    e.hits.clear()
+    e.status = "Drag a range or the gold handles • Space previews • ⌘Z undoes • edits apply to this pad"
+}
+
+priv fn close_sample_editor(mut e: Editor) needs { Device } {
+    stop_kit(mut e)
+    e.beat.editing_sample = false
+    e.hits.clear()
+    e.status = "Kit • pad ${e.beat.pad+1} selected"
+}
+
+// Preview does not go through the recording or choke path and never creates notes.
+priv fn hear_sample(mut e: Editor) needs { Device } {
+    let i = e.beat.pad
+    if !e.device { e.status = "No audio output"; return }
+    let now = Device.recue()
+    e.beat.cursor = now
+    let .Some(hit) = pad_voice(e.p,e.pool.bank,i,now,100) else {
+        e.status = "Check the pad assignment, mute, solo and source file"
+        return
+    }
+    e.beat.live.retain { v => v.pad != i }
+    e.beat.held.retain { v => v.pad != i }
+    e.beat.live.push(move hit)
+    e.status = "Previewing pad ${i+1} • Return stops playback"
+    e.pump_kit()
+}
+
+priv fn draw_sample_editor(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
+    let i = e.beat.pad
+    let pad = e.p.kit.pads[i]
+    box(0.0,0.0,e.w,60.0,PANEL)
+    Desktop.text(16.0,18.0,130.0,17.0,SCARLET,"EDIT SAMPLE")
+    Desktop.text(155.0,18.0,e.w-600.0,17.0,FG,"Pad ${i+1}   ${pad.name}")
+    button(mut hits,e.w-419.0,17.0,139.0,"▶ Preview   Space","hearSample",0,false)
+    button(mut hits,e.w-273.0,17.0,128.0,"Reset trim","resetTrim",0,false)
+    button(mut hits,e.w-138.0,17.0,124.0,"Done   Esc","doneSample",0,true)
+    label(16.0,76.0,e.w-32.0,DIM,"Drag to select a range   ·   Drag gold handles to trim   ·   Scroll to zoom   ·   Edits affect this pad across patterns   ·   ⌘Z undoes")
+    kit_inspector(e,mut hits,108.0)
+}

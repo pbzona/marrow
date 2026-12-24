@@ -38,6 +38,10 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     assert e.p.assets.len() == 2 && e.p.assets[1].frames == 24000
     tap(mut e,"sliceKit",0)
     assert e.p.kit.pads.len() == 16 && e.p.kit.pads[0].asset == e.p.assets[1].id
+    assert e.feedback.kit_pad == 1 && e.feedback.message.contains("pad 1")
+    draw(mut e)
+    let expires = e.feedback.until
+    assert e.feedback.expire(expires) && e.feedback.message == "" && e.feedback.kit_pad == 0
     assert event(mut e,"key\tescape\t0")
     import_files(mut e,b,0,0)
     assert event(mut e,"key\tc\t0")
@@ -55,6 +59,35 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     tap(mut e,"overview",0)
     assert e.beat.view.zoom == 8.0 && e.p.kit.pads[1].first == 0 && e.p.kit.pads[1].end == 48000
     assert event(mut e,"key\t0\t0") && e.beat.view.zoom == 1.0
+    tap(mut e,"editSample",0)
+    assert e.beat.editing_sample && e.beat.pad == 1
+    // Editing a pad while it rings must not leave the old untrimmed voice playing.
+    assert event(mut e,"key\tx\t0") && !e.beat.live.is_empty()
+    draw(mut e)
+    let wave = control(e,"kitWave",0)
+    let wy = wave.y+wave.h/2.0
+    let left = wave.x+wave.w/4.0
+    let right = wave.x+wave.w*0.75
+    assert event(mut e,"down\t$left\t$wy\t0") && event(mut e,"drag\t$right\t$wy\t0")
+    assert event(mut e,"up\t$right\t$wy\t0")
+    assert e.p.kit.pads[1].first == 12000 && e.p.kit.pads[1].end == 36000
+    assert !(e.beat.live.any { v => v.pad == 1 && v.regions[0].end == 48000 })
+    tap(mut e,"hearSample",0)
+    assert e.beat.live.len() == 1 && e.beat.live[0].regions[0].first == 12000
+    assert e.p.patterns[0].notes.is_empty()
+    tap(mut e,"resetTrim",0)
+    assert e.p.kit.pads[1].first == 0 && e.p.kit.pads[1].end == 48000
+    assert event(mut e,"key\tz\t2") && e.p.kit.pads[1].end == 36000
+    assert event(mut e,"key\tz\t2") && e.p.kit.pads[1].end == 48000
+    assert event(mut e,"key\tescape\t0") && e.beat.active && !e.beat.editing_sample
+    draw(mut e)
+    let pad_hitbox = control(e,"pad",0)
+    assert event(mut e,"right\t${pad_hitbox.x+10.0}\t${pad_hitbox.y+10.0}\t0")
+    assert e.beat.editing_sample && e.beat.pad == 0
+    tap(mut e,"reverse",0)
+    assert e.p.kit.pads[0].reverse && !e.p.kit.pads[1].reverse && e.feedback.button.action == "reverse"
+    assert event(mut e,"key\tz\t2") && !e.p.kit.pads[0].reverse
+    tap(mut e,"doneSample",0)
     tap(mut e,"cell",0)
     tap(mut e,"cell",68)
     assert e.p.patterns[0].notes.len() == 2 && e.beat.playback.voices.len() == 2

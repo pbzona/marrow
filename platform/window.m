@@ -306,7 +306,7 @@ uint64_t mm_dialog(uint64_t kind, const char *title, size_t n, const char *initi
             NSModalResponse choice = MMPrompt(window, message, value, nil, nil, action, @"Cancel", nil);
             return choice == MMPrimary ? output(@"yes", out, cap) : 0;
         }
-        if (kind != 1 && kind != 2 && kind != 3 && kind != 6) return 0;
+        if (kind != 1 && kind != 2 && kind != 3 && kind != 6 && kind != 8) return 0;
         return output(MMChooseFile(window, kind, message, value), out, cap);
     }
 }

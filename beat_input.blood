@@ -78,6 +78,11 @@ priv fn beat_drag(mut e: Editor,x: f64,y: f64,release: bool) needs { Device, std
 }
 
 priv fn beat_key(mut e: Editor,key: str,mods: u64) needs { Device, Media, Desktop, Discovery, std.sys.Clock, std.sys.Fs } {
+    if e.beat.editing_sample && mods == 0 {
+        if key == "escape" { close_sample_editor(mut e); return }
+        if key == "space" { hear_sample(mut e); return }
+    }
+    if mods == 2 && key == "s" { kit_action(mut e,"kitSave",0); return }
     if mods == 2 && key == "c" { kit_to_chop(mut e); return }
     if mods & 2 != 0 {
         if key == "z" || key == "s" {
@@ -139,6 +144,7 @@ pub fn kit_event(mut e: Editor,parts: Vec<str>) needs { Device, Media, Desktop, 
     let h = Hit {}
     for t in e.hits { if x >= t.x && x < t.x+t.w && y >= t.y && y < t.y+t.h { h = t.clone() } }
     if parts[0] == "right" {
+        if h.action == "pad" || h.action == "row" { sample_editor(mut e,h.id); return }
         if h.action == "cell" { select_pad(mut e,h.id/64); e.beat.step = h.id%64 }
         return
     }
