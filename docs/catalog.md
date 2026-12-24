@@ -1,6 +1,8 @@
 # Local asset catalog
 
-`catalog(p, query, reference)` returns indices into `p.assets`, best match first. Pass an asset **ID** as `reference`, or `0` to rank by project tempo. The reference itself stays in the results if it matches. Recompute indices when the project or query changes; store IDs for persistent selections. The search reads only project metadata, not files or discovery bookmarks.
+`catalog(p, query, reference)` returns indices into `p.assets`, best match first. Pass an asset **ID** as `reference`, or `0` to rank by project tempo. The reference itself stays in the results if it matches. Recompute indices when the project or query changes; store IDs for persistent selections. The editor ranks a combined snapshot of project and shared metadata. Project assets come first and take precedence over library rows with the same SHA-256. The search reads no audio or discovery bookmarks.
+
+`library.blood` saves a versioned, atomic index in `~/Library/Application Support/Marrow/library.json`. Project IDs and cue IDs are reassigned on insertion. Editing metadata updates the shared defaults, but opening an older project does not replace them. New projects start empty; a saved row is loaded on selection, drag, or temporary A/B audition. Only accepting a swap adds its recording to the project. If a recording moved, select it and use **Relink**. A damaged catalog is not overwritten automatically. Back up both the index and the files, since the index contains no audio.
 
 ## Search
 
