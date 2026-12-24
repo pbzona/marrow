@@ -17,7 +17,7 @@ priv fn cli(args: Vec<str>) -> str needs { Media, std.sys.Clock, std.sys.Stdio, 
             if !pool.update(mut p) { std.sys.Clock.sleep(std.time.millis(10)) }
             if pool.error != "" { let message = pool.error.clone(); pool.cancel(); return message }
         }
-        let r = plan(p,pool.bank,args.len() == 4)
+        let r = export_plan(p,pool.bank,args.len() == 4)
         return bounce(r,pool.bank,args[2],{ _ => true }) ?? "Cannot write WAV"
     }
     "Usage: marrow [bench | smoke | new PROJECT | render PROJECT OUTPUT.wav [--loop]]"

@@ -94,6 +94,15 @@ priv fn regions(p: Project,c: Clip,a: Asset,bank: Vec<Sample>) -> Vec<Region> {
 }
 
 pub fn plan(p: Project, bank: Vec<Sample>, looping: bool) -> Plan {
+    build_plan(p,bank,looping,false)
+}
+
+/// Export validates every clip, even when its voice is excluded from the mix.
+pub fn export_plan(p: Project, bank: Vec<Sample>, looping: bool) -> Plan {
+    build_plan(p,bank,looping,true)
+}
+
+priv fn build_plan(p: Project, bank: Vec<Sample>, looping: bool, validate_all: bool) -> Plan {
     let out = Plan {}
     if looping {
         out.left = frame(p.left,p.bpm,48000)
@@ -104,16 +113,19 @@ pub fn plan(p: Project, bank: Vec<Sample>, looping: bool) -> Plan {
     for c in p.clips {
         for a in p.assets {
             if a.id != c.asset { continue }
-            let pieces = regions(p,c,a,bank)
-            if pieces.is_empty() {
-                out.error = if transformed(c) && find_sample(bank,a.hash) < bank.len() { "Transform not ready: ${a.label}" } else { "Missing audio: ${a.label}" }
-                continue
-            }
             let start = frame(c.tick,p.bpm,48000)
             let stop = start + span(p,c,a)
             out.length = std.num.max(out.length,stop)
             for t in p.tracks {
-                if t.id != c.track || t.mute || c.mute || (solo && !t.solo) { continue }
+                if t.id != c.track { continue }
+                let audible = !t.mute && !c.mute && (!solo || t.solo)
+                if !audible && !validate_all { break }
+                let pieces = regions(p,c,a,bank)
+                if pieces.is_empty() {
+                    out.error = if transformed(c) && find_sample(bank,a.hash) < bank.len() { "Transform not ready: ${a.label}" } else { "Missing audio: ${a.label}" }
+                    break
+                }
+                if !audible { break }
                 let gain = std.f64.pow(10.0,(p.master + t.gain + c.gain) / 20.0)
                 out.voices.push(Voice {
                     clip: c.id, regions: move pieces, start, stop,

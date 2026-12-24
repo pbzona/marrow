@@ -123,7 +123,7 @@ pub fn files(mut e: Editor,cmd: str) needs { Desktop, Device, Media, std.sys.Fs,
         let path = dialog(3,"Export stereo WAV","${e.p.name}.wav")
         if path == "" { return }
         if protected(e.p,path) || same_file(path,e.path) { e.status = "Cannot overwrite input"; return }
-        let r = plan(e.p,e.pool.bank,cmd == "range")
+        let r = export_plan(e.p,e.pool.bank,cmd == "range")
         let err = bounce(r,e.pool.bank,path,{ pct => progress(pct) }) ?? "Cannot write WAV"
         e.status = if err == "" { "Exported $path" } else { err.clone() }
     }

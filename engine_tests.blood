@@ -35,6 +35,45 @@ test "overlap, trim, pan, solo, mute, seek and half-open boundaries" {
     assert buf[1] == 0.0
 }
 
+test "playback skips unavailable muted or solo-excluded clips but keeps their duration" {
+    let p = small()
+    let b = signal()
+    p.assets.push(Asset { id: 5, label: "Y", hash: "b", path: "y", frames: 4, rate: 24000 })
+    p.clips.push(Clip { id: 6, track: 2, asset: 5, tick: 2, end: 4 })
+    assert plan(p,b,false).error == "Missing audio: Y"
+    for mode in 0..3 {
+        p.clips[1].mute = mode == 0
+        p.tracks[1].mute = mode == 1
+        p.tracks[0].solo = mode == 2
+        let r = plan(p,b,false)
+        assert r.error == "" && r.length == 58 && r.voices.len() == 1
+        let out = Vec.filled<f32>(4,0.0)
+        let _ = render(r,b,25,mut out)
+        assert out[0] == 0.25 && out[2] == 0.5
+        assert export_plan(p,b,false).error == "Missing audio: Y"
+    }
+    b.push(Sample { key: "b", data: Vec.filled<f32>(8,1.0) })
+    let ready = export_plan(p,b,false)
+    assert ready.error == "" && ready.length == 58 && ready.voices.len() == 1
+}
+
+test "unready muted transforms keep fitted duration but block loop export" {
+    let p = small()
+    let b = signal()
+    p.clips[0].target = 2
+    p.clips[0].preserve = true
+    p.clips[0].mute = true
+    p.left = 1
+    p.right = 3
+    let live = plan(p,b,true)
+    assert live.error == "" && live.length == 75 && live.voices.is_empty()
+    let strict = export_plan(p,b,true)
+    assert strict.left == 25 && strict.right == 75
+    assert strict.error == "Transform not ready: X"
+    p.clips[0].mute = false
+    assert plan(p,b,false).error == strict.error
+}
+
 test "tempo moves placement but only fitted duration scales" {
     let p = small()
     let b = signal()
