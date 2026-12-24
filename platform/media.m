@@ -279,8 +279,15 @@ static NSString *executable(NSString *name) {
     return nil;
 }
 
+// Prefer a Marrow-specific install so updates need not change the user's
+// global Python, Homebrew dependencies or shell configuration.
+static NSString *youtubeTool(void) {
+    NSString *local = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Marrow/yt-dlp/bin/yt-dlp"];
+    return [files() isExecutableFileAtPath:local] ? local : executable(@"yt-dlp");
+}
+
 static BOOL run(MMediaJob *job, NSString *name, NSArray *args, BOOL (^feed)(int), NSString **error) {
-    NSString *tool = executable(name);
+    NSString *tool = name.isAbsolutePath ? name : executable(name);
     if (!tool) {
         *error = [name stringByAppendingString:@" not installed"];
         return NO;
@@ -290,7 +297,7 @@ static BOOL run(MMediaJob *job, NSString *name, NSArray *args, BOOL (^feed)(int)
     task.arguments = args;
     NSMutableDictionary *environment = [NSProcessInfo.processInfo.environment mutableCopy];
     [environment removeObjectForKey:@"YOUTUBE_API_KEY"];
-    if ([name isEqual:@"yt-dlp"]) {
+    if ([tool.lastPathComponent isEqual:@"yt-dlp"]) {
         // Do not pass API credentials, browser settings or unrelated secrets.
         NSMutableDictionary *minimal = [NSMutableDictionary dictionary];
         for (NSString *key in @[@"PATH", @"HOME", @"TMPDIR", @"LANG"]) {
@@ -541,7 +548,7 @@ static NSString *recording(NSString *folder, NSString *format, NSString *video, 
     return [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
 }
 
-static NSString *downloadAudio(MMediaJob *job, NSString *video, uint64_t preset, NSString *root, NSString **error) {
+static NSString *downloadAudio(MMediaJob *job, NSString *video, uint64_t preset, NSString *root, NSString *tool, NSString **error) {
     NSArray *formats = @[@"wav", @"flac", @"m4a", @"mp3", @"mp3"];
     NSCharacterSet *alphabet = [NSCharacterSet characterSetWithCharactersInString:
         @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"];
@@ -553,7 +560,7 @@ static NSString *downloadAudio(MMediaJob *job, NSString *video, uint64_t preset,
     NSString *dest = [root stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%llu",video,preset]];
     if ([files() fileExistsAtPath:dest]) return recording(dest,format,video,error);
     NSString *ffmpeg = executable(@"ffmpeg");
-    if (!executable(@"yt-dlp") || !ffmpeg || !executable(@"ffprobe")) {
+    if (!tool || !ffmpeg || !executable(@"ffprobe")) {
         *error = @"Install yt-dlp and FFmpeg: brew install yt-dlp ffmpeg";
         return nil;
     }
@@ -577,7 +584,7 @@ static NSString *downloadAudio(MMediaJob *job, NSString *video, uint64_t preset,
                           @"--print-to-file", @"after_move:%(.{id,title,channel,uploader})j",
                           [stage stringByAppendingPathComponent:@"metadata.json"],
                           @"--", [@"https://www.youtube.com/watch?v=" stringByAppendingString:video]];
-        if (!run(job,@"yt-dlp",args,nil,error)) {
+        if (!run(job,tool,args,nil,error)) {
             *error = @"yt-dlp failed. Check availability, your connection, and yt-dlp updates.";
             return nil;
         }
@@ -599,7 +606,7 @@ uint64_t mm_download(const char *video, size_t n, uint64_t preset) {
         NSString *root = [music stringByAppendingPathComponent:@"Marrow/YouTube"];
         if (!root || !source) return 0;
         return enqueue(YES, ^NSString *(MMediaJob *job, NSString **error) {
-            return downloadAudio(job,source,preset,root,error);
+            return downloadAudio(job,source,preset,root,youtubeTool(),error);
         });
     }
 }

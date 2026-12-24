@@ -4,11 +4,11 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 
 repo = Path(__file__).resolve().parents[1]
-tool = shutil.which('yt-dlp')
+local = Path.home()/'Library/Application Support/Marrow/yt-dlp/bin/yt-dlp'
+tool = str(local) if os.access(local, os.X_OK) else shutil.which('yt-dlp')
 if not tool:
     raise SystemExit('Install yt-dlp and ffmpeg to run this integration test')
 with tempfile.TemporaryDirectory(prefix='marrow-download-') as tmp:
@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(prefix='marrow-download-') as tmp:
     # No network URL is passed on. Only the test shim enables file inputs,
     # using the generated fixture at a path it controls.
     shim = root/'yt-dlp'
-    shim.write_text(f'''#!{sys.executable}
+    shim.write_text(f'''#!/usr/bin/env python3
 import os, sys, time
 from pathlib import Path
 args = sys.argv[1:]

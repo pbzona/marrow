@@ -5,7 +5,7 @@
 
 static uint64_t submit(NSString *video, uint64_t preset, NSString *root) {
     return enqueue(YES, ^NSString *(MMediaJob *job, NSString **error) {
-        return downloadAudio(job, video, preset, root, error);
+        return downloadAudio(job, video, preset, root, executable(@"yt-dlp"), error);
     });
 }
 
