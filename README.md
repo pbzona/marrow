@@ -158,6 +158,15 @@ Requires [yt-dlp](https://github.com/yt-dlp/yt-dlp), FFmpeg and ffprobe (`brew i
 
 **Stems** launches a separately installed `demucs` with `htdemucs` on an imported file. Prepare weights locally before offline use. The command may otherwise download its model. Outputs are imported with a parent ID; keep the cache or copy and relink them. See [worker setup, cache, licenses and limits](docs/media.md).
 
+## Publish a release
+
+Push `main` first, then push a new tag such as `v1.2.3` pointing to a commit on `main`. The [release workflow](.github/workflows/release.yml) publishes a GitHub Release with generated notes and source archives. It skips commits outside `main`, tag updates, deletions and tags with suffixes such as `v1.2.3-rc.1`. It does not build a macOS binary.
+
+```sh
+git tag v1.2.3 origin/main
+git push origin refs/tags/v1.2.3
+```
+
 ## Headless and verification
 
 ```sh

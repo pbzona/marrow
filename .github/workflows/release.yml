@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish a new version from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 0
+
+          # A tag push has no branch filter. Compare main against the tagged commit.
+          repo="repos/$GITHUB_REPOSITORY"
+          status=$(gh api "$repo/compare/$GITHUB_SHA...main" --jq '.status')
+          if [[ "$status" != identical && "$status" != ahead ]]; then
+            echo "Skipping $tag: its commit is not on main."
+            exit 0
+          fi
+
+          # Don't publish a different commit if the tag moved while this job waited.
+          current=$(gh api "$repo/commits/$GITHUB_REF" --jq '.sha')
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
+            echo "Skipping $tag: the tag has moved."
+            exit 0
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists."
+            exit 0
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$tag" --generate-notes
