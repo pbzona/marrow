@@ -11,29 +11,17 @@
       <stop offset="0.42" stop-color="#ee1636"/>
       <stop offset="1" stop-color="#87021b"/>
     </linearGradient>
-    <linearGradient id="ivory" x2="0.35" y2="1">
-      <stop stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#fff4e8"/>
-    </linearGradient>
-    <path id="bone" d="M 500 245
-      C 506 255 518 255 525 245
-      C 568 184 655 212 655 283
-      C 655 324 629 342 601 358
-      C 568 377 567 422 567 505
-      C 567 586 571 620 600 644
-      C 639 675 631 742 585 769
-      C 549 790 507 780 486 750
-      C 478 738 469 738 459 750
-      C 413 804 320 805 295 738
-      C 271 674 328 619 398 616
-      C 451 614 457 589 457 505
-      C 457 422 456 377 423 358
-      C 395 342 369 324 369 283
-      C 369 212 456 184 500 245 Z"/>
+    <!-- 80-unit circular ends on a 128-unit stem. Extend only the lower left. -->
+    <path id="bone" d="M 512 240
+      A 80 80 0 1 1 576 368
+      V 656
+      A 80 80 0 1 1 512 784
+      A 80 80 0 0 1 448 816
+      H 384
+      A 80 80 0 0 1 384 656
+      H 448 V 368
+      A 80 80 0 1 1 512 240 Z"/>
   </defs>
   <path fill="url(#red)" stroke="url(#rim)" stroke-width="5" d="M 381 102 H 643 C 742 102 792 111 837 144 C 879 174 904 216 915 269 C 921 299 922 335 922 381 V 643 C 922 742 913 792 880 837 C 850 879 808 904 755 915 C 725 921 689 922 643 922 H 381 C 282 922 232 913 187 880 C 145 850 120 808 109 755 C 103 725 102 689 102 643 V 381 C 102 282 111 232 144 187 C 174 145 216 120 269 109 C 299 103 335 102 381 102 Z"/>
-  <g transform="translate(20 17) rotate(24 512 512)">
-    <use href="#bone" transform="translate(2 10)" fill="#80051a" opacity="0.3"/>
-    <use href="#bone" fill="url(#ivory)"/>
-  </g>
+  <use href="#bone" fill="#fffaf5" transform="translate(22 8) rotate(30 512 512)"/>
 </svg>
