@@ -1,0 +1,211 @@
+namespace marrow
+
+priv fn phrase_fixture() -> Editor {
+    let e = editor()
+    e.p.ensure_kit()
+    e.beat.active = true
+    e.beat.phrases = true
+    e.w = 1352.0
+    e.h = 900.0
+    e.p.patterns[0].steps = 128
+    e.p.patterns[0].notes = [BeatNote { pad: 1,step: 8,velocity: 77,shift: 18,gate: 960 },
+        BeatNote { pad: 3,step: 16,velocity: 89,gate: 1920,offset: 60 }]
+    e
+}
+
+priv fn phrase_y(e: Editor,pad: u64) -> f64 {
+    111.0+(pad.to_f64()+0.5)*(e.h-std.num.clamp(e.h*0.27,184.0,320.0)-150.0)/16.0
+}
+
+test "phrase Shift selection moves as a group from the original grab, one undo, no overwritten notes" {
+    provide { Device,std.sys.Clock.Fixed } {
+        let e = phrase_fixture()
+        let first = Hit { action: "phraseNote",id: 520 }
+        let second = Hit { action: "phraseNote",id: 1552 }
+        let before = std.json.encode(e.p)
+        assert phrase_down(mut e,first,400.0,phrase_y(e,1),0)
+        phrase_drag(mut e,400.0,phrase_y(e,1),true)
+        assert phrase_down(mut e,second,470.0,phrase_y(e,3),1)
+        phrase_drag(mut e,470.0,phrase_y(e,3),true)
+        assert e.beat.phrase.selected.len() == 2 && !e.dirty
+        assert phrase_down(mut e,second,470.0,phrase_y(e,3),0)
+        phrase_drag(mut e,500.0,phrase_y(e,4),false)
+        assert e.p.patterns[0].notes[0].step == 12 && e.p.patterns[0].notes[0].pad == 2
+        phrase_drag(mut e,535.0,phrase_y(e,5),true)
+        let pat = e.p.patterns[0]
+        assert pat.notes[0].step == 16 && pat.notes[0].pad == 3
+        assert pat.notes[0].velocity == 77 && pat.notes[0].shift == 18
+        assert pat.notes[1].step == 24 && pat.notes[1].pad == 5 && pat.notes[1].offset == 60
+        assert e.beat.phrase.selected.contains(1552) && e.beat.phrase.selected.contains(2584)
+        assert e.p.valid() && e.history.undo(mut e.p) && std.json.encode(e.p) == before
+        assert !e.history.undo(mut e.p)
+    }
+}
+
+test "phrase Option drag copies, collision rolls back the preview, duplicate and delete target the copies" {
+    provide { Device,std.sys.Clock.Fixed } {
+        let e = phrase_fixture()
+        let h = Hit { action: "phraseNote",id: 520 }
+        let before = std.json.encode(e.p)
+        assert phrase_down(mut e,h,400.0,phrase_y(e,1),4)
+        phrase_drag(mut e,465.0,phrase_y(e,2),false)
+        assert e.p.patterns[0].notes.len() == 3
+        phrase_drag(mut e,465.0,phrase_y(e,3),true)
+        assert std.json.encode(e.p) == before && !e.dirty
+        assert phrase_down(mut e,h,400.0,phrase_y(e,1),4)
+        phrase_drag(mut e,465.0,phrase_y(e,2),true)
+        assert e.p.patterns[0].notes.len() == 3 && e.beat.phrase.selected.contains(1040)
+        assert phrase_command(mut e,"dup") && e.p.patterns[0].notes.len() == 4
+        assert e.beat.phrase.selected.contains(1044)
+        assert phrase_command(mut e,"delete") && e.p.patterns[0].notes.len() == 3
+        assert e.beat.phrase.selected.is_empty() && e.history.undo(mut e.p)
+        assert e.p.patterns[0].notes[3].step == 20 && e.p.valid()
+    }
+}
+
+test "phrase grip trims in absolute ticks across a zoomed page and preserves offset" {
+    provide { Device,std.sys.Clock.Fixed } {
+        let e = phrase_fixture()
+        e.beat.phrase.start = 8
+        e.beat.phrase.span = 32
+        let h = Hit { action: "phraseEnd",id: 520 }
+        assert phrase_down(mut e,h,phrase_x(e,12),phrase_y(e,1),0)
+        phrase_drag(mut e,phrase_x(e,16),phrase_y(e,1),true)
+        assert e.p.patterns[0].notes[0].gate == 1902
+        let row = Hit { action: "phraseRow",id: 4 }
+        assert phrase_down(mut e,row,phrase_x(e,20),phrase_y(e,4),0)
+        phrase_drag(mut e,phrase_x(e,32),phrase_y(e,4),true)
+        assert e.p.patterns[0].notes[2].step == 20 && e.p.patterns[0].notes[2].gate == 2880
+        assert e.p.valid()
+    }
+}
+
+test "phrase clicks use the containing bar; dragging snaps to nearest, including the last page" {
+    provide { Device,std.sys.Clock.Fixed } {
+        let e = phrase_fixture()
+        e.p.patterns[0].steps = MAX_STEPS
+        e.beat.phrase.start = MAX_STEPS-32
+        e.beat.phrase.span = 32
+        e.beat.phrase.grid = 16
+        let row = Hit { action: "phraseRow",id: 15 }
+        let x = phrase_x(e,MAX_STEPS-17)
+        let y = phrase_y(e,15)
+        assert phrase_down(mut e,row,x,y,0)
+        phrase_drag(mut e,x,y,true)
+        assert e.p.patterns[0].notes[2].step == MAX_STEPS-32
+        assert e.p.patterns[0].notes[2].gate == 0
+        let h = Hit { action: "phraseNote",id: 16*MAX_STEPS-32 }
+        let start = phrase_x(e,MAX_STEPS-32)
+        assert phrase_down(mut e,h,start,y,0)
+        phrase_drag(mut e,phrase_x(e,MAX_STEPS-22),y,true)
+        assert e.p.patterns[0].notes[2].step == MAX_STEPS-16 && e.p.valid()
+        assert phrase_down(mut e,Hit { action: "phraseNote",id: 16*MAX_STEPS-16 },x,y,1)
+        assert e.beat.phrase.selected.is_empty() && e.beat.step == MAX_STEPS
+    }
+}
+
+test "phrase edit rejected by arrangement limits restores selection, notes and history" {
+    provide { Device,std.sys.Clock.Fixed } {
+        let e = phrase_fixture()
+        for i in 0..256 {
+            e.p.blocks.push(BeatBlock { id: e.p.next,pattern: e.p.patterns[0].id,track: 1,tick: 0,repeats: 128 })
+            e.p.next += 1
+        }
+        assert e.p.valid()
+        let before = std.json.encode(e.p)
+        e.beat.phrase.selected = [520,12345]
+        assert phrase_command(mut e,"dup")
+        assert e.beat.phrase.selected.len() == 1 && e.beat.phrase.selected[0] == 520
+        let row = Hit { action: "phraseRow",id: 2 }
+        assert phrase_down(mut e,row,400.0,phrase_y(e,2),0)
+        phrase_drag(mut e,400.0,phrase_y(e,2),true)
+        assert e.beat.phrase.selected.len() == 1 && e.beat.phrase.selected[0] == 520
+        assert std.json.encode(e.p) == before && !e.history.undo(mut e.p)
+    }
+}
+
+test "phrase split continues source offsets at a swung midpoint even on the bar grid" {
+    provide { Device,std.sys.Clock.Fixed } {
+        let e = phrase_fixture()
+        e.p.patterns[0].swing = 75.0
+        e.p.patterns[0].notes[1].gate = 1440
+        e.beat.phrase.grid = 16
+        e.beat.phrase.selected = [1552]
+        let before = std.json.encode(e.p)
+        assert phrase_command(mut e,"split")
+        let pat = e.p.patterns[0]
+        assert pat.notes.len() == 3 && e.p.valid()
+        let left = pat.notes[1]
+        let right = pat.notes[2]
+        assert left.gate == 720 && right.gate == 720 && right.offset == 780
+        assert right.step == 19 && right.shift == -120 && right.velocity == left.velocity
+        assert note_tick(pat,left)+left.gate == note_tick(pat,right)
+        assert e.history.undo(mut e.p) && std.json.encode(e.p) == before
+    }
+}
+
+test "phrase event dispatch cancels previews, duplicates and deletes without editing the pattern itself" {
+    provide { std.sys.Host,Desktop,Device,Media,Discovery } {
+        let e = phrase_fixture()
+        let y = phrase_y(e,1)
+        hit(mut e.hits,378.0,y-5.0,32.0,12.0,"phraseNote",520)
+        let before = std.json.encode(e.p)
+        assert event(mut e,"down\t389\t$y\t0") && event(mut e,"drag\t453\t$y\t0")
+        assert e.p.patterns[0].notes[0].step == 16 && e.beat.phrase.selected.contains(528)
+        assert event(mut e,"key\tescape\t0") && e.beat.before.is_none()
+        assert std.json.encode(e.p) == before && e.beat.phrase.selected.contains(520)
+        assert event(mut e,"key\td\t2") && e.p.patterns.len() == 1 && e.p.patterns[0].notes.len() == 3
+        assert e.beat.phrase.selected.contains(524)
+        assert event(mut e,"key\tdelete\t0") && std.json.encode(e.p) == before
+        assert event(mut e,"key\tz\t2") && e.p.patterns[0].notes.len() == 3
+        assert e.beat.phrase.selected.is_empty()
+    }
+}
+
+test "phrase split at the playhead keeps the same rendered samples with an existing source offset" {
+    provide { Device,std.sys.Clock.Fixed } {
+        let e = kit_file_fixture()
+        e.p.assets[0].frames = 48000
+        e.p.kit.pads[0] = Pad { asset: e.p.assets[0].id,end: 48000,decay: 0 }
+        e.p.patterns[0].notes = [BeatNote { pad: 0,step: 0,offset: 240 }]
+        let pcm = Vec.filled<f32>(96000,0.0)
+        pcm[24000] = 0.5
+        pcm[36000] = 0.75
+        e.pool.bank = [Sample { key: e.p.assets[0].hash.clone(),data: move pcm }]
+        e.beat.phrase.grid = 1
+        e.beat.position = frame(240,e.p.bpm,48000)
+        e.beat.phrase.selected = [0]
+        let expected = Vec.filled<f32>(30000,0.0)
+        let _ = render(pattern_plan(e.p,e.p.patterns[0],e.pool.bank,16),e.pool.bank,0,mut expected)
+        assert phrase_command(mut e,"split")
+        assert e.p.patterns[0].notes[1].offset == 480 && e.p.patterns[0].notes[1].gate == 0
+        let actual = Vec.filled<f32>(30000,0.0)
+        let _ = render(pattern_plan(e.p,e.p.patterns[0],e.pool.bank,16),e.pool.bank,0,mut actual)
+        assert expected[12000] > 0.0 && expected == actual
+        assert phrase_length(e,BeatNote { pad: 0,step: 0,offset: 240,gate: 3000 }) == 1680
+    }
+}
+
+test "phrase preview cannot move a held take and retains its performed gate through undo" {
+    provide { std.sys.Host,Device } {
+        let e = recording_fixture()
+        e.w = 1352.0
+        e.h = 900.0
+        e.beat.phrases = true
+        let held = Hit { action: "phraseNote",id: 1 }
+        assert phrase_down(mut e,held,400.0,phrase_y(e,0),0)
+        assert e.beat.before.is_none() && phrase_command(mut e,"delete")
+        assert e.p.patterns[0].notes.len() == 1
+        let row = Hit { action: "phraseRow",id: 3 }
+        assert phrase_down(mut e,row,phrase_x(e,4),phrase_y(e,3),0)
+        phrase_drag(mut e,phrase_x(e,8),phrase_y(e,3),false)
+        Device.reset(11000)
+        release_pad(mut e,0)
+        phrase_drag(mut e,phrase_x(e,12),phrase_y(e,3),true)
+        assert e.p.patterns[0].notes[0].gate == 240 && e.p.patterns[0].notes.len() == 2
+        assert e.beat.playback.voices.is_empty() && e.beat.pre_take.is_some()
+        assert e.history.undo(mut e.p) && e.p.patterns[0].notes.len() == 1
+        assert e.p.patterns[0].notes[0].gate == 240
+        Device.reset(0)
+    }
+}

@@ -34,7 +34,7 @@ priv fn hear_sample(mut e: Editor) needs { Device } {
     let now = Device.recue()
     e.beat.cursor = now
     let .Some(hit) = pad_voice(e.p,e.pool.bank,i,now,100) else {
-        e.status = "Check the pad assignment, mute, solo and source file"
+        e.status = pad_unavailable(e,i)
         return
     }
     e.beat.live.retain { v => v.pad != i }

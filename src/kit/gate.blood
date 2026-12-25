@@ -49,9 +49,9 @@ priv fn draw_gates(e: Editor,mut hits: Vec<Hit>,left: f64,w: f64,h: f64) needs {
         let at = note_tick(pat,n)
         let length = n.gate
         if length == 0 {
-            let sound = resolve_pad(e.p,e.pool.bank,e.p.kit.pads[n.pad])
-            if sound.frames == 0 { continue }
-            length = std.num.max<u64>(1,ticks(sound.frames,e.p.bpm,48000))
+            let full = pad_duration(e.p,e.p.kit.pads[n.pad])
+            if full <= n.offset { continue }
+            length = full-n.offset
         }
         if at >= start+3840 || at+length < start || (at+length == start && !selected) { continue }
         let from = left+(std.num.max(start,at)-start).to_f64()*w/240.0
@@ -64,7 +64,7 @@ priv fn draw_gates(e: Editor,mut hits: Vec<Hit>,left: f64,w: f64,h: f64) needs {
             let x = std.num.clamp(stop-5.0,left+5.0,right-5.0)
             Desktop.rect(x-4.0,y,8.0,11.0,AMBER,2.0)
             box(x-1.0,y+2.0,2.0,7.0,BG)
-            hit(mut hits,x-5.0,y,10.0,12.0,"gateGrip",n.pad*64+n.step)
+            hit(mut hits,x-5.0,y,10.0,12.0,"gateGrip",n.pad*MAX_STEPS+n.step)
         } else if end <= right { box(stop-2.0,y+1.0,2.0,6.0,color) }
     }
 }

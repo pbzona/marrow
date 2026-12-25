@@ -1,0 +1,44 @@
+namespace marrow
+
+test "long pattern IDs, offsets, gates and musical pad settings round trip" {
+    let p = kit_file_fixture().p.clone()
+    p.kit.pads[0].sync = 1
+    p.kit.pads[0].duration = 3840
+    p.kit.pads[0].slice_number = 16
+    p.patterns[0].steps = 512
+    p.patterns[0].notes = [BeatNote { pad: 0, step: 64, offset: 240 },BeatNote { pad: 1, step: 0, gate: 122880 },BeatNote { pad: 15, step: 511 }]
+    assert p.valid()
+    let encoded = std.json.encode(p)
+    let restored = std.json.decode<Project>(encoded)?
+    assert restored.valid() && std.json.encode(restored) == encoded
+    p.patterns[0].notes[1].gate += 1
+    assert !p.valid()
+    p.patterns[0].notes[1].gate = 0
+    p.patterns[0].notes[2].step = 512
+    assert !p.valid()
+    p.patterns[0].notes[2].step = 1
+    p.kit.pads[0].duration = 0
+    assert !p.valid()
+    p.kit.pads[0].sync = 3
+    assert !p.valid()
+    p.kit.pads[0].sync = 0
+    assert p.valid()
+}
+
+test "Kit mode switches retain Free tuning and change the numeric control to beats" {
+    let e = kit_file_fixture()
+    e.beat.active = true
+    let speed = Hit { action: "speed" }
+    let length = Hit { action: "padBeats" }
+    assert numeric(e,speed).is_some() && numeric(e,length).is_none()
+    cycle_pad_sync(mut e.p,0)
+    assert numeric(e,speed).is_none() && numeric(e,length).is_some()
+    set_numeric(mut e,length,4.0)
+    assert e.p.kit.pads[0].duration == 3840 && e.p.valid()
+    cycle_pad_sync(mut e.p,0)
+    assert e.p.kit.pads[0].sync == 2 && numeric(e,Hit { action: "pitch" }).is_none()
+    cycle_pad_sync(mut e.p,0)
+    assert e.p.kit.pads[0].pitch == -1.0 && e.p.kit.pads[0].speed == 1.25
+    cycle_pad_sync(mut e.p,0)
+    assert e.p.kit.pads[0].duration == 3840
+}

@@ -116,6 +116,27 @@ class RoundTrip(unittest.TestCase):
         self.save()
         self.reject_render("Invalid or unreadable project")
 
+    def test_sync_and_repitch_rearrange_a_bar_at_the_end_of_a_long_pattern(self):
+        # Two distinct halves make restarting the sample at a split detectable.
+        tone = [(round(8000 * math.sin(2 * math.pi * hz * i / 48000)),)
+                for hz in (220, 440) for i in range(24000)]
+        asset = write_asset(self.mono, 5, 48000, tone)
+        pads = [dict(asset=5, end=48000, sync=mode, duration=3840, decay=0)
+                for mode in (1, 2)] + [{}] * 14
+        notes = [dict(pad=0, step=0, offset=1920), dict(pad=1, step=496)]
+        self.doc.update(assets=[asset], clips=[], next=8, bpm=120, kit=dict(pads=pads),
+                        patterns=[dict(id=6, steps=512, notes=notes)],
+                        blocks=[dict(id=7, pattern=6, track=1, tick=0)])
+        self.save()
+        self.cli("render", self.project, self.output)
+        with wave.open(str(self.output), "rb") as wav:
+            self.assertEqual(wav.getnframes(), 32 * 96000)
+            for start, hz in [(0, 440), (48000, 0), (31 * 96000, 110), (31 * 96000 + 48000, 220)]:
+                wav.setpos(start + 12000)
+                left = [l for l, _ in struct.iter_unpack("<hh", wav.readframes(24000))]
+                crossings = sum(a < 0 <= b for a, b in zip(left, left[1:]))
+                self.assertAlmostEqual(crossings * 2, hz, delta=4)
+
     def test_track_pitch_changes_frequency_without_moving_clip_or_pattern(self):
         tone = [(round(8000 * math.sin(2 * math.pi * 220 * i / 48000)),) for i in range(48000)]
         asset = write_asset(self.mono, 5, 48000, tone)

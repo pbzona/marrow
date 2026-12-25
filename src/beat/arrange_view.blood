@@ -4,7 +4,8 @@ pub fn draw_beat_badge(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     if e.focus() != 0 || e.beat.pattern >= e.p.patterns.len() { return }
     let row = e.h-69.0
     let pattern = e.p.patterns[e.beat.pattern]
-    button(mut hits,14.0,row,220.0,"⠿  ${pattern.name}   ·   ${pattern.steps} steps","beatBadge",pattern.id,true)
+    let length = if pattern.steps == 16 { "1 bar" } else { "${pattern.steps/16} bars" }
+    button(mut hits,14.0,row,220.0,"⠿  ${pattern.name}   ·   $length","beatBadge",pattern.id,true)
     button(mut hits,239.0,row,88.0,"Edit in Kit","beatEdit",pattern.id,false)
     for b in e.p.blocks {
         if b.id != e.beat.selected { continue }

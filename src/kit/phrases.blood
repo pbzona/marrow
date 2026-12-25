@@ -1,0 +1,279 @@
+namespace marrow
+
+// View state is stored in sixteenths. Notes and the playhead use absolute
+// pattern ticks; clipping a sounding tail must not move its source origin.
+pub fn phrase_left() -> f64 { 314.0 }
+pub fn phrase_width(e: Editor) -> f64 { std.num.max(1.0,e.w-14.0-phrase_left()) }
+
+pub fn phrase_span(e: Editor) -> u64 {
+    let total = e.p.patterns[e.beat.pattern].steps
+    let span = e.beat.phrase.span
+    if span == 0 { total } else { std.num.min(total,span) }
+}
+
+pub fn phrase_start(e: Editor) -> u64 {
+    std.num.min(e.beat.phrase.start,e.p.patterns[e.beat.pattern].steps-phrase_span(e))
+}
+
+pub fn phrase_x(e: Editor,step: u64) -> f64 {
+    phrase_left()+(step.to_f64()-phrase_start(e).to_f64())*phrase_width(e)/phrase_span(e).to_f64()
+}
+
+pub fn phrase_step(e: Editor,x: f64) -> u64 {
+    let span = phrase_span(e)
+    let offset = std.num.clamp((x-phrase_left())/phrase_width(e),0.0,1.0)*span.to_f64()
+    phrase_start(e)+std.num.min(span-1,(offset+0.00000001).to_u64())
+}
+
+pub fn phrase_pad(e: Editor,y: f64) -> u64 {
+    let bottom = e.h-std.num.clamp(e.h*0.27,184.0,320.0)-39.0
+    if y < 111.0 || y >= bottom { return 16 }
+    std.num.min<u64>(15,((y-111.0)*16.0/(bottom-111.0)).to_u64())
+}
+
+// Mouse coordinates and wheel travel are in window points. Keep the step
+// under the pointer anchored while zooming, within half a step at the edges.
+pub fn phrase_scroll(mut e: Editor,x: f64,scale: f64,dx: f64) {
+    let total = e.p.patterns[e.beat.pattern].steps
+    let old = phrase_span(e)
+    let width = phrase_width(e)
+    let anchor = std.num.clamp((x-phrase_left())/width,0.0,1.0)
+    let span = std.f64.round(old.to_f64()/std.num.clamp(scale,0.125,8.0)).to_u64()
+    // A small trackpad delta must still work when only a few steps are visible.
+    if span == old && scale > 1.0 { span -= 1 }
+    if span == old && scale < 1.0 { span += 1 }
+    span = std.num.min(total,std.num.max<u64>(4,span))
+    let pan = dx*span.to_f64()/width
+    if pan != 0.0 && std.f64.abs(pan) < 0.5 { pan = if pan > 0.0 { 1.0 } else { -1.0 } }
+    let start = phrase_start(e).to_f64()+anchor*(old.to_f64()-span.to_f64())-pan
+    e.beat.phrase.start = std.f64.round(std.num.clamp(start,0.0,(total-span).to_f64())).to_u64()
+    e.beat.phrase.span = if span == total { 0 } else { span }
+}
+
+pub fn phrase_control(mut e: Editor,action: str,id: u64) -> bool {
+    if action == "phraseViewport" { return true }
+    if action == "phraseGrid" {
+        if id == 1 || id == 2 || id == 4 || id == 8 || id == 16 { e.beat.phrase.grid = id }
+        return true
+    }
+    if action != "phraseView" { return false }
+    let width = phrase_width(e)
+    let center = phrase_left()+width*0.5
+    match id {
+        1 => phrase_scroll(mut e,center,1.0,width*0.5),
+        2 => phrase_scroll(mut e,center,0.5,0.0),
+        3 => { e.beat.phrase.start = 0; e.beat.phrase.span = 0 },
+        4 => phrase_scroll(mut e,center,2.0,0.0),
+        5 => phrase_scroll(mut e,center,1.0,-width*0.5),
+        _ => return false
+    }
+    true
+}
+
+priv fn phrase_ruler(e: Editor,bottom: f64) needs { Desktop } {
+    let start = phrase_start(e)
+    let span = phrase_span(e)
+    let scale = phrase_width(e)/span.to_f64()
+    let grid = std.num.max<u64>(1,e.beat.phrase.grid)
+    let spacing: u64 = 1
+    while spacing.to_f64()*scale < 42.0 { spacing *= 2 }
+    for step in start..start+span {
+        let bar = step%16 == 0
+        let beat = step%4 == 0
+        let x = phrase_x(e,step)
+        if bar || (step%grid == 0 && scale*grid.to_f64() >= 5.0) || (beat && scale >= 3.0) {
+            box(x,106.0,1.0,bottom-106.0,if bar { 0x675260 } else if beat { 0x443640 } else { 0x352933 })
+        }
+        if step%spacing == 0 {
+            let name = if bar { "${step/16+1}" } else if beat { "${step/16+1}.${step/4%4+1}" } else { "· ${step%4+1}" }
+            label(x+4.0,89.0,std.num.min(40.0,e.w-x-19.0),if bar { FG } else { DIM },name)
+        }
+    }
+}
+
+priv fn phrase_buttons(e: Editor,mut hits: Vec<Hit>,y: f64) needs { Desktop } {
+    for i in 0..5 {
+        let title = match i { 0 => "‹", 1 => "−", 2 => "Fit", 3 => "+", _ => "›" }
+        button(mut hits,14.0+i.to_f64()*37.0,y,33.0,title,"phraseView",i+1,i == 2 && phrase_span(e) == e.p.patterns[e.beat.pattern].steps)
+    }
+    label(212.0,y+5.0,42.0,DIM,"GRID")
+    for i in 0..5 {
+        let interval: u64 = match i { 0 => 1, 1 => 2, 2 => 4, 3 => 8, _ => 16 }
+        let title = match i { 0 => "1/16", 1 => "1/8", 2 => "1/4", 3 => "1/2", _ => "Bar" }
+        button(mut hits,253.0+i.to_f64()*49.0,y,45.0,title,"phraseGrid",interval,e.beat.phrase.grid == interval)
+    }
+    let hint = if e.beat.phrase.selected.is_empty() { "Click to add   ·   Drag to move   ·   Drag edge to trim" }
+        else { "Shift-click to select   ·   Option-drag to copy" }
+    label(508.0,y+5.0,e.w-765.0,DIM,hint)
+    button(mut hits,e.w-249.0,y,64.0,"Split","phraseSplit",0,false)
+    button(mut hits,e.w-180.0,y,88.0,"Duplicate","phraseDup",0,false)
+    button(mut hits,e.w-87.0,y,73.0,"Delete","phraseDelete",0,false)
+}
+
+@derive(Copy)
+priv struct PhraseBlock {
+    note: BeatNote, start: u64, end: u64
+}
+
+// Same ordering as finish_beats: an audible pad with a higher number wins a
+// simultaneous choke. Muted or solo-excluded pads never silence other lanes.
+priv fn phrase_blocks(e: Editor) -> Vec<PhraseBlock> {
+    let pat = e.p.patterns[e.beat.pattern]
+    let period = pat.steps*240
+    let solo = e.p.kit.pads.any { pad => pad.solo }
+    let blocks = Vec.with_capacity<PhraseBlock>(pat.notes.len())
+    for n in pat.notes {
+        let start = note_tick(pat,n)
+        let length = std.num.min(period-start,phrase_length(e,n))
+        blocks.push(PhraseBlock { note: n,start,end: start+length })
+    }
+    blocks.sort_by { a,b => if a.start == b.start { a.note.pad.cmp(b.note.pad) } else { a.start.cmp(b.start) } }
+    let next = Vec.filled<u64>(17,period)
+    let i = blocks.len()
+    while i > 0 {
+        i -= 1
+        let pad = e.p.kit.pads[blocks[i].note.pad]
+        let group = pad.choke
+        if group == 0 || pad.asset == 0 || !audible_pad(pad,solo) || blocks[i].end == blocks[i].start { continue }
+        blocks[i].end = std.num.min(blocks[i].end,next[group])
+        next[group] = blocks[i].start
+    }
+    move blocks
+}
+
+// For reverse playback the first audible column is at the end of the trim.
+// Project only the visible slice of the source, at the original playback rate.
+priv fn phrase_wave(s: Sample,pad: Pad,x: f64,y: f64,w: f64,h: f64,left: f64,right: f64,color: u64) needs { Desktop } {
+    if !pad.reverse { wave(s,pad.first,pad.end,x,y,w,h,left,right,color); return }
+    if s.levels.is_empty() || w < 1.0 || pad.end <= pad.first { return }
+    let step = (pad.end-pad.first).to_f64()/w
+    let level: u64 = 0
+    let stride: f64 = 64.0
+    while level+1 < s.levels.len() && stride*2.0 <= step { level += 1; stride *= 2.0 }
+    let start = std.num.max(left,x)
+    let stop = std.num.min(right,x+w)
+    if start >= stop { return }
+    let columns = Vec.with_capacity<f32>(2*((stop-start).to_u64()+1))
+    let px = start
+    while px < stop {
+        let to = pad.end.to_f64()-(px-x)*step
+        let from = std.num.max(pad.first.to_f64(),to-step)
+        let peak = column(s,level,stride,from,to,step < 64.0)
+        columns.push(std.num.clamp(peak.low,-1.0,0.0))
+        columns.push(std.num.clamp(peak.high,0.0,1.0))
+        px += 1.0
+    }
+    Desktop.wave(start,y,h,color,columns)
+}
+
+priv fn phrase_header(e: Editor,mut hits: Vec<Hit>,i: u64,slot: u64,duration: u64,y: f64,h: f64) needs { Desktop } {
+    let pad = e.p.kit.pads[i]
+    let held = e.beat.held.any { live => live.pad == i }
+    let tint = kit_tint(i)
+    let ty = y+(h-15.0)*0.5
+    box(14.0,y,296.0,h-1.0,if held { tint } else if e.beat.pad == i { WINE } else { PANEL })
+    box(14.0,y,3.0,h-1.0,tint)
+    let color = if held { BG } else { tint }
+    let ink = if held { BG } else if pad.asset == 0 { DIM } else { FG }
+    label(22.0,ty,17.0,color,KIT_KEYS[i..i+1].clone())
+    label(40.0,ty,77.0,ink,if pad.name != "" { pad.name.clone() } else if pad.asset == 0 { "Empty" } else { "Pad ${i+1}" })
+    if pad.slice_number > 0 { label(119.0,ty,32.0,color,"#${pad.slice_number}") }
+    if slot < e.pool.bank.len() { phrase_wave(e.pool.bank[slot],pad,152.0,y+4.0,41.0,h-9.0,152.0,193.0,color) }
+    if duration > 0 { Desktop.text(198.0,ty+1.0,67.0,11.0,if held { BG } else { DIM },beat_length(duration)) }
+    hit(mut hits,14.0,y,252.0,h,"pad",i)
+    for k in 0..2 {
+        let x = 266.0+k.to_f64()*22.0
+        let on = if k == 0 { pad.mute } else { pad.solo }
+        Desktop.rect(x,y+1.0,20.0,h-3.0,if on { if k == 0 { SCARLET } else { AMBER } } else { KEY },3.0)
+        label(x+5.0,ty,14.0,if on { BG } else { DIM },if k == 0 { "M" } else { "S" })
+        hit(mut hits,x,y,22.0,h,if k == 0 { "mutePad" } else { "soloPad" },i)
+    }
+}
+
+// The body and the edge share the exact same projected endpoint. Never put
+// an edge handle on the viewport boundary when the note continues offscreen.
+priv fn phrase_body(e: Editor,b: PhraseBlock,h: f64) -> Option<Hit> {
+    let start = phrase_start(e)*240
+    let span = phrase_span(e)*240
+    if b.start >= start+span || (b.start < start && b.end <= start) { return .None }
+    let unit = phrase_width(e)/span.to_f64()
+    let x = std.num.min(e.w-16.0,phrase_left()+(std.num.max(start,b.start)-start).to_f64()*unit)
+    let stop = phrase_left()+(std.num.min(start+span,b.end)-start).to_f64()*unit
+    // Keep even a completely choked onset selectable at overview zoom.
+    let w = std.num.min(e.w-14.0-x,std.num.max(2.0,stop-x))
+    .Some(Hit { x,y: 111.0+b.note.pad.to_f64()*h,w,h,action: "phraseNote",id: phrase_id(b.note) })
+}
+
+priv fn phrase_grip(e: Editor,b: PhraseBlock,body: Hit) -> Option<Hit> {
+    if body.w < 12.0 || b.end > (phrase_start(e)+phrase_span(e))*240 { return .None }
+    let w = std.num.min(8.0,body.w/3.0)
+    .Some(Hit { x: body.x+body.w-w,y: body.y,w,h: body.h,action: "phraseEnd",id: body.id })
+}
+
+priv fn draw_phrase_block(e: Editor,mut hits: Vec<Hit>,b: PhraseBlock,h: f64,slot: u64,duration: u64,solo: bool) needs { Desktop } {
+    let .Some(body) = phrase_body(e,b,h) else { return }
+    let n = b.note
+    let pad = e.p.kit.pads[n.pad]
+    let selected = e.beat.phrase.selected.contains(body.id)
+    let tint = if !audible_pad(pad,solo) || pad.asset == 0 || b.end == b.start { DIM } else { kit_tint(n.pad) }
+    let x = body.x
+    let y = body.y+1.0
+    let w = body.w
+    let right = x+w
+    if selected { Desktop.rect(x,y,w,h-2.0,FG,3.0) }
+    let inset: f64 = if selected && w > 5.0 { 1.5 } else { 0.0 }
+    Desktop.rect(x+inset,y+inset,w-1.0-inset*2.0,h-3.0-inset*2.0,tint,2.0)
+    if slot < e.pool.bank.len() && duration > n.offset && w > 7.0 {
+        let unit = phrase_width(e)/(phrase_span(e)*240).to_f64()
+        let base = phrase_left()+(b.start.to_f64()-n.offset.to_f64()-(phrase_start(e)*240).to_f64())*unit
+        let height = (h-8.0)*(0.4+0.6*n.velocity.to_f64()/127.0)
+        phrase_wave(e.pool.bank[slot],pad,base,body.y+(h-height)*0.5,duration.to_f64()*unit,height,x+2.0,right-3.0,BG)
+    }
+    if phrase_grip(e,b,body) is .Some(grip) {
+        box(right-5.0,y+3.0,2.0,h-9.0,if selected { FG } else { BG })
+        hits.push(move body)
+        hits.push(move grip)
+    } else { hits.push(move body) }
+}
+
+pub fn draw_phrases(e: Editor,mut hits: Vec<Hit>,top: f64) needs { Desktop } {
+    let bottom = top-39.0
+    let h = (bottom-111.0)/16.0
+    let left = phrase_left()
+    let width = phrase_width(e)
+    let solo = e.p.kit.pads.any { pad => pad.solo }
+    let slots = Vec.filled<u64>(16,e.pool.bank.len())
+    let lengths = Vec.filled<u64>(16,0)
+    label(14.0,89.0,290.0,DIM,"SAMPLES    /    Click to audition")
+    // Hit testing takes the last match, so wheel surface precedes lanes and notes.
+    hit(mut hits,left,86.0,width,bottom-86.0,"phraseViewport",0)
+    hit(mut hits,left,86.0,width,25.0,"phraseSeek",0)
+    for i in 0..16 {
+        let pad = e.p.kit.pads[i]
+        if pad.asset != 0 {
+            for a in e.p.assets {
+                if a.id == pad.asset { slots[i] = find_sample(e.pool.bank,a.hash); break }
+            }
+            lengths[i] = pad_duration(e.p,pad)
+        }
+        let y = 111.0+i.to_f64()*h
+        phrase_header(e,mut hits,i,slots[i],lengths[i],y,h)
+        box(left,y,width,h-1.0,if e.beat.pad == i { 0x371d27 } else if i%2 == 0 { PANEL } else { 0x1b161b })
+        hit(mut hits,left,y,width,h,"phraseRow",i)
+    }
+    phrase_ruler(e,bottom)
+    for b in phrase_blocks(e) {
+        draw_phrase_block(e,mut hits,b,h,slots[b.note.pad],lengths[b.note.pad],solo)
+    }
+    if e.beat.playing || e.beat.position != 0 {
+        let tick = ticks(e.beat.position,e.p.bpm,48000)
+        let start = phrase_start(e)*240
+        let span = phrase_span(e)*240
+        if tick >= start && tick < start+span {
+            let x = left+(tick-start).to_f64()*width/span.to_f64()
+            box(x,105.0,1.5,bottom-105.0,PLAYHEAD)
+            Desktop.rect(x-3.0,103.0,7.0,5.0,PLAYHEAD,2.0)
+        }
+    }
+    phrase_buttons(e,mut hits,top-33.0)
+}

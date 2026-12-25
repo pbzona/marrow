@@ -32,12 +32,16 @@ priv fn kit_numeric(e: Editor,action: str) -> Option<Numeric> {
         return match action {
             "velocity" => whole_control(n.velocity,1,127,1.0,10.0),
             "shift" => .Some(Numeric { value: n.shift.to_f64(),lo: -240.0,hi: n.max_shift().to_f64(),step: 1.0,snap: 30.0,whole: true }),
-            _ => whole_control(n.gate,0,15360,4.0,240.0)
+            _ => whole_control(n.gate,0,MAX_PATTERN_TICKS,4.0,240.0)
         }
     }
     if d.pad >= e.p.kit.pads.len() { return .None }
     let pad = e.p.kit.pads[d.pad]
     if pad.asset == 0 || pad.end <= pad.first { return .None }
+    if (action == "pitch" && pad.sync == 2) || (action == "speed" && pad.sync != 0) { return .None }
+    if action == "padBeats" && pad.sync != 0 {
+        return decimal_control(pad.duration.to_f64()/960.0,1.0/960.0,128.0,0.025,1.0)
+    }
     for a in e.p.assets {
         if a.id != pad.asset { continue }
         return match action {
@@ -129,6 +133,7 @@ priv fn set_kit_numeric(mut p: Project,d: BeatSession,action: str,v: f64) {
         "gain" => p.kit.pads[d.pad].gain = v,
         "pan" => p.kit.pads[d.pad].pan = v,
         "pitch" => p.kit.pads[d.pad].pitch = v,
+        "padBeats" => p.kit.pads[d.pad].duration = std.f64.round(v*960.0).to_u64(),
         "speed" => p.kit.pads[d.pad].speed = v,
         "attack" => p.kit.pads[d.pad].attack = v.to_u64(),
         "decay" => p.kit.pads[d.pad].decay = v.to_u64(),

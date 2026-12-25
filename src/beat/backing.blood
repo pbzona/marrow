@@ -1,0 +1,52 @@
+namespace marrow
+
+// The arrangement transport stays parked. During a BPM preview its position
+// is still in the original tempo until finish_value commits the gesture.
+priv fn backing_start(e: Editor,pattern: u64) -> u64 {
+    for b in e.p.blocks {
+        if b.id == e.beat.selected && b.pattern == pattern { return frame(b.tick,e.p.bpm,48000) }
+    }
+    let parked = e.tr
+    if e.value_edit.before is .Some(before) { parked.tempo(before.bpm,e.p.bpm) }
+    parked.position
+}
+
+priv fn refresh_backing(mut e: Editor) {
+    if !e.beat.backing { return }
+    let pattern = e.p.patterns[e.beat.pattern].id
+    let start = backing_start(e,pattern)
+    // Exclude every instance before scheduling, so the edited pattern can't
+    // double a hit or choke another block. Borrow the rest of the project in
+    // place; bank indices are frozen while Kit is open.
+    let blocks = std.mem.take(mut e.p.blocks)
+    for b in blocks { if b.pattern != pattern { e.p.blocks.push(b) } }
+    let backing = plan(e.p,e.pool.bank,false)
+    e.p.blocks = move blocks
+    backing.left = start
+    if backing.error != "" { e.status = "Backing • ${backing.error}" }
+    e.beat.accompaniment = move backing
+}
+
+priv fn toggle_backing(mut e: Editor) needs { Device } {
+    e.beat.backing = !e.beat.backing
+    e.status = if e.beat.backing { "Arrangement backing on" } else { "Arrangement backing off" }
+    if e.beat.backing { refresh_backing(mut e) } else { e.beat.accompaniment = Plan {} }
+    // Don't replace the current pass, a queued overdub or any live voices.
+    if e.beat.playing {
+        e.beat.cursor = Device.recue()
+        e.pump_kit()
+    }
+}
+
+// Caller splits exactly at the Kit cycle, including on tempo changes. Use
+// bounded stack scratch because the arrangement renderer clears its output.
+priv fn add_backing(r: Plan,bank: Vec<Sample>,phase: u64,mut out: [f32]) {
+    let scratch: [f32; 256] = [0.0; 256]
+    let done: u64 = 0
+    while done < out.len() {
+        let count = std.num.min(scratch.len(),out.len()-done)
+        let _ = render(r,bank,r.left+phase+done/2,mut scratch[0..count])
+        for i in 0..count { out[done+i] += scratch[i] }
+        done += count
+    }
+}

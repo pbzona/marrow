@@ -1,0 +1,152 @@
+namespace marrow
+
+priv fn backing_fixture() -> Editor {
+    let e = editor()
+    e.p = drum_project()
+    e.pool.bank = drum_bank()
+    e.p.assets[0].hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    e.pool.bank[0].key = e.p.assets[0].hash.clone()
+    e.beat.active = true
+    e.p.clips.push(Clip { id: 7,track: 1,asset: 6,tick: 960,end: 12000 })
+    e.p.next = 8
+    e.tr.seek(24000)
+    e
+}
+
+test "Kit backing toggles at the parked sample without replacing an overdub" {
+    provide { std.sys.Host, Desktop, Device, Media } {
+        let e = backing_fixture()
+        e.pool.bank[0].data[2] = 0.25
+        e.tr.seek(24001)
+        Device.reset(0)
+        refresh_beat(mut e,false)
+        e.beat.playing = true
+        e.beat.recording = true
+        e.beat.pre_take = .Some(e.p.patterns[0].clone())
+        e.p.patterns[0].notes.push(BeatNote { pad: 0,step: 0,velocity: 127 })
+        refresh_beat(mut e,true)
+        let out = Vec.filled<f32>(6,0.0)
+        e.beat.mix(e.pool.bank,0,mut out)
+        assert !e.beat.backing && out[0] == 0.0
+        kit_action(mut e,"backing",0)
+        assert e.beat.backing && e.beat.playing && e.beat.recording
+        assert e.beat.pre_take.is_some() && e.beat.boundary == 96000
+        e.beat.mix(e.pool.bank,0,mut out)
+        assert out[0] == 0.25 && out[1] == 1.0
+        e.beat.mix(e.pool.bank,95999,mut out)
+        assert out[0] == 0.0 && out[2] == 1.25 && out[3] == 2.0
+        kit_action(mut e,"backing",0)
+        e.beat.mix(e.pool.bank,95999,mut out)
+        assert out[2] == 1.0 && out[3] == 1.0
+        assert e.tr.position == 24001 && !e.tr.playing
+    }
+}
+
+test "Kit backing starts at the selected block, omits every copy and honors track routing" {
+    provide { Device } {
+        let e = backing_fixture()
+        e.tr.seek(0)
+        e.p.patterns[0].notes.push(BeatNote { pad: 0,step: 0,velocity: 127 })
+        let other = duplicate_pattern(mut e.p,0)
+        e.p.blocks = [
+            BeatBlock { id: 9,pattern: 5,track: 1,tick: 960 },
+            BeatBlock { id: 10,pattern: 5,track: 1,tick: 960 },
+            BeatBlock { id: 11,pattern: e.p.patterns[other].id,track: 2,tick: 960 }
+        ]
+        e.p.next = 12
+        e.beat.selected = 9
+        e.p.tracks[0].pan = -1.0
+        e.p.tracks[1].pan = 1.0
+        let before = std.json.encode(e.p)
+        Device.reset(0)
+        toggle_backing(mut e)
+        refresh_beat(mut e,false)
+        assert std.json.encode(e.p) == before
+        e.beat.playing = true
+        let out = Vec.filled<f32>(514,0.0)
+        e.beat.mix(e.pool.bank,0,mut out)
+        assert out[0] == 2.0 && out[1] == 2.0 && out[513] == 2.0
+        e.p.tracks[1].solo = true
+        refresh_beat(mut e,false)
+        e.beat.mix(e.pool.bank,0,mut out)
+        assert out[0] == 1.0 && out[1] == 2.0
+        e.p.tracks[1].mute = true
+        refresh_beat(mut e,false)
+        e.beat.mix(e.pool.bank,0,mut out)
+        assert out[0] == 1.0 && out[1] == 1.0
+        e.p.tracks[1].solo = false
+        e.beat.selected = 0
+        e.beat.pattern = other
+        refresh_beat(mut e,false)
+        e.beat.mix(e.pool.bank,0,mut out)
+        assert out[0] == 1.0 && out[1] == 1.0
+        e.beat.mix(e.pool.bank,24000,mut out)
+        assert out[0] == 3.0 && out[1] == 0.0
+    }
+}
+
+test "seeking a phrase cues the backing and keeps the selected block anchor when growing the loop" {
+    provide { std.sys.Host, Desktop, Device, Media, Discovery } {
+        let e = backing_fixture()
+        e.device = true
+        e.beat.phrases = true
+        e.beat.backing = true
+        e.tr.seek(0)
+        e.p.blocks = [BeatBlock { id: 8,pattern: 5,track: 2,tick: 960 }]
+        e.p.next = 9
+        e.beat.selected = 8
+        Device.reset(0)
+        kit_action(mut e,"steps",512)
+        assert e.beat.accompaniment.left == 24000
+        seek_kit(mut e,496)
+        assert e.beat.position == 31*96000 && e.beat.page == 31
+        assert event(mut e,"key\tspace\t0") && e.beat.playing && e.beat.position == 31*96000
+        seek_kit(mut e,0)
+        let out = Vec.filled<f32>(2,0.0)
+        e.beat.mix(e.pool.bank,Device.position(),mut out)
+        assert out[0] == 1.0 && e.tr.position == 0
+        e.beat.recording = true
+        seek_kit(mut e,96)
+        assert e.beat.position == 0 && e.status.contains("recording")
+        stop_kit(mut e)
+    }
+}
+
+test "Kit backing follows tempo preview, committed tempo and pattern size on the Kit clock" {
+    provide { Device } {
+        let e = backing_fixture()
+        e.p.looping = true
+        e.p.left = 0
+        e.p.right = 240
+        e.beat.backing = true
+        Device.reset(0)
+        refresh_beat(mut e,false)
+        e.beat.playing = true
+        Device.reset(12000)
+        e.value_edit.before = .Some(e.p.clone())
+        e.p.bpm = 240.0
+        refresh_beat(mut e,false,true)
+        assert e.beat.playback.length == 48000 && e.tr.position == 24000
+        let out = Vec.filled<f32>(6,0.0)
+        e.beat.mix(e.pool.bank,12000,mut out)
+        assert out[0] == 1.0
+        e.value_edit.before = .None
+        e.tr.tempo(120.0,240.0)
+        refresh_beat(mut e,false,true)
+        e.beat.mix(e.pool.bank,53999,mut out)
+        assert out[0] == 0.0 && out[2] == 1.0
+        e.p.patterns[0].steps = 32
+        refresh_beat(mut e,false)
+        assert e.beat.playback.length == 96000
+        assert (12000+e.beat.phase_offset)%96000 == 6000
+        e.beat.mix(e.pool.bank,12000,mut out)
+        assert out[0] == 1.0
+        let boundary = 12000+96000-6000
+        e.beat.mix(e.pool.bank,boundary-1,mut out)
+        assert out[0] == 0.0 && out[2] == 1.0
+        e.beat.playing = false
+        e.beat.mix(e.pool.bank,boundary,mut out)
+        assert out[0] == 0.0 && out[1] == 0.0
+        Device.reset(0)
+    }
+}

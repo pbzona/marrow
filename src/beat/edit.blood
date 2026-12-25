@@ -40,7 +40,7 @@ priv fn commit_beat(mut e: Editor,before: Project,take: bool,keep_take: bool = f
 }
 
 priv fn select_pad(mut e: Editor,i: u64) {
-    if e.beat.pad != i { e.beat.view = Viewport {}; e.beat.step = 64 }
+    if e.beat.pad != i { e.beat.view = Viewport {}; e.beat.step = MAX_STEPS }
     e.beat.pad = i
 }
 
@@ -81,13 +81,20 @@ pub fn capture_note(pat: Pattern,pad: u64,at: u64,strength: u64) -> BeatNote {
     best
 }
 
+priv fn pad_unavailable(e: Editor,i: u64) -> str {
+    if pad_pending(e.p,e.pool.bank,e.p.kit.pads[i]) {
+        return if e.pool.error != "" { e.pool.error.clone() } else { "Preparing Sync audio • pad ${i+1}" }
+    }
+    "Pad muted, excluded by solo or missing audio"
+}
+
 priv fn trigger_pad(mut e: Editor,i: u64) needs { Device, std.sys.Clock } {
     select_pad(mut e,i)
     if e.p.kit.pads[i].asset == 0 { e.status = "Empty pad • assign the selected recording or send a slice from Chop"; return }
     if !e.device { e.status = "No audio output"; return }
     let now = Device.recue()
     e.beat.cursor = now
-    let .Some(v) = pad_voice(e.p,e.pool.bank,i,now,100) else { e.status = "Pad muted, excluded by solo or missing audio"; return }
+    let .Some(v) = pad_voice(e.p,e.pool.bank,i,now,100) else { e.status = pad_unavailable(e,i); return }
     for old in mut e.beat.live {
         if (v.choke != 0 && v.choke == old.choke) || (old.pad == i && e.p.kit.pads[i].hold) { silence_voice(mut old,now) }
     }
@@ -130,11 +137,11 @@ priv fn release_pad(mut e: Editor,i: u64) needs { Device, std.sys.Clock } {
     let now = Device.recue()
     e.beat.cursor = now
     for v in mut e.beat.live { if v.pad == i { silence_voice(mut v,now) } }
-    if key.step < 64 && e.beat.recording && now >= key.start && key.pattern == e.p.patterns[e.beat.pattern].id {
+    if key.step < MAX_STEPS && e.beat.recording && now >= key.start && key.pattern == e.p.patterns[e.beat.pattern].id {
         let pat = e.p.patterns[e.beat.pattern]
         let idx = pat.note_index(i,key.step)
         if idx < pat.notes.len() {
-            let gate = std.num.clamp<u64>(std.f64.round(held_ticks(key,now,e.p.bpm)).to_u64(),1,15360)
+            let gate = std.num.clamp<u64>(std.f64.round(held_ticks(key,now,e.p.bpm)).to_u64(),1,MAX_PATTERN_TICKS)
             if e.beat.pre_take.is_none() { e.beat.pre_take = .Some(pat.clone()) }
             remember_gate(mut e.value_edit.before,e.beat.pattern,key,gate)
             remember_gate(mut e.beat.before,e.beat.pattern,key,gate)

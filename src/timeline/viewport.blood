@@ -60,6 +60,10 @@ priv fn navigation(mut e: Editor,parts: Vec<str>) -> bool {
             scale = std.f64.pow(2.0,std.num.clamp(dy/120.0,-1.0,1.0))
         }
     } else if pinch { scale = std.num.clamp(1.0+(std.num.parse_f64(parts[4]) ?? 0.0),0.5,2.0) }
+    if (wheel || pinch) && e.beat.active && e.beat.phrases && (e.hits.any { h => h.action == "phraseViewport" && x >= h.x && x < h.x+h.w && y >= h.y && y < h.y+h.h }) {
+        if e.beat.gesture.action == "" { phrase_scroll(mut e,x,scale,dx) }
+        return true
+    }
     for h in e.hits {
         if h.action != "navigate" || (h.id == 0) != (wheel || pinch) { continue }
         if x < h.x || x >= h.x+h.w || y < h.y || y >= h.y+h.h { continue }

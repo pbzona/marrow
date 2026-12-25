@@ -100,9 +100,9 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     assert event(mut e,"key\tz\t2") && !e.p.kit.pads[0].reverse
     tap(mut e,"doneSample",0)
     tap(mut e,"cell",0)
-    tap(mut e,"cell",68)
+    tap(mut e,"cell",MAX_STEPS+4)
     assert e.p.patterns[0].notes.len() == 2 && e.beat.playback.voices.len() == 2
-    let cell = control(e,"cell",68)
+    let cell = control(e,"cell",MAX_STEPS+4)
     let cx = cell.x+3.0
     let cy = cell.y+4.0
     assert event(mut e,"down\t$cx\t$cy\t0")
@@ -118,7 +118,7 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     assert event(mut e,"up\t$stop_x\t$cy\t0")
     assert e.p.patterns[0].notes[1].gate == 720 && e.p.patterns[0].notes[1].velocity == 64
     draw(mut e)
-    let grip = control(e,"gateGrip",68)
+    let grip = control(e,"gateGrip",MAX_STEPS+4)
     let gx = grip.x+5.0
     assert event(mut e,"down\t$gx\t$cy\t0")
     assert event(mut e,"drag\t${gx-cell.w}\t$cy\t0") && e.p.patterns[0].notes[1].gate == 480

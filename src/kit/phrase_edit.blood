@@ -1,0 +1,290 @@
+namespace marrow
+
+pub struct PhraseState {
+    pub grid: u64 = 4, pub start: u64 = 0, pub span: u64 = 0
+    pub selected: Vec<u64> = []
+    priv original: Vec<u64> = []
+    priv duplicate: bool = false, priv collapse: bool = false
+}
+
+priv fn phrase_id(n: BeatNote) -> u64 { n.pad*MAX_STEPS+n.step }
+
+pub fn phrase_length(e: Editor,n: BeatNote) -> u64 {
+    let fallback = if n.gate > 0 { n.gate } else { 240 }
+    if n.pad >= e.p.kit.pads.len() { return fallback }
+    let length = pad_duration(e.p,e.p.kit.pads[n.pad])
+    if length == 0 { return fallback }
+    let available = if length > n.offset { length-n.offset } else { 0 }
+    if n.gate > 0 { std.num.min(n.gate,available) } else { available }
+}
+
+priv fn phrase_focus(mut e: Editor,id: u64) {
+    select_pad(mut e,id/MAX_STEPS)
+    e.beat.step = id%MAX_STEPS
+    e.beat.page = e.beat.step/16
+}
+
+pub fn phrase_clear(mut e: Editor) {
+    e.beat.phrase.selected.clear()
+    e.beat.phrase.original.clear()
+    e.beat.step = MAX_STEPS
+}
+
+pub fn phrase_cancel(mut e: Editor) {
+    if !e.beat.gesture.action.starts_with("phrase") { return }
+    e.beat.phrase.selected = std.mem.take(mut e.beat.phrase.original)
+    if e.beat.phrase.selected.is_empty() { e.beat.step = MAX_STEPS }
+    else { phrase_focus(mut e,e.beat.phrase.selected[0]) }
+}
+
+// A held take's eventual key-up writes its gate to the original cell. Other
+// notes remain editable: release_pad also updates our live before snapshot.
+priv fn phrase_held(e: Editor,ids: Vec<u64>) -> bool {
+    let pattern = e.p.patterns[e.beat.pattern].id
+    e.beat.held.any { h => h.pattern == pattern && h.step < MAX_STEPS && ids.contains(h.pad*MAX_STEPS+h.step) }
+}
+
+priv fn phrase_snap(e: Editor,step: u64) -> u64 {
+    let grid = std.num.max<u64>(1,e.beat.phrase.grid)
+    let last = e.p.patterns[e.beat.pattern].steps-1
+    std.num.min(snap(step,grid),last/grid*grid)
+}
+
+priv fn prune_phrase_selection(mut e: Editor) {
+    let pat = e.p.patterns[e.beat.pattern]
+    e.beat.phrase.selected.retain { id => pat.note_index(id/MAX_STEPS,id%MAX_STEPS) < pat.notes.len() }
+    if e.beat.step < MAX_STEPS && pat.note_index(e.beat.pad,e.beat.step) == pat.notes.len() {
+        e.beat.step = MAX_STEPS
+    }
+}
+
+pub fn phrase_down(mut e: Editor,h: Hit,x: f64,y: f64,mods: u64) -> bool {
+    if h.action != "phraseRow" && h.action != "phraseNote" && h.action != "phraseEnd" { return false }
+    if e.beat.before.is_some() || e.beat.pattern >= e.p.patterns.len() { return true }
+    prune_phrase_selection(mut e)
+    let pat = e.p.patterns[e.beat.pattern]
+    let blank = h.action == "phraseRow"
+    if blank && h.id >= 16 { return true }
+    // Click inside a subdivision to add at its start. A dragged note uses
+    // the nearest grid line instead, preserving the pointer's grab offset.
+    let grid = std.num.max<u64>(1,e.beat.phrase.grid)
+    let id = if blank { h.id*MAX_STEPS+phrase_step(e,x)/grid*grid } else { h.id }
+    if id >= 16*MAX_STEPS || id%MAX_STEPS >= pat.steps { return true }
+    let index = pat.note_index(id/MAX_STEPS,id%MAX_STEPS)
+    if blank && index < pat.notes.len() {
+        e.beat.phrase.selected = [id]
+        phrase_focus(mut e,id)
+        return true
+    }
+    if !blank && index == pat.notes.len() { return true }
+    let shift = mods & 1 != 0
+    let selected = e.beat.phrase.selected.contains(id)
+    if !blank && shift && selected {
+        e.beat.phrase.selected.retain { old => old != id }
+        if e.beat.phrase.selected.is_empty() { e.beat.step = MAX_STEPS }
+        else { phrase_focus(mut e,e.beat.phrase.selected[0]) }
+        return true
+    }
+    let old = e.beat.phrase.selected.clone()
+    if blank || (!shift && !selected) { e.beat.phrase.selected = [id] }
+    else if !selected { e.beat.phrase.selected.push(id) }
+    phrase_focus(mut e,id)
+    if phrase_held(e,e.beat.phrase.selected) {
+        e.status = "Release the held recording before editing it"
+        return true
+    }
+    e.beat.original = if blank { BeatNote { pad: id/MAX_STEPS,step: id%MAX_STEPS } } else { pat.notes[index] }
+    e.beat.phrase.original = if blank { move old } else { e.beat.phrase.selected.clone() }
+    e.beat.phrase.duplicate = mods & 4 != 0 && h.action == "phraseNote"
+    e.beat.phrase.collapse = !shift && selected && !e.beat.phrase.duplicate
+    e.down_x = x
+    e.down_y = y
+    e.beat.changed = false
+    e.beat.gesture = h.clone()
+    e.beat.before = .Some(e.p.clone())
+    true
+}
+
+// Build from the mouse-down notes, never from the preceding preview. All
+// destinations must be free, except cells vacated by this same move.
+priv fn translate_phrases(mut pat: Pattern,ids: Vec<u64>,dx: i64,dy: i64,copy: bool) -> Option<Vec<u64>> {
+    let occupied = Set.new<u64>()
+    let selected = Set.new<u64>()
+    for id in ids { let _ = selected.insert(id) }
+    for n in pat.notes {
+        let id = phrase_id(n)
+        if copy || !selected.contains(id) { let _ = occupied.insert(id) }
+    }
+    let moved: Vec<BeatNote> = []
+    let result: Vec<u64> = []
+    for note in pat.notes {
+        if !selected.contains(phrase_id(note)) { continue }
+        let pad = note.pad.to_i64()+dy
+        let step = note.step.to_i64()+dx
+        if pad < 0 || pad >= 16 || step < 0 || step >= pat.steps.to_i64() { return .None }
+        let n = BeatNote { pad: pad.to_u64(),step: step.to_u64(),..note }
+        if n.shift > n.max_shift() || occupied.contains(phrase_id(n)) { return .None }
+        moved.push(n)
+        result.push(phrase_id(n))
+    }
+    if result.len() != ids.len() { return .None }
+    if copy {
+        for n in moved { pat.notes.push(n) }
+    } else {
+        let i: u64 = 0
+        for n in mut pat.notes {
+            if !selected.contains(phrase_id(n)) { continue }
+            n = moved[i]
+            i += 1
+        }
+    }
+    .Some(move result)
+}
+
+priv fn phrase_delta(e: Editor,x: f64,y: f64) -> (i64,i64) {
+    let n = e.beat.original
+    let col = (x-e.down_x)*phrase_span(e).to_f64()/std.num.max(1.0,phrase_width(e))
+    let at = std.num.clamp(n.step.to_f64()+col,0.0,(e.p.patterns[e.beat.pattern].steps-1).to_f64())
+    let dest = if std.f64.abs(x-e.down_x) < 3.0 { n.step } else { phrase_snap(e,std.f64.round(at).to_u64()) }
+    let row = phrase_pad(e,y)
+    let dx = dest.to_i64()-n.step.to_i64()
+    let dy = if row < 16 { row.to_i64()-n.pad.to_i64() } else { 0 }
+    for id in e.beat.phrase.original {
+        let step = (id%MAX_STEPS).to_i64()
+        let pad = (id/MAX_STEPS).to_i64()
+        dx = std.num.clamp(dx,0-step,e.p.patterns[e.beat.pattern].steps.to_i64()-1-step)
+        dy = std.num.clamp(dy,0-pad,15-pad)
+    }
+    (dx,dy)
+}
+
+priv fn phrase_gate(e: Editor,pat: Pattern,n: BeatNote,x: f64) -> u64 {
+    let pos = phrase_start(e).to_f64()+(x-phrase_left())*phrase_span(e).to_f64()/phrase_width(e)
+    let tick = std.f64.round(std.num.clamp(pos,0.0,pat.steps.to_f64())*240.0).to_u64()
+    let start = note_tick(pat,n)
+    let width = std.num.max<u64>(1,e.beat.phrase.grid)*240
+    let stop = snap(tick,width)
+    if stop <= start { stop = (start/width+1)*width }
+    std.num.min(stop,pat.steps*240)-start
+}
+
+pub fn phrase_drag(mut e: Editor,x: f64,y: f64,release: bool) needs { Device,std.sys.Clock } {
+    let .Some(before) = std.mem.replace(mut e.beat.before,.None) else { return }
+    let index = e.beat.pattern
+    let pat = before.patterns[index].clone()
+    let n = e.beat.original
+    let id = phrase_id(n)
+    let action = e.beat.gesture.action.clone()
+    if std.f64.abs(x-e.down_x) >= 3.0 || std.f64.abs(y-e.down_y) >= 3.0 { e.beat.changed = true }
+    let selection = e.beat.phrase.original.clone()
+    let focus = id
+    if action == "phraseRow" || action == "phraseEnd" {
+        if e.beat.changed { n.gate = phrase_gate(e,pat,n,x) }
+        if action == "phraseRow" { selection = [id] }
+        put_note(mut pat,n)
+    } else if e.beat.changed {
+        let delta = phrase_delta(e,x,y)
+        if translate_phrases(mut pat,selection,delta.0,delta.1,e.beat.phrase.duplicate) is .Some(moved) {
+            selection = move moved
+            focus = (n.pad.to_i64()+delta.1).to_u64()*MAX_STEPS+(n.step.to_i64()+delta.0).to_u64()
+            e.status = if e.beat.phrase.duplicate { "Copy phrases" } else { "Move phrases" }
+        } else { e.status = "Destination occupied or outside pattern • no notes replaced" }
+    } else if release && e.beat.phrase.collapse { selection = [id] }
+    e.p.patterns[index] = move pat
+    e.beat.phrase.selected = move selection
+    phrase_focus(mut e,focus)
+    if !release {
+        e.beat.before = .Some(move before)
+        if e.beat.playing { refresh_beat(mut e,false,true) }
+        return
+    }
+    if !e.p.valid() { phrase_cancel(mut e) }
+    e.beat.gesture = Hit {}
+    e.beat.phrase.original.clear()
+    commit_beat(mut e,before,false,true)
+}
+
+// Round the group's occupied time up to a grid multiple for adjacent copies.
+priv fn phrase_stride(e: Editor) -> u64 {
+    let pat = e.p.patterns[e.beat.pattern]
+    let first = pat.steps*240
+    let last: u64 = 0
+    for n in pat.notes {
+        if !e.beat.phrase.selected.contains(phrase_id(n)) { continue }
+        let start = note_tick(pat,n)
+        first = std.num.min(first,start)
+        last = std.num.max(last,start+phrase_length(e,n))
+    }
+    if last <= first { return 0 }
+    let grid = std.num.max<u64>(1,e.beat.phrase.grid)
+    ((last-first-1)/(grid*240)+1)*grid
+}
+
+// Prefer a playhead cut. If it is outside this phrase, split near the
+// midpoint, falling back to single steps when a coarse grid has no interior.
+priv fn split_phrases(e: Editor,mut pat: Pattern) -> Option<Vec<u64>> {
+    let playhead = ticks(e.beat.position,e.p.bpm,48000)
+    let grid = std.num.max<u64>(1,e.beat.phrase.grid)*240
+    let selected = e.beat.phrase.selected.clone()
+    let count = pat.notes.len()
+    for i in 0..count {
+        let n = pat.notes[i]
+        if !e.beat.phrase.selected.contains(phrase_id(n)) { continue }
+        let start = note_tick(pat,n)
+        let end = std.num.min(start+phrase_length(e,n),pat.steps*240)
+        let mid = (start+end)/2
+        let cut = snap(playhead,grid)
+        if cut <= start || cut >= end { cut = snap(mid,grid) }
+        if cut <= start || cut >= end { cut = snap(mid,240) }
+        if cut <= start || cut >= end { return .None }
+        let step = cut/240
+        if pat.note_index(n.pad,step) < pat.notes.len() { return .None }
+        let left = cut-start
+        if n.offset+left > MAX_PATTERN_TICKS { return .None }
+        let right = BeatNote { pad: n.pad,step,velocity: n.velocity,offset: n.offset+left,
+            gate: if n.gate == 0 { 0 } else { n.gate-left } }
+        // Compensate for offbeat swing so the two gates meet exactly.
+        right.shift = cut.to_i64()-note_tick(pat,right).to_i64()
+        pat.notes[i].gate = left
+        pat.notes.push(right)
+        selected.push(phrase_id(right))
+    }
+    .Some(move selected)
+}
+
+pub fn phrase_command(mut e: Editor,cmd: str) -> bool needs { Device,std.sys.Clock } {
+    if cmd != "delete" && cmd != "dup" && cmd != "split" { return false }
+    if e.beat.before.is_some() || e.beat.pattern >= e.p.patterns.len() { return true }
+    prune_phrase_selection(mut e)
+    let ids = e.beat.phrase.selected.clone()
+    if ids.is_empty() { e.status = "Select a phrase first"; return true }
+    if phrase_held(e,ids) { e.status = "Release the held recording before editing it"; return true }
+    let index = e.beat.pattern
+    let pat = e.p.patterns[index].clone()
+    let selection: Vec<u64> = []
+    if cmd == "delete" {
+        pat.notes.retain { n => !ids.contains(phrase_id(n)) }
+    } else if cmd == "dup" {
+        let stride = phrase_stride(e)
+        let .Some(moved) = translate_phrases(mut pat,ids,stride.to_i64(),0,true) else {
+            e.status = "No room for a copy • try Option-drag"
+            return true
+        }
+        selection = move moved
+    } else {
+        let .Some(parts) = split_phrases(e,mut pat) else {
+            e.status = "Split needs a free step inside each phrase"
+            return true
+        }
+        selection = move parts
+    }
+    let before = e.p.clone()
+    e.p.patterns[index] = move pat
+    if e.p.valid() {
+        e.beat.phrase.selected = move selection
+        if e.beat.phrase.selected.is_empty() { e.beat.step = MAX_STEPS }
+        else { phrase_focus(mut e,e.beat.phrase.selected[0]) }
+    }
+    commit_beat(mut e,before,false,true)
+    true
+}

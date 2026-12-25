@@ -1,0 +1,94 @@
+namespace marrow
+
+priv fn phrase_view_fixture() -> Editor {
+    let e = editor()
+    e.w = 1100.0
+    e.h = 680.0
+    e.p = drum_project()
+    e.pool.bank = drum_bank()
+    e.beat.phrases = true
+    e.p.patterns[0].steps = MAX_STEPS
+    e
+}
+
+test "phrase timeline maps the longest pattern and 16 lanes at minimum size" {
+    let e = phrase_view_fixture()
+    assert phrase_start(e) == 0 && phrase_span(e) == MAX_STEPS
+    for i in 0..MAX_STEPS { assert phrase_step(e,phrase_x(e,i)) == i }
+    assert phrase_step(e,0.0) == 0 && phrase_step(e,e.w) == MAX_STEPS-1
+    assert phrase_x(e,MAX_STEPS) == e.w-14.0
+    assert phrase_pad(e,110.0) == 16 && phrase_pad(e,457.0) == 16
+    for i in 0..16 { assert phrase_pad(e,111.0+(i.to_f64()+0.5)*346.0/16.0) == i }
+}
+
+test "phrase controls anchor zoom, clamp pan, fit a resized pattern and keep grid independent" {
+    let e = phrase_view_fixture()
+    let cursor = phrase_x(e,384)
+    phrase_scroll(mut e,cursor,2.0,0.0)
+    assert phrase_span(e) == 256 && phrase_step(e,cursor) == 384
+    assert phrase_control(mut e,"phraseGrid",8) && e.beat.phrase.grid == 8
+    assert phrase_control(mut e,"phraseView",5) && phrase_start(e) == 256
+    assert phrase_control(mut e,"phraseView",1) && phrase_start(e) == 128
+    phrase_scroll(mut e,cursor,1.0,2000.0)
+    assert phrase_start(e) == 0
+    for _ in 0..9 { assert phrase_control(mut e,"phraseView",4) }
+    assert phrase_span(e) == 4
+    e.p.patterns[0].steps = 16
+    assert phrase_start(e) == 12
+    assert phrase_control(mut e,"phraseView",3)
+    assert phrase_start(e) == 0 && phrase_span(e) == 16 && e.beat.phrase.grid == 8
+    assert phrase_control(mut e,"phraseViewport",0)
+    assert !phrase_control(mut e,"pad",0)
+}
+
+test "phrase tails retain true endpoints and ids across viewport boundaries" {
+    let e = phrase_view_fixture()
+    e.beat.phrase.start = 100
+    e.beat.phrase.span = 16
+    let b = PhraseBlock { note: BeatNote { pad: 15,step: 98 },start: 98*240,end: 104*240 }
+    let .Some(body) = phrase_body(e,b,22.0) else { assert false; return }
+    assert body.x == phrase_left() && body.id == 15*MAX_STEPS+98 && body.action == "phraseNote"
+    assert body.w == phrase_width(e)/4.0
+    let .Some(grip) = phrase_grip(e,b,body) else { assert false; return }
+    assert grip.id == body.id && grip.action == "phraseEnd" && grip.x+grip.w == phrase_x(e,104)
+    b.end = 117*240
+    let .Some(tail) = phrase_body(e,b,22.0) else { assert false; return }
+    assert tail.w == phrase_width(e) && phrase_grip(e,b,tail).is_none()
+    b.end = 100*240
+    assert phrase_body(e,b,22.0).is_none()
+}
+
+test "phrase durations follow offset, gate, swing and cross-lane chokes in playback order" {
+    let e = phrase_view_fixture()
+    e.p.kit.pads[0].choke = 1
+    e.p.kit.pads[1].choke = 1
+    e.p.patterns[0].swing = 60.0
+    e.p.patterns[0].notes = [BeatNote { pad: 1,step: 1,shift: -8,gate: 99 },BeatNote { pad: 0,step: 0 },BeatNote { pad: 1,step: 4,offset: 120 }]
+    let blocks = phrase_blocks(e)
+    assert blocks[0].start == 0 && blocks[0].end == 280
+    assert blocks[1].start == 280 && blocks[1].end == 379
+    assert blocks[2].start == 960 && blocks[2].end == 1320
+    let plan = pattern_plan(e.p,e.p.patterns[0],e.pool.bank,16)
+    assert plan.voices.len() == blocks.len()
+    for i in 0..blocks.len() {
+        assert plan.voices[i].stop == frame(blocks[i].end,e.p.bpm,48000)
+    }
+    e.p.kit.pads[1].mute = true
+    assert phrase_blocks(e)[0].end == 480
+    e.p.kit.pads[1].mute = false
+    e.p.patterns[0].notes[0].step = 0
+    assert phrase_blocks(e)[0].end == 0
+}
+
+test "expired splits do not choke earlier notes and an end-of-pattern onset stays selectable" {
+    let e = phrase_view_fixture()
+    e.p.kit.pads[0].choke = 1
+    e.p.kit.pads[1].choke = 1
+    e.p.patterns[0].notes = [BeatNote { pad: 0,step: 0 },BeatNote { pad: 1,step: 1,offset: 480 },BeatNote { pad: 0,step: MAX_STEPS-1,shift: 239 }]
+    let blocks = phrase_blocks(e)
+    assert blocks[0].end == 480 && blocks[1].end == blocks[1].start
+    assert blocks[2].end == MAX_STEPS*240
+    let .Some(body) = phrase_body(e,blocks[2],22.0) else { assert false; return }
+    assert body.w >= 2.0 && body.x+body.w == e.w-14.0
+    assert phrase_grip(e,blocks[2],body).is_none()
+}

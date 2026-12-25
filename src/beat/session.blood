@@ -7,7 +7,10 @@ pub struct BeatSession {
     pub editing_sample: bool = false
     pub chop_asset: u64 = 0, pub chop_focus: u64 = 0, pub chop_cue: u64 = 0
     pub active: bool = false, pub playing: bool = false, pub recording: bool = false
-    pub pattern: u64 = 0, pub selected: u64 = 0, pub pad: u64 = 0, pub page: u64 = 0, pub step: u64 = 64
+    pub pattern: u64 = 0, pub selected: u64 = 0, pub pad: u64 = 0, pub page: u64 = 0, pub step: u64 = MAX_STEPS
+    pub sync_dirty: bool = false
+    pub backing: bool = false, priv accompaniment: Plan = Plan {}
+    pub phrases: bool = false, pub view_chosen: bool = false, pub phrase: PhraseState = PhraseState {}
     pub click: bool = false, pub clock: Chop = Chop {}
     pub quantize: u64 = 100, pub view: Viewport = Viewport {}
     pub position: u64 = 0, pub cursor: u64 = 0, pub phase_offset: u64 = 0
@@ -22,7 +25,7 @@ pub struct BeatSession {
 }
 
 @derive(Copy)
-pub struct HeldPad { pub pad: u64, pub start: u64, pub step: u64 = 64, pub pattern: u64 = 0, pub elapsed_ticks: f64 = 0.0 }
+pub struct HeldPad { pub pad: u64, pub start: u64, pub step: u64 = MAX_STEPS, pub pattern: u64 = 0, pub elapsed_ticks: f64 = 0.0 }
 
 priv fn held_ticks(h: HeldPad,now: u64,bpm: f64) -> f64 {
     h.elapsed_ticks + (now-h.start).to_f64()*16.0*bpm/48000.0
@@ -32,13 +35,22 @@ priv fn held_ticks(h: HeldPad,now: u64,bpm: f64) -> f64 {
 // original frame clock, accumulating fractional ticks until the key comes up.
 priv fn BeatSession.retime_grid(mut d: BeatSession,now: u64,length: u64,bpm: f64) {
     let old = d.playback.length
-    if !d.playing || old == 0 || length == 0 || d.clock.bpm == bpm { return }
-    for h in mut d.held {
-        h.elapsed_ticks = held_ticks(h,now,d.clock.bpm)
-        h.start = now
+    if old == 0 || length == 0 || (d.clock.bpm == bpm && old == length) { return }
+    if !d.playing {
+        if d.clock.bpm != bpm { d.position = frame(ticks(d.position,d.clock.bpm,48000),bpm,48000) }
+        d.position %= length
+        return
     }
     let phase = (now+d.phase_offset)%old
-    let next = std.num.min(length-1,std.f64.round(phase.to_f64()*length.to_f64()/old.to_f64()).to_u64())
+    // Grow or shorten around the audible step, not the unwrapped device time.
+    let next = phase%length
+    if d.clock.bpm != bpm {
+        for h in mut d.held {
+            h.elapsed_ticks = held_ticks(h,now,d.clock.bpm)
+            h.start = now
+        }
+        next = std.num.min(length-1,std.f64.round(phase.to_f64()*length.to_f64()/old.to_f64()).to_u64())
+    }
     d.phase_offset = (next+length-now%length)%length
 }
 
@@ -70,6 +82,11 @@ priv fn seed_kit(mut e: Editor) {
     e.beat.page = std.num.min(e.beat.page,e.p.patterns[e.beat.pattern].steps/16-1)
 }
 
+priv fn kit_help(phrases: bool) -> str {
+    if phrases { "Click ruler to seek • Shift-click to group • Option-drag to copy • ⌘E split" }
+    else { "Drag sideways for cutoff   ·   ⌥ fine   ·   Drag vertically for velocity   ·   ⇧ drag for timing" }
+}
+
 pub fn enter_kit(mut e: Editor) needs { Device, Media } {
     if e.drag.action != "" || e.beat.active || e.chop.active || e.swap.active { return }
     if e.preview != 0 { e.rebuild() }
@@ -83,8 +100,12 @@ pub fn enter_kit(mut e: Editor) needs { Device, Media } {
     seed_kit(mut e)
     e.beat.active = true
     e.beat.view = Viewport {}
-    e.beat.step = 64
-    e.status = if e.device { "Drag sideways for cutoff   ·   ⌥ fine   ·   Drag vertically for velocity   ·   ⇧ drag for timing" } else { "No audio device • editing and export still available" }
+    phrase_clear(mut e)
+    if !e.beat.view_chosen {
+        let pat = e.p.patterns[e.beat.pattern]
+        e.beat.phrases = pat.steps > 64 || (pat.notes.any { n => n.offset != 0 || e.p.kit.pads[n.pad].sync != 0 })
+    }
+    e.status = if e.device { kit_help(e.beat.phrases) } else { "No audio device • editing and export still available" }
     e.hits.clear()
     stop_kit(mut e)
     refresh_beat(mut e,false)
@@ -120,6 +141,23 @@ priv fn stop_kit(mut e: Editor) needs { Device } {
     Device.reset(0)
 }
 
+// Move the pattern and its backing together, without seeking the arrangement
+// or changing the monotonic clock used for live pad releases.
+priv fn seek_kit(mut e: Editor,step: u64) needs { Device } {
+    if e.beat.recording { e.status = "Stop recording before moving the playhead"; return }
+    let length = e.beat.playback.length
+    if length == 0 { return }
+    let at = frame(step*240,e.p.bpm,48000)%length
+    e.beat.position = at
+    e.beat.page = step/16
+    if e.beat.playing {
+        let now = Device.recue()
+        e.beat.phase_offset = (at+length-now%length)%length
+        refresh_beat(mut e,false)
+        e.pump_kit()
+    }
+}
+
 priv fn leave_kit(mut e: Editor) needs { Device, Media } {
     if e.beat.picker.open { close_picker(mut e) }
     stop_kit(mut e)
@@ -127,6 +165,7 @@ priv fn leave_kit(mut e: Editor) needs { Device, Media } {
     e.beat.active = false
     e.beat.editing_sample = false
     e.beat.playback = Plan {}
+    e.beat.accompaniment = Plan {}
     e.beat.before = .None
     e.beat.gesture = Hit {}
     e.hits.clear()
@@ -138,6 +177,9 @@ priv fn leave_kit(mut e: Editor) needs { Device, Media } {
 // one-shot can ring across the bar. A new take is heard live this cycle and
 // becomes part of the loop at the next boundary, not twice on the same hit.
 priv fn refresh_beat(mut e: Editor,next_cycle: bool,keep_take: bool = false) needs { Device } {
+    e.beat.sync_dirty = true
+    // A live overdub changes only the excluded pattern, not the backing.
+    if !next_cycle { refresh_backing(mut e) }
     let pat = e.p.patterns[e.beat.pattern]
     if e.beat.clock.cue.is_empty() { e.beat.clock.cue = click_wave() }
     let fresh_plan = pattern_plan(e.p,pat,e.pool.bank,16)
@@ -176,6 +218,9 @@ pub fn BeatSession.mix(d: BeatSession,bank: Vec<Sample>,pos: u64,mut out: [f32])
             if d.boundary > 0 && pos+done >= d.boundary {
                 let _ = render(d.upcoming,bank,at,mut out[done*2..(done+count)*2])
             } else { let _ = render(d.playback,bank,at,mut out[done*2..(done+count)*2]) }
+            if d.backing && !d.accompaniment.voices.is_empty() {
+                add_backing(d.accompaniment,bank,at,mut out[done*2..(done+count)*2])
+            }
             done += count
         }
     } else { for x in mut out { x = 0.0 } }

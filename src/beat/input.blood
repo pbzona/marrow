@@ -1,6 +1,7 @@
 namespace marrow
 
 priv fn cancel_gesture(mut e: Editor) needs { Device } {
+    if e.beat.phrases { phrase_cancel(mut e) }
     if (std.mem.replace(mut e.beat.before,.None)) is .Some(p) {
         e.p = move p
         refresh_beat(mut e,false,true)
@@ -18,8 +19,8 @@ priv fn begin_beat_drag(mut e: Editor,h: Hit,x: f64,y: f64,mods: u64) {
     if h.action == "cell" || h.action == "gateGrip" {
         e.beat.gate_drag = h.action == "gateGrip"
         e.beat.fine_gate = mods & 4 != 0
-        select_pad(mut e,h.id/64)
-        e.beat.step = h.id%64
+        select_pad(mut e,h.id/MAX_STEPS)
+        e.beat.step = h.id%MAX_STEPS
         let pat = e.p.patterns[e.beat.pattern]
         let idx = pat.note_index(e.beat.pad,e.beat.step)
         e.beat.existed = idx < pat.notes.len()
@@ -54,6 +55,10 @@ priv fn grid_drag(mut e: Editor,x: f64,y: f64,release: bool) {
 
 priv fn beat_drag(mut e: Editor,x: f64,y: f64,release: bool) needs { Device, std.sys.Clock } {
     let cmd = e.beat.gesture.action.clone()
+    if cmd == "phraseRow" || cmd == "phraseNote" || cmd == "phraseEnd" {
+        phrase_drag(mut e,x,y,release)
+        return
+    }
     let grid = cmd == "cell" || cmd == "gateGrip"
     if grid { grid_drag(mut e,x,y,release) }
     else {
@@ -83,6 +88,11 @@ priv fn beat_key(mut e: Editor,key: str,mods: u64) needs { Device, Media, Deskto
         if key == "escape" { close_sample_editor(mut e); return }
         if key == "space" { hear_sample(mut e); return }
     }
+    if e.beat.phrases && !e.beat.editing_sample {
+        if mods == 0 && key == "delete" { let _ = phrase_command(mut e,"delete"); return }
+        if mods == 2 && key == "e" { let _ = phrase_command(mut e,"split"); return }
+        if mods == 2 && key == "d" && !e.beat.phrase.selected.is_empty() { let _ = phrase_command(mut e,"dup"); return }
+    }
     if mods == 2 && key == "s" { kit_action(mut e,"kitSave",0); return }
     if mods == 2 && key == "c" { kit_to_chop(mut e); return }
     if mods & 2 != 0 {
@@ -91,6 +101,7 @@ priv fn beat_key(mut e: Editor,key: str,mods: u64) needs { Device, Media, Deskto
             unseed(mut e)
             dispatch(mut e,shortcut(key,mods),0)
             seed_kit(mut e)
+            if e.beat.phrases { phrase_clear(mut e) }
             e.beat.view = Viewport {}
             Device.reset(0)
             refresh_beat(mut e,false)
@@ -146,8 +157,17 @@ pub fn kit_event(mut e: Editor,parts: Vec<str>) needs { Device, Media, Desktop, 
     for t in e.hits { if x >= t.x && x < t.x+t.w && y >= t.y && y < t.y+t.h { h = t.clone() } }
     if parts[0] == "right" {
         if h.action == "pad" || h.action == "row" { sample_editor(mut e,h.id); return }
-        if h.action == "cell" { select_pad(mut e,h.id/64); e.beat.step = h.id%64 }
+        if h.action == "cell" { select_pad(mut e,h.id/MAX_STEPS); e.beat.step = h.id%MAX_STEPS }
         return
+    }
+    if e.beat.phrases && !e.beat.editing_sample {
+        if h.action == "phraseSeek" {
+            let step = phrase_step(e,x)
+            let grid = e.beat.phrase.grid
+            seek_kit(mut e,step-step%grid)
+            return
+        }
+        if phrase_down(mut e,h,x,y,mods) { return }
     }
     match h.action {
         "cell" | "gateGrip" | "padIn" | "padOut" | "kitWave" => begin_beat_drag(mut e,h,x,y,mods),
