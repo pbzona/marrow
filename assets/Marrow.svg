@@ -1,27 +1,34 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <title>Marrow</title>
   <defs>
-    <linearGradient id="red" x1="0.31" y1="0" x2="0.65" y2="1">
-      <stop stop-color="#ff3342"/>
-      <stop offset="0.48" stop-color="#e41130"/>
-      <stop offset="1" stop-color="#a70320"/>
+    <linearGradient id="tile" x2="0.25" y2="1">
+      <stop stop-color="#39333d"/><stop offset="1" stop-color="#110e12"/>
     </linearGradient>
     <linearGradient id="rim" x2="0" y2="1">
-      <stop stop-color="#ff7581"/>
-      <stop offset="0.42" stop-color="#ee1636"/>
-      <stop offset="1" stop-color="#87021b"/>
+      <stop stop-color="#69606b"/><stop offset="0.55" stop-color="#28212a"/><stop offset="1" stop-color="#08060a"/>
     </linearGradient>
-    <!-- 80-unit circular ends on a 128-unit stem. Extend only the lower left. -->
-    <path id="bone" d="M 512 240
-      A 80 80 0 1 1 576 368
-      V 656
-      A 80 80 0 1 1 512 784
-      A 80 80 0 0 1 448 816
-      H 384
-      A 80 80 0 0 1 384 656
-      H 448 V 368
-      A 80 80 0 1 1 512 240 Z"/>
+    <linearGradient id="vinyl" x1="0.15" y1="0.15" x2="0.85" y2="0.85">
+      <stop stop-color="#37313b"/><stop offset="0.28" stop-color="#17131b"/>
+      <stop offset="0.58" stop-color="#09080c"/><stop offset="1" stop-color="#30252f"/>
+    </linearGradient>
+    <linearGradient id="tape" x2="0.12" y2="1">
+      <stop stop-color="#ff6971"/><stop offset="0.45" stop-color="#ff354e"/><stop offset="1" stop-color="#e50631"/>
+    </linearGradient>
+    <linearGradient id="fold" x2="0" y2="1">
+      <stop stop-color="#8c0026"/><stop offset="0.6" stop-color="#de0736"/><stop offset="1" stop-color="#ff3851"/>
+    </linearGradient>
   </defs>
-  <path fill="url(#red)" stroke="url(#rim)" stroke-width="5" d="M 381 102 H 643 C 742 102 792 111 837 144 C 879 174 904 216 915 269 C 921 299 922 335 922 381 V 643 C 922 742 913 792 880 837 C 850 879 808 904 755 915 C 725 921 689 922 643 922 H 381 C 282 922 232 913 187 880 C 145 850 120 808 109 755 C 103 725 102 689 102 643 V 381 C 102 282 111 232 144 187 C 174 145 216 120 269 109 C 299 103 335 102 381 102 Z"/>
-  <use href="#bone" fill="#fffaf5" transform="translate(22 8) rotate(30 512 512)"/>
+  <path fill="url(#tile)" stroke="url(#rim)" stroke-width="5" d="M381 102H643Q790 102 856 168T922 381V643Q922 790 856 856T643 922H381Q234 922 168 856T102 643V381Q102 234 168 168T381 102Z"/>
+  <circle cx="512" cy="512" r="365" fill="url(#vinyl)" stroke="#0c090e" stroke-width="6"/>
+  <g fill="none" stroke="#dcc5d7" stroke-opacity="0.13" stroke-width="3">
+    <circle cx="512" cy="512" r="346"/><circle cx="512" cy="512" r="332"/>
+    <circle cx="512" cy="512" r="318"/><circle cx="512" cy="512" r="293"/>
+    <circle cx="512" cy="512" r="279"/><circle cx="512" cy="512" r="265"/>
+    <circle cx="512" cy="512" r="240"/><circle cx="512" cy="512" r="226"/>
+  </g>
+  <!-- One folded strip: the left leg passes over the return, then under the right diagonal. -->
+  <path fill="url(#fold)" d="M302 332H422L572 605H452Z"/>
+  <path fill="url(#fold)" d="M602 332H722L790 692H670Z"/>
+  <path fill="url(#tape)" d="M302 332H422L354 692H234Z"/>
+  <path fill="url(#tape)" d="M602 332H722L572 605H452Z"/>
 </svg>
