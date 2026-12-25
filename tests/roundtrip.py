@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -11,7 +12,7 @@ import unittest
 import wave
 
 
-MARROW = Path(__file__).resolve().parents[1] / "marrow"
+MARROW = Path(os.environ.get("MARROW_BINARY", Path(__file__).resolve().parents[1] / "marrow"))
 
 
 def write_asset(path, asset_id, rate, frames):

@@ -1,0 +1,19 @@
+Marrow runs FFmpeg and ffprobe as separate programs. They include the LAME
+MP3 encoder. These tools are free software, supplied without warranty.
+
+FFmpeg 9.1 (https://ffmpeg.org/) — FFmpeg developers, LGPL 2.1 or later.
+See COPYING.LGPLv2.1 and LICENSE.md for details and component notices.
+LAME 4.1 (https://lame.sourceforge.io/) — LAME project, LGPL 2 or later.
+See LAME-COPYING.txt and LAME-LICENSE.txt.
+
+The matching Marrow release at https://github.com/pbzona/marrow/releases
+includes a media-sources.tar.gz archive containing both unmodified upstream
+source distributions and the build script. Extract it and run
+
+    bash build-media.sh
+
+in the extracted directory on Apple Silicon with macOS 15+ and Apple Command
+Line Tools. No network access is needed with both archives present. The tools
+are written to bin/. To rebuild with modifications, replace the corresponding
+archive and update its SHA-256 in the script. You may use the resulting tools
+independently or put them in Marrow.app/Contents/MacOS/ and re-sign the app.

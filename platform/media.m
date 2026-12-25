@@ -270,6 +270,12 @@ static NSString *analyse(const float *pcm, size_t frames, double rate, MMediaJob
 }
 
 static NSString *executable(NSString *name) {
+    NSBundle *bundle = NSBundle.mainBundle;
+    if ([bundle.bundlePath.pathExtension isEqual:@"app"] &&
+        ([name isEqual:@"ffmpeg"] || [name isEqual:@"ffprobe"])) {
+        NSString *helper = [bundle pathForAuxiliaryExecutable:name];
+        if (helper && [files() isExecutableFileAtPath:helper]) return helper;
+    }
     NSString *path = NSProcessInfo.processInfo.environment[@"PATH"] ?: @"";
     for (NSString *dir in [[path stringByAppendingString:@":/opt/homebrew/bin:/usr/local/bin"] componentsSeparatedByString:@":"]) {
         if (!dir.isAbsolutePath) continue;
@@ -587,8 +593,12 @@ static NSString *downloadAudio(MMediaJob *job, NSString *video, uint64_t preset,
     NSString *dest = [root stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%llu",video,preset]];
     if ([files() fileExistsAtPath:dest]) return recording(dest,format,video,error);
     NSString *ffmpeg = executable(@"ffmpeg");
-    if (!tool || !ffmpeg || !executable(@"ffprobe")) {
-        *error = @"Install yt-dlp and FFmpeg: brew install yt-dlp ffmpeg";
+    if (!tool) {
+        *error = @"Install yt-dlp: brew install yt-dlp";
+        return nil;
+    }
+    if (!ffmpeg || !executable(@"ffprobe")) {
+        *error = @"Install FFmpeg: brew install ffmpeg";
         return nil;
     }
     NSString *stage = [root stringByAppendingPathComponent:[@".import-" stringByAppendingString:NSUUID.UUID.UUIDString]];
