@@ -18,7 +18,7 @@ priv fn slices(e: Editor,mut hits: Vec<Hit>,y: f64,h: f64) needs { Desktop } {
     let n = d.cuts.len()-1
     for i in 0..n {
         let x = std.num.max(32.0,base+d.cuts[i].to_f64()*scale)
-        let width = std.num.min(e.w-32.0,base+d.cuts[i+1].to_f64()*scale)-x
+        let width = std.num.min(e.w-32.0,base+d.slice_end(i).to_f64()*scale)-x
         if width <= 0.0 { continue }
         let tint = pad_color(d,i)
         let bg = if tint == SCARLET { WINE } else if tint == AMBER { 0x493627 } else if i%2 == 0 { PANEL } else { 0x2a2027 }
@@ -29,12 +29,32 @@ priv fn slices(e: Editor,mut hits: Vec<Hit>,y: f64,h: f64) needs { Desktop } {
     clip_wave(e.pool.bank[d.slot],d.clip,base,y+38.0,full,h-62.0,32.0,e.w-32.0,WAVE_RED,false)
     for i in 0..n {
         let .Some(x) = d.cut_x(i,e.w) else { continue }
-        let color = if d.dragging == i+1 { FG } else { AMBER }
+        let color = if !d.dragging_end && d.dragging == i+1 { FG } else { AMBER }
         box(x-1.0,y,2.0,h,color)
         Desktop.rect(x-6.0,y,12.0,19.0,color,3.0)
         box(x-2.0,y+5.0,1.0,9.0,BG)
         box(x+1.0,y+5.0,1.0,9.0,BG)
         hit(mut hits,x-CUT_RADIUS,y,CUT_RADIUS*2.0,h,"cut",i)
+    }
+    // The bottom grip remains accessible when the end and next start coincide.
+    for i in 0..n {
+        let stop = d.slice_end(i)
+        let trimmed = stop < d.cuts[i+1]
+        if trimmed {
+            let left = std.num.max(32.0,base+stop.to_f64()*scale)
+            let right = std.num.min(e.w-32.0,base+d.cuts[i+1].to_f64()*scale)-1.0
+            if right > left {
+                box(left,y,right-left,h,BG)
+                clip_wave(e.pool.bank[d.slot],d.clip,base,y+38.0,full,h-62.0,left,right,0x564a54,true)
+            }
+        }
+        let .Some(x) = d.cut_x(i,e.w,true) else { continue }
+        let color = if d.dragging_end && d.dragging == i+1 { FG } else { 0x84caff }
+        if trimmed || i+1 == n { box(x-1.0,y+22.0,2.0,h-22.0,color) }
+        Desktop.rect(x-6.0,y+h-19.0,12.0,19.0,color,3.0)
+        box(x-2.0,y+h-14.0,1.0,9.0,BG)
+        box(x+1.0,y+h-14.0,1.0,9.0,BG)
+        hit(mut hits,x-CUT_RADIUS,y+h-24.0,CUT_RADIUS*2.0,24.0,"cutEnd",i)
     }
     if d.current.end > 0 {
         let pos = d.current.first+d.now-d.current.at
@@ -57,7 +77,7 @@ priv fn pads(e: Editor,mut hits: Vec<Hit>,y: f64) needs { Desktop } {
         if i == d.selected { Desktop.rect(x-2.0,top-2.0,w-3.0,h+4.0,FG,10.0) }
         Desktop.rect(x,top,w-7.0,h,if color == SCARLET { CRIMSON } else { color },8.0)
         Desktop.text(x+14.0,top+10.0,w-29.0,26.0,ink,pad_name(i))
-        let ms = (d.cuts[i+1]-d.cuts[i])/48
+        let ms = (d.slice_end(i)-d.cuts[i])/48
         let caption = if color == AMBER { "Queued" } else if color == SCARLET { "Playing" } else { "${ms} ms" }
         label(x+14.0,top+h-28.0,w-31.0,if color == KEY { DIM } else { ink },"${i+1}   $caption")
         hit(mut hits,x,top,w-7.0,h,"pad",i)
@@ -91,7 +111,7 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     let end_frame = d.view.position(1.0,d.length())
     button(mut hits,620.0,88.0,137.0,"Fit cuts to view   V","sliceView",0,d.view.zoom > 1.0)
     let end = e.h-if n > 8 { 302.0 } else { 252.0 }
-    label(40.0,end-19.0,e.w-80.0,DIM,"${first/48} – ${end_frame/48} ms    ·    Scroll or pinch to zoom    ·    Click or drag the strip to jump    ·    Drag gold lines to move starts, including A")
+    label(40.0,end-19.0,e.w-80.0,DIM,"${first/48} – ${end_frame/48} ms    ·    Drag gold for start   ·   Drag blue for end   ·   ⌥ click blue to reset   ·   Scroll to zoom")
     let phase = d.phase(d.now)
     let beat = d.beat(phase)
     label(e.w-335.0,93.0,130.0,FG,"${d.bpm} BPM   4/4")

@@ -4,7 +4,7 @@ For a worked example, [build a one-bar beat](workflows.md#make-a-beat-from-sever
 
 ## Collect hits
 
-**C** opens Chop on the selected recording or clip. Zoom, pan, move the gold dividers and play a pad. The selected pad letter appears in the top bar. Use the buttons there or right-click a pad:
+**C** opens Chop on the selected recording or clip. Drag the top gold handles to set starts. Drag a bottom blue handle left to end a hit early, including the last pad. Option-click that handle to follow the next start again. Playback, saved chops, kit assignments and exports all use the trimmed length. The selected pad letter appears in the top bar. Use the buttons there or right-click a pad:
 
 - **Save slice** (⌘S in Chop) keeps a standalone sample in **Chops**, separate from Songs.
 - **Add to kit** also assigns that sound to the first empty pad. Check the kit name and next free pad above the button before adding a hit. The button briefly confirms the assigned pad. When no pads are available, the header reads **Kit full**. Repeat across songs without a separate export or import step. If the kit is full, open it and select a pad and use **Remove sample**.

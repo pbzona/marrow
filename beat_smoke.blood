@@ -34,8 +34,17 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     let y = h.y+h.h/2.0
     assert event(mut e,"right\t$x\t$y\t0") && e.chop.menu
     assert event(mut e,"key\tescape\t0") && e.chop.active && !e.chop.menu
+    draw(mut e)
+    let tail = control(e,"cutEnd",1)
+    let tx = tail.x+tail.w/2.0
+    let ty = tail.y+tail.h/2.0
+    let half = tx-(e.w-64.0)/16.0
+    assert event(mut e,"down\t$tx\t$ty\t0") && e.chop.dragging_end
+    assert event(mut e,"drag\t$half\t$ty\t0") && event(mut e,"up\t$half\t$ty\t0")
+    assert e.chop.slice_end(1) == 36000 && e.chop.cuts[2] == 48000
+    draw(mut e)
     assert event(mut e,"key\ts\t0") && event(mut e,"key\ts\t2")
-    assert e.p.assets.len() == 2 && e.p.assets[1].frames == 24000
+    assert e.p.assets.len() == 2 && e.p.assets[1].frames == 12000
     assert e.p.kit.first_free() == .Some(0)
     tap(mut e,"sliceKit",0)
     assert e.p.kit.first_free() == .Some(1)

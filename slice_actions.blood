@@ -5,7 +5,7 @@ priv fn remove_slice(path: str) -> str needs { std.sys.Fs } {
 }
 
 priv fn render_slice(e: Editor,pad: u64,path: str,report: u64 -> bool) -> str needs { std.sys.Fs } {
-    let long = e.chop.cuts[pad+1]-e.chop.cuts[pad] >= 480000
+    let long = e.chop.slice_end(pad)-e.chop.cuts[pad] >= 480000
     slice_wav(e.chop,e.pool.bank,pad,path,{ pct => !long || report(pct) }) ?? "Cannot write WAV: $path"
 }
 
@@ -39,7 +39,7 @@ priv fn write_slices(e: Editor,dir: str,report: u64 -> bool) -> str needs { std.
 // reorder prepared samples) until both temporary Chop plans have gone away.
 priv fn keep_slice(mut e: Editor,action: str) -> str needs { Desktop, Device, Media, std.sys.Fs, std.sys.Clock } {
     let pad = e.chop.selected
-    if e.chop.cuts[pad+1]-e.chop.cuts[pad] > 67108864 { return "Too large for the library • export WAV instead" }
+    if e.chop.slice_end(pad)-e.chop.cuts[pad] > 67108864 { return "Too large for the library • export WAV instead" }
     if action == "sliceKit" && e.p.kit.first_free().is_none() { return "Kit full • clear a pad first" }
     let root = std.path.parent(e.library.path) ?? ""
     if !root.starts_with("/") { return "Library unavailable • export WAV instead" }

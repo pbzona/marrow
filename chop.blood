@@ -11,7 +11,7 @@ pub struct Strike {
 // Keep only editing state between visits. Plans and bank indices must be
 // resolved again after imports, undo, and completed background transforms.
 pub struct ChopLayout {
-    pub view: Viewport, pub cuts: Vec<u64>, pub selected: u64, pub grid: u64, pub click: bool
+    pub view: Viewport, pub cuts: Vec<u64>, pub ends: Vec<u64>, pub selected: u64, pub grid: u64, pub click: bool
 }
 
 pub struct Chop {
@@ -23,6 +23,8 @@ pub struct Chop {
     pub click: bool = false, pub cue: Vec<f32> = [], pub bpm: f64 = 120.0, pub left: u64 = 0
     pub cue_cuts: Vec<u64> = [], pub too_many_cuts: bool = false
     pub cuts: Vec<u64> = [], pub grid: u64 = 0, pub selected: u64 = 0
+    // Zero follows the next start. Explicit ends are rendered frame offsets.
+    pub ends: Vec<u64> = [], pub dragging_end: bool = false
     pub menu: bool = false, pub menu_x: f64 = 0.0, pub menu_y: f64 = 0.0
     pub message: str = "", pub changed: bool = false
     // One-based so zero remains idle for viewport navigation, even on pad A.
@@ -36,12 +38,13 @@ pub struct Chop {
 pub fn Chop.length(d: Chop) -> u64 { d.source.length-d.source.voices[0].start }
 
 pub fn Chop.layout(d: Chop) -> ChopLayout {
-    ChopLayout { view: d.view,cuts: d.cuts.clone(),selected: d.selected,grid: d.grid,click: d.click }
+    ChopLayout { view: d.view,cuts: d.cuts.clone(),ends: d.ends.clone(),selected: d.selected,grid: d.grid,click: d.click }
 }
 
 pub fn Chop.restore_layout(mut d: Chop,saved: ChopLayout) {
     d.view = saved.view
     d.cuts = saved.cuts.clone()
+    d.ends = saved.ends.clone()
     d.selected = saved.selected
     d.grid = saved.grid
     d.click = saved.click
@@ -71,6 +74,7 @@ pub fn Chop.divide(mut d: Chop,count: u64) {
     d.selected = 0
     d.message = ""
     d.cuts.clear()
+    d.ends.clear()
     if count == 0 {
         let origin = d.source.voices[0].start
         for seg in d.source.voices[0].regions { d.cuts.push(seg.start-origin) }
@@ -88,10 +92,22 @@ pub fn Chop.slice_view(mut d: Chop) {
     d.selected = selected
 }
 
+pub fn Chop.slice_end(d: Chop,i: u64) -> u64 {
+    let next = d.cuts[i+1]
+    if d.ends.is_empty() || d.ends[i] == 0 { return next }
+    std.num.min(next,d.ends[i])
+}
+
+pub fn Chop.trim_end(mut d: Chop,i: u64,at: u64) {
+    if i >= d.cuts.len() || i+1 == d.cuts.len() { return }
+    if d.ends.is_empty() { d.ends = Vec.filled<u64>(d.cuts.len()-1,0) }
+    d.ends[i] = if at >= d.cuts[i+1] { 0 } else { std.num.max(d.cuts[i]+1,at) }
+}
+
 pub fn Chop.cut(mut d: Chop,i: u64,at: u64) {
     if i >= d.cuts.len() || i+1 == d.cuts.len() { return }
     let first = if i == 0 { 0 } else { d.cuts[i-1]+1 }
-    d.cuts[i] = std.num.clamp(at,first,d.cuts[i+1]-1)
+    d.cuts[i] = std.num.clamp(at,first,d.slice_end(i)-1)
 }
 
 pub fn Chop.advance(mut d: Chop,now: u64) {
@@ -123,7 +139,7 @@ pub fn Chop.trigger(mut d: Chop,p: Project,pad: u64,now: u64) {
     d.message = ""
     d.advance(now)
     let at = d.launch(p,now)
-    d.queued = Strike { pad,at,first: d.cuts[pad],end: d.cuts[pad+1] }
+    d.queued = Strike { pad,at,first: d.cuts[pad],end: d.slice_end(pad) }
     d.advance(now)
 }
 

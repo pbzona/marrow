@@ -76,7 +76,7 @@ priv fn chop_action(mut e: Editor,action: str,id: u64) needs { Device, Media } {
             "pad" => { e.chop.running = true; e.chop.trigger(e.p,id,now) },
             "sliceView" => e.chop.slice_view(),
             "divide" => e.chop.divide(id),
-            "cues" => { e.chop.silence(); e.chop.selected = 0; e.chop.message = ""; e.chop.cuts = e.chop.cue_cuts.clone() },
+            "cues" => { e.chop.silence(); e.chop.selected = 0; e.chop.message = ""; e.chop.cuts = e.chop.cue_cuts.clone(); e.chop.ends.clear() },
             "grid" => { e.chop.grid = id; e.chop.queued = Strike {} },
             "click" => {
                 e.chop.click = !e.chop.click
@@ -92,23 +92,24 @@ priv fn chop_action(mut e: Editor,action: str,id: u64) needs { Device, Media } {
 
 priv const CUT_RADIUS: f64 = 7.0
 
-// Only starts in the viewport get handles. Slice view rounds the left
+// Only visible boundaries get handles. Slice view rounds the left
 // boundary to a whole frame, which may put it just beyond the pixel edge.
-pub fn Chop.cut_x(d: Chop,i: u64,width: f64) -> Option<f64> {
+pub fn Chop.cut_x(d: Chop,i: u64,width: f64,ending: bool = false) -> Option<f64> {
     if i >= d.cuts.len() || i+1 == d.cuts.len() || width <= 64.0 { return .None }
     let length = d.length()
-    let at = d.cuts[i]
+    let at = if ending { d.slice_end(i) } else { d.cuts[i] }
     if at < d.view.position(0.0,length) || at > d.view.position(1.0,length) { return .None }
     let fraction = (at.to_f64()/length.to_f64()-d.view.pan)*d.view.zoom
     .Some(32.0+std.num.clamp(fraction,0.0,1.0)*(width-64.0))
 }
 
-pub fn Chop.begin_cut(mut d: Chop,i: u64,x: f64,width: f64) {
-    let .Some(center) = d.cut_x(i,width) else { return }
+pub fn Chop.begin_cut(mut d: Chop,i: u64,x: f64,width: f64,ending: bool = false) {
+    let .Some(center) = d.cut_x(i,width,ending) else { return }
     if std.f64.abs(x-center) > CUT_RADIUS { return }
     d.selected = i
     d.message = ""
-    d.original_cut = d.cuts[i]
+    d.dragging_end = ending
+    d.original_cut = if ending { d.ends.get(i) ?? 0 } else { d.cuts[i] }
     d.dragging = i+1
     d.grab = x-center
 }
@@ -116,17 +117,44 @@ pub fn Chop.begin_cut(mut d: Chop,i: u64,x: f64,width: f64) {
 pub fn Chop.drag_cut(mut d: Chop,x: f64,width: f64,release: bool) {
     if d.dragging == 0 { return }
     let index = d.dragging-1
-    if release { d.dragging = 0 }
+    let ending = d.dragging_end
+    if release { d.dragging = 0; d.dragging_end = false }
     if width <= 64.0 { return }
     let fraction = std.num.clamp((x-d.grab-32.0)/(width-64.0),0.0,1.0)
     let frame = d.view.position(fraction,d.length())
-    d.cut(index,frame)
+    if ending { d.trim_end(index,frame) } else { d.cut(index,frame) }
+}
+
+// The ring already contains lookahead. Refill from the consumed position
+// when a sounding or queued hit changes length, without restarting the loop.
+priv fn refresh_cut(mut e: Editor) needs { Device } {
+    if !e.chop.running { return }
+    let active = e.chop.current
+    let queued = e.chop.queued
+    let update = active.end != 0 && active.end != e.chop.slice_end(active.pad)
+    let pending = queued.end != 0 && (queued.end != e.chop.slice_end(queued.pad) || queued.first != e.chop.cuts[queued.pad])
+    if !update && !pending { return }
+    e.chop.cursor = Device.recue()
+    if update {
+        let end = e.chop.slice_end(active.pad)
+        if end > active.first { e.chop.current.end = end } else { e.chop.current = Strike {} }
+    }
+    if pending {
+        e.chop.queued.first = e.chop.cuts[queued.pad]
+        e.chop.queued.end = e.chop.slice_end(queued.pad)
+    }
+    e.pump_chop()
 }
 
 pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Desktop, Device, Media, std.sys.Fs, std.sys.Clock } {
     if e.chop.dragging != 0 && (parts[0] == "blur" || parts[0] == "resize" || (parts.len() == 3 && parts[0] == "key" && parts[1] == "escape")) {
-        e.chop.cuts[e.chop.dragging-1] = e.chop.original_cut
+        let i = e.chop.dragging-1
+        if e.chop.dragging_end {
+            if !e.chop.ends.is_empty() { e.chop.ends[i] = e.chop.original_cut }
+        } else { e.chop.cuts[i] = e.chop.original_cut }
         e.chop.dragging = 0
+        e.chop.dragging_end = false
+        refresh_cut(mut e)
         return
     }
     if parts.len() == 3 && parts[0] == "key" {
@@ -165,8 +193,8 @@ pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Desktop, Device, Media,
         let h = Hit {}
         for t in e.hits {
             if x < t.x || x >= t.x+t.w || y < t.y || y >= t.y+t.h { continue }
-            // Closely spaced handles overlap. Keep both starts reachable.
-            if h.action == "cut" && t.action == "cut" && std.f64.abs(x-h.x-CUT_RADIUS) <= std.f64.abs(x-t.x-CUT_RADIUS) { continue }
+            // Closely spaced handles overlap. Keep adjacent grips reachable.
+            if (h.action == "cut" || h.action == "cutEnd") && t.action == h.action && std.f64.abs(x-h.x-CUT_RADIUS) <= std.f64.abs(x-t.x-CUT_RADIUS) { continue }
             h = t.clone()
         }
         if e.chop.menu {
@@ -176,7 +204,7 @@ pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Desktop, Device, Media,
             return
         }
         if parts[0] == "right" {
-            if e.chop.dragging == 0 && (h.action == "pad" || h.action == "cut") && h.id+1 < e.chop.cuts.len() {
+            if e.chop.dragging == 0 && (h.action == "pad" || h.action == "cut" || h.action == "cutEnd") && h.id+1 < e.chop.cuts.len() {
                 e.chop.selected = h.id
                 e.chop.message = ""
                 e.chop.menu = true
@@ -187,6 +215,13 @@ pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Desktop, Device, Media,
             return
         }
         if h.action == "cut" { e.chop.begin_cut(h.id,x,e.w) }
+        else if h.action == "cutEnd" {
+            if (std.num.parse_u64(parts[3]) ?? 0) & 4 != 0 {
+                e.chop.selected = h.id
+                e.chop.trim_end(h.id,e.chop.cuts[h.id+1])
+                refresh_cut(mut e)
+            } else { e.chop.begin_cut(h.id,x,e.w,true) }
+        }
         else if h.action == "resetCuts" && e.chop.dragging == 0 {
             if e.chop.running { e.chop.cursor = Device.recue() }
             if dialog(4,"Reset cuts and zoom?","Replace this layout with eight equal slices of the full input. Saved chops, kit pads and other layouts stay untouched.") == "yes" {
@@ -199,5 +234,8 @@ pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Desktop, Device, Media,
         else if h.action.starts_with("slice") && h.action != "sliceView" { slice_action(mut e,h.action) }
         else if h.action != "" && h.action != "navigate" { chop_action(mut e,h.action,h.id) }
     }
-    if parts[0] == "drag" || parts[0] == "up" { e.chop.drag_cut(x,e.w,parts[0] == "up") }
+    if e.chop.dragging != 0 && (parts[0] == "drag" || parts[0] == "up") {
+        e.chop.drag_cut(x,e.w,parts[0] == "up")
+        refresh_cut(mut e)
+    }
 }

@@ -1,0 +1,67 @@
+namespace marrow
+
+test "an early Chop end leaves silence and never moves the next pad" {
+    let p = pad_project()
+    let bank = pad_bank()
+    let d = chop_plan(p,bank,5,0)
+    let starts = d.cuts.clone()
+    d.trim_end(0,6000)
+    d.trigger(p,0,0)
+    assert d.current.end == 6000 && d.cuts == starts
+    let audio = Vec.filled<f32>(256,1.0)
+    d.mix(bank,5936,mut audio)
+    assert audio[0] == 0.25 && audio[126] == 0.0
+    for i in 128..256 { assert audio[i] == 0.0 }
+    d.advance(6000)
+    assert d.current.end == 0
+    d.trigger(p,1,6000)
+    assert d.current.first == 12000 && d.current.end == 24000
+    d.trim_end(7,90000)
+    d.grid = 960
+    d.trigger(p,7,6100)
+    assert d.queued.first == 84000 && d.queued.end == 90000
+}
+
+test "Chop ends follow adjacent starts until trimmed and never cross them" {
+    let d = chop_plan(pad_project(),pad_bank(),5,0)
+    d.cut(1,15000)
+    assert d.slice_end(0) == 15000
+    d.trim_end(0,8000)
+    d.cut(1,18000)
+    assert d.slice_end(0) == 8000
+    d.cut(0,9000)
+    assert d.cuts[0] == 7999
+    d.trim_end(0,0)
+    assert d.slice_end(0) == 8000
+    d.trim_end(0,99999)
+    d.cut(1,13500)
+    assert d.slice_end(0) == 13500
+    d.trim_end(7,90000)
+    let saved = d.layout()
+    d.reset_cuts()
+    assert d.slice_end(7) == 96000
+    d.restore_layout(saved)
+    assert d.slice_end(7) == 90000
+    d.divide(16)
+    assert d.slice_end(15) == 96000
+}
+
+test "zoomed end drag cancels independently and exported audio stops at the chosen frame" {
+    provide { std.sys.MemFs, Desktop, Device, Media, std.sys.Clock.Fixed } {
+        let e = editor()
+        e.w = 1088.0
+        e.pool.bank = pad_bank()
+        e.chop = chop_plan(pad_project(),e.pool.bank,5,0)
+        e.chop.view = Viewport { zoom: 2.0,pan: 0.25 }
+        e.chop.trim_end(2,30000)
+        assert e.chop.cut_x(2,e.w,true) == .Some(160.0)
+        e.chop.begin_cut(2,160.0,e.w,true)
+        e.chop.drag_cut(96.0,e.w,false)
+        assert e.chop.slice_end(2) == 27000
+        chop_event(mut e,["key","escape","0"])
+        assert e.chop.active && e.chop.slice_end(2) == 30000 && e.chop.cuts[3] == 36000
+        assert (slice_wav(e.chop,e.pool.bank,2,"/short.wav",{ _ => true }) ?? "failed") == ""
+        let bytes = std.sys.Fs.read("/short.wav") ?? []
+        assert bytes.len() == 58+6000*8
+    }
+}
