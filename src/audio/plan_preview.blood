@@ -34,6 +34,15 @@ priv fn preview_levels(mut r: Plan,p: Project,h: Hit) {
 // The full, uncut sample length is in the region; the gate, block end and
 // next choke are fixed in musical ticks, not in frames at the previous tempo.
 priv fn preview_timing(mut r: Plan,p: Project,bank: Vec<Sample>,tempo: bool) -> bool {
+    // Retiming a phrase can change its source rate, PCM key or even whether
+    // the offset leaves a hit. Never publish half of a pending tempo change.
+    if tempo && !p.blocks.is_empty() && ((p.kit.pads.any { pad => pad.sync != 0 }) ||
+        (p.patterns.any { pat => pat.notes.any { n => n.offset != 0 } })) {
+        let full = plan(p,bank,p.looping)
+        if full.error != "" { return false }
+        r = move full
+        return true
+    }
     let clips = r.voices.len()-r.beat_ends.len()
     let next = clip_plan(p,bank,p.looping,false,p.tracks.any { t => t.solo })
     if next.error != "" || next.voices.len() != clips { return false }

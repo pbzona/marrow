@@ -41,6 +41,15 @@ test "empty four bar pattern preserves the project tempo and complete rest in MI
     assert data[29] == 0xf8 && data[30] == 0 && data[32] == 0x2f
 }
 
+test "MIDI writes canonical variable-length deltas across two and three byte boundaries" {
+    let bytes = std.bytes.Bytes.new()
+    for t in [0u64,127,128,16383,16384,122880] { midi_delta(mut bytes,t) }
+    assert std.bytes.Bytes.into_vec(move bytes) == [0,127,0x81,0,0xff,127,0x81,0x80,0,0x87,0xc0,0]
+    let data = std.bytes.Bytes.into_vec(pattern_midi(Pattern { id: 5,steps: 512 },120.0))
+    assert data.len() == 35 && data[21] == 13
+    assert data[29] == 0x87 && data[30] == 0xc0 && data[31] == 0 && data[33] == 0x2f
+}
+
 priv fn export_kit() -> Editor {
     let e = editor()
     e.p.ensure_kit()
@@ -71,6 +80,27 @@ test "pattern WAV and active pad stems span one full aligned loop" {
         assert mix[45] == 64 && kick[45] == 64 && snare[45] == 0
         assert mix[48045] == 64 && kick[48045] == 0 && snare[48045] == 64
         assert mix[24045] == 0 && mix[mix.len()-1] == 0
+    }
+}
+
+test "Kit WAV and stems reject pending Sync and render prepared audio, not the original trim" {
+    provide { std.sys.MemFs } {
+        let e = export_kit()
+        e.p.kit.pads[0].sync = 1
+        e.p.kit.pads[0].duration = 4
+        let pat = export_hits()
+        for action in ["beatWav","beatStems"] {
+            assert beat_write(e,pat,action,"/pending",{ _ => true }).contains("Transform not ready")
+        }
+        assert !std.sys.Fs.exists("/pending")? && !std.sys.Fs.exists("/pending-pad-01.wav")?
+        let req = shift_request(e.p.assets[0],0,64,0.0,100)
+        e.pool.bank.push(Sample { key: req.key.clone(),data: Vec.filled<f32>(200,0.25) })
+        assert beat_write(e,pat,"beatWav","/mix.wav",{ _ => true }) == "Exported /mix.wav"
+        assert beat_write(e,pat,"beatStems","/set",{ _ => true }).starts_with("Exported 2")
+        for path in ["/mix.wav","/set-pad-01.wav"] {
+            let bytes = std.sys.Fs.read(path)?
+            assert bytes[45] == 32 && bytes[441] == 32 && bytes[445] == 0
+        }
     }
 }
 

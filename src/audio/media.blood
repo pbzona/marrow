@@ -95,11 +95,28 @@ priv fn Pool.require_shift(mut pool: Pool,mut wanted: Set<str>,a: Asset,first: u
 }
 
 pub fn Pool.prepare(mut pool: Pool,p: Project,analyze: bool) needs { Media } {
+    pool.prepare_audio(p,analyze,false)
+}
+
+pub fn Pool.prepare_kit(mut pool: Pool,p: Project) needs { Media } {
+    pool.prepare_audio(p,false,true)
+}
+
+priv fn Pool.prepare_audio(mut pool: Pool,p: Project,analyze: bool,kit: bool) needs { Media } {
     // Append only while the previous plan may still hold bank indices.
     let wanted: Set<str> = Set.new()
     for a in p.assets {
         if find_sample(pool.bank,a.hash) == pool.bank.len() { continue }
         if analyze && !a.analyzed { pool.queue(a,"analysis:${a.hash}",1,0,a.frames,0,0.0) }
+        if kit {
+            // Live triggers and pattern exports have no track tuning. They may
+            // reference pads that haven't been placed on the timeline yet.
+            for pad in p.kit.pads {
+                if pad.asset == a.id && needs_pad_pcm(p,pad,a,0.0) {
+                    pool.require_shift(mut wanted,a,pad.first,pad.end,pad_request(p,pad,a,0.0))
+                }
+            }
+        }
         for c in p.clips {
             if c.asset != a.id || !p.needs_pcm(c) { continue }
             for i in 0..=c.markers.len() {
@@ -108,20 +125,22 @@ pub fn Pool.prepare(mut pool: Pool,p: Project,analyze: bool) needs { Media } {
             }
         }
     }
-    // Schedule only pads actually referenced by a pitched arrangement block.
+    // Headless and arrangement rendering only need the pads in placed blocks.
     for b in p.blocks {
         let pitch = p.track_pitch(b.track)
-        if pitch == 0.0 { continue }
         for pat in p.patterns {
             if pat.id != b.pattern { continue }
             let seen: Set<u64> = Set.new()
             for n in pat.notes {
-                if !seen.insert(n.pad) || n.pad >= p.kit.pads.len() { continue }
+                if n.pad >= p.kit.pads.len() { continue }
                 let pad = p.kit.pads[n.pad]
-                if pad.asset == 0 { continue }
+                if pad.asset == 0 || (pitch == 0.0 && pad.sync != 1) { continue }
+                if (pad.sync != 0 && n.offset >= pad.duration) || !seen.insert(n.pad) { continue }
                 for a in p.assets {
                     if a.id != pad.asset || find_sample(pool.bank,a.hash) == pool.bank.len() { continue }
-                    pool.require_shift(mut wanted,a,pad.first,pad.end,shift_request(a,pad.first,pad.end,pitch,0))
+                    if needs_pad_pcm(p,pad,a,pitch) {
+                        pool.require_shift(mut wanted,a,pad.first,pad.end,pad_request(p,pad,a,pitch))
+                    }
                     break
                 }
             }

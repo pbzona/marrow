@@ -17,19 +17,57 @@ priv fn pad_levels(p: Project,pad: Pad) -> PadSound {
     PadSound { left: gain*std.num.min(1.0,1.0-pad.pan),right: gain*std.num.min(1.0,1.0+pad.pan) }
 }
 
+priv fn free_rate(a: Asset,pad: Pad) -> f64 {
+    a.rate.to_f64()/48000.0 * pad.speed * std.f64.pow(2.0,pad.pitch/12.0)
+}
+
+priv fn pad_frames_at(p: Project,pad: Pad,a: Asset) -> u64 {
+    if pad.sync != 0 { return frame(pad.duration,p.bpm,48000) }
+    std.num.max<u64>(1,std.f64.round((pad.end-pad.first).to_f64()/free_rate(a,pad)).to_u64())
+}
+
+/// The full selected interval in musical ticks, before offset, gate or choke.
+pub fn pad_duration(p: Project,pad: Pad) -> u64 {
+    if pad.asset == 0 || pad.end <= pad.first { return 0 }
+    if pad.sync != 0 { return pad.duration }
+    for a in p.assets {
+        if a.id == pad.asset { return std.num.max<u64>(1,ticks(pad_frames_at(p,pad,a),p.bpm,48000)) }
+    }
+    0
+}
+
+pub fn pad_pending(p: Project,bank: Vec<Sample>,pad: Pad) -> bool {
+    pad.sync == 1 && resolve_pad(p,bank,pad).pending
+}
+
+// Worker scheduling and playback share one cache key. Sync combines both
+// tunings in one transform. Repitch derives pitch from the desired length;
+// a separate track tuning still shifts the trim at its natural duration.
+priv fn needs_pad_pcm(p: Project,pad: Pad,a: Asset,pitch: f64) -> bool {
+    if pad.sync != 1 { return pitch != 0.0 }
+    // A bar already rendered at this tempo can play immediately, including
+    // when the track cancels the pad's tuning. Keep the native trim offsets.
+    pitch+pad.pitch != 0.0 || a.rate != 48000 || pad_frames_at(p,pad,a) != pad.end-pad.first
+}
+
+priv fn pad_request(p: Project,pad: Pad,a: Asset,pitch: f64) -> Transform {
+    if pad.sync == 1 { return shift_request(a,pad.first,pad.end,pitch+pad.pitch,pad_frames_at(p,pad,a)) }
+    shift_request(a,pad.first,pad.end,pitch,0)
+}
+
 priv fn track_pad(p: Project,bank: Vec<Sample>,pad: Pad,pitch: f64) -> PadSound {
     if pad.asset == 0 || pad.end <= pad.first { return PadSound {} }
     for a in p.assets {
         if a.id != pad.asset { continue }
         let slot = find_sample(bank,a.hash)
         if slot == bank.len() || bank[slot].data.len()/2 != a.frames || pad.end > a.frames { break }
-        let rate = a.rate.to_f64()/48000.0 * pad.speed * std.f64.pow(2.0,pad.pitch/12.0)
-        if rate <= 0.0 { break }
-        let frames = std.num.max<u64>(1,std.f64.round((pad.end-pad.first).to_f64()/rate).to_u64())
+        let frames = pad_frames_at(p,pad,a)
+        if frames == 0 { break }
         let first = pad.first
         let end = pad.end
-        if pitch != 0.0 {
-            let req = shift_request(a,pad.first,pad.end,pitch,0)
+        let rate = if pad.sync == 0 { free_rate(a,pad) } else { (end-first).to_f64()/frames.to_f64() }
+        if needs_pad_pcm(p,pad,a,pitch) {
+            let req = pad_request(p,pad,a,pitch)
             slot = find_sample(bank,req.key)
             if slot == bank.len() || bank[slot].data.len()/2 != req.frames { return PadSound { pending: true } }
             first = 0
@@ -94,6 +132,18 @@ priv fn track_levels(t: Track) -> Levels {
     Levels { left: (gain*std.num.min(1.0,1.0-t.pan)).to_f32(),right: (gain*std.num.min(1.0,1.0+t.pan)).to_f32() }
 }
 
+// Use the strike's original phase even when a fragment has been moved to
+// tick zero. Round absolute endpoints, not a duration per repeat. A cached
+// Sync buffer can therefore differ from this occurrence by one frame.
+priv fn phrase_sound(mut sound: PadSound,pad: Pad,bpm: f64,at: u64,start: u64,offset: u64) -> u64 {
+    let elapsed = if offset <= at { start-frame(at-offset,bpm,48000) } else { start+frame(offset-at,bpm,48000) }
+    if pad.sync != 0 {
+        sound.frames = frame(at+pad.duration-offset,bpm,48000)-start
+        sound.rate = (sound.end-sound.first).to_f64()/(sound.frames+elapsed).to_f64()
+    } else { sound.frames -= std.num.min(sound.frames,elapsed) }
+    elapsed
+}
+
 // Compute absolute tick boundaries first. A tail may ring into the next
 // repeat, never past the end of its block. Hold is a live key-up gesture;
 // sequenced notes instead carry their own explicit gate (0 = one-shot).
@@ -108,7 +158,7 @@ priv fn schedule(mut mix: BeatMix,mut out: Plan,p: Project,pat: Pattern,tick: u6
     for n in pat.notes {
         if n.pad >= p.kit.pads.len() { continue }
         let pad = p.kit.pads[n.pad]
-        if pad.asset == 0 { continue }
+        if pad.asset == 0 || (pad.sync != 0 && n.offset >= pad.duration) { continue }
         let play = audible && audible_pad(pad,mix.solo)
         let sound = mix.sounds[n.pad]
         if sound.frames == 0 && (play || validate_all) {
@@ -119,7 +169,12 @@ priv fn schedule(mut mix: BeatMix,mut out: Plan,p: Project,pat: Pattern,tick: u6
         let first = tick + note_tick(pat,n)
         for rep in 0..repeats {
             let at = first + rep*period
-            let v = pad_hit(pad,sound,n.pad,frame(at,p.bpm,48000),n.velocity,levels)
+            let start = frame(at,p.bpm,48000)
+            let hit = sound
+            let elapsed = if n.offset == 0 && pad.sync == 0 { 0 } else { phrase_sound(mut hit,pad,p.bpm,at,start,n.offset) }
+            if hit.frames == 0 { continue }
+            let v = pad_hit(pad,hit,n.pad,start,n.velocity,levels)
+            v.elapsed = elapsed
             v.lane = lane
             v.on_tick = at
             v.limit_tick = if n.gate == 0 { last } else { std.num.min(last,at+n.gate) }

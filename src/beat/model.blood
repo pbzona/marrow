@@ -1,8 +1,17 @@
 namespace marrow
 
+priv const MAX_STEPS: u64 = 512
+priv const MAX_PATTERN_TICKS: u64 = 122880
+
+priv fn valid_steps(steps: u64) -> bool {
+    steps == 16 || steps == 32 || steps == 64 || steps == 128 || steps == 256 || steps == MAX_STEPS
+}
+
 @derive(std.Json)
 pub struct Pad {
     pub name: str = "", pub asset: u64 = 0, pub first: u64 = 0, pub end: u64 = 0
+    // Free (0) follows speed and pitch. Sync (1) and Repitch (2) fit a tick span.
+    pub sync: u64 = 0, pub duration: u64 = 0, pub slice_number: u64 = 0
     pub gain: f64 = 0.0, pub pan: f64 = 0.0, pub pitch: f64 = 0.0, pub speed: f64 = 1.0
     pub attack: u64 = 0, pub decay: u64 = 1, pub choke: u64 = 0
     pub reverse: bool = false, pub hold: bool = false, pub mute: bool = false, pub solo: bool = false
@@ -14,6 +23,8 @@ pub struct Kit { pub name: str = "My Kit", pub pads: Vec<Pad> = [] }
 @derive(Copy,std.Json)
 pub struct BeatNote {
     pub pad: u64, pub step: u64, pub velocity: u64 = 100, pub shift: i64 = 0, pub gate: u64 = 0
+    // Elapsed pad time at the start of a split phrase, measured in ticks.
+    pub offset: u64 = 0
 }
 
 @derive(std.Json)
@@ -71,6 +82,8 @@ pub fn beats_valid(p: Project,mut ids: Set<u64>,tracks: Set<u64>,sizes: Map<u64,
     if p.kit.pads.is_empty() { return p.patterns.is_empty() && p.blocks.is_empty() }
     if p.kit.pads.len() != 16 { return false }
     for pad in p.kit.pads {
+        if pad.sync > 2 || pad.duration > MAX_PATTERN_TICKS || pad.slice_number > 16 { return false }
+        if pad.sync != 0 && (pad.duration == 0 || pad.asset == 0) { return false }
         if pad.asset == 0 {
             if pad.first != 0 || pad.end != 0 { return false }
         } else if pad.first >= pad.end || pad.end > (sizes.get(pad.asset) ?? 0) { return false }
@@ -81,13 +94,13 @@ pub fn beats_valid(p: Project,mut ids: Set<u64>,tracks: Set<u64>,sizes: Map<u64,
     for i in 0..p.patterns.len() {
         let pat = p.patterns[i]
         if pat.id == 0 || pat.id >= p.next || !ids.insert(pat.id) { return false }
-        if pat.steps != 16 && pat.steps != 32 && pat.steps != 64 { return false }
+        if !valid_steps(pat.steps) { return false }
         if !(pat.swing >= 25.0 && pat.swing <= 75.0) { return false }
         patterns.insert(pat.id,i)
         let cells: Set<u64> = Set.new()
         for n in pat.notes {
-            if n.step >= pat.steps || n.pad >= 16 || n.velocity == 0 || n.velocity > 127 || n.shift < -240 || n.shift > n.max_shift() || n.gate > 15360 { return false }
-            if !cells.insert(n.pad*64+n.step) { return false }
+            if n.step >= pat.steps || n.pad >= 16 || n.velocity == 0 || n.velocity > 127 || n.shift < -240 || n.shift > n.max_shift() || n.gate > MAX_PATTERN_TICKS || n.offset > MAX_PATTERN_TICKS { return false }
+            if !cells.insert(n.pad*MAX_STEPS+n.step) { return false }
         }
     }
     let total: u64 = 0

@@ -5,10 +5,14 @@ priv struct DrumEvent {
     tick: u64, pad: u64, velocity: u64, gate: u64 = 0
 }
 
-// SMF variable-length quantity: most significant group first. Even the
-// longest pattern (64 sixteenths at 960 PPQN) fits in two groups.
+// SMF variable-length quantity: most significant 7-bit group first.
 priv fn midi_delta(mut track: std.bytes.Bytes,ticks: u64) {
-    if ticks >= 128 { track.push_byte((128+ticks/128).to_u8()) }
+    let unit: u64 = 1
+    while ticks/unit >= 128 { unit *= 128 }
+    while unit > 1 {
+        track.push_byte((128+(ticks/unit)%128).to_u8())
+        unit /= 128
+    }
     track.push_byte((ticks%128).to_u8())
 }
 

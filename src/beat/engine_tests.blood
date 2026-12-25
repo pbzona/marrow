@@ -13,6 +13,129 @@ priv fn drum_bank() -> Vec<Sample> {
     [Sample { key: "hit",data: Vec.filled<f32>(24000,1.0) }]
 }
 
+test "Free follows the trimmed rate; Repitch follows tempo with no pitch or speed edits" {
+    let p = drum_project()
+    let bank = drum_bank()
+    p.assets[0].rate = 24000
+    p.kit.pads[0] = Pad { asset: 6,first: 2000,end: 10000,speed: 2.0,pitch: 12.0,duration: 960 }
+    assert pad_duration(p,p.kit.pads[0]) == 160
+    let .Some(free) = pad_voice(p,bank,0,100,127) else { assert false; return }
+    assert free.rate == 2.0 && free.stop == 4100
+    p.kit.pads[0].sync = 2
+    assert pad_duration(p,p.kit.pads[0]) == 960
+    let .Some(fit) = pad_voice(p,bank,0,100,127) else { assert false; return }
+    assert fit.rate == 8000.0/24000.0 && fit.stop == 24100 && fit.regions[0].first == 2000
+    p.bpm = 60.0
+    let .Some(slow) = pad_voice(p,bank,0,100,127) else { assert false; return }
+    assert slow.stop == 48100 && slow.rate == fit.rate*0.5
+    p.kit.pads[0].sync = 0
+    assert resolve_pad(p,bank,p.kit.pads[0]).rate == free.rate
+}
+
+test "Sync uses exact trim and combined tuning for Kit and pitched blocks; stale PCM never plays" {
+    provide { Media } {
+        let p = drum_project()
+        let pool = Pool { bank: drum_bank() }
+        p.kit.pads[0] = Pad { asset: 6,first: 1000,end: 11000,speed: 2.0,pitch: 3.0,sync: 1,duration: 480,decay: 0 }
+        p.patterns[0].notes = [BeatNote { pad: 0,step: 0,velocity: 127 }]
+        let pad = p.kit.pads[0].clone()
+        assert pad_pending(p,pool.bank,pad) && pad_voice(p,pool.bank,0,0,127).is_none()
+        assert pattern_plan(p,p.patterns[0],pool.bank,16).error.contains("Transform not ready")
+        let req = shift_request(p.assets[0],1000,11000,3.0,12000)
+        pool.bank.push(Sample { key: req.key.clone(),data: Vec.filled<f32>(24000,0.25) })
+        pool.prepare_kit(p)
+        assert pool.wanted.contains(req.key) && pool.jobs.is_empty()
+        let .Some(hit) = pad_voice(p,pool.bank,0,20,127) else { assert false; return }
+        assert hit.rate == 1.0 && hit.stop == 12020 && hit.regions[0].first == 0 && hit.regions[0].slot == 1
+        p.blocks = [BeatBlock { id: 7,pattern: 5,track: 1,tick: 0 }]
+        p.tracks[0].pitch = -7.0
+        assert export_plan(p,pool.bank,false).error.contains("Transform not ready")
+        let shifted = shift_request(p.assets[0],1000,11000,-4.0,12000)
+        pool.bank.push(Sample { key: shifted.key.clone(),data: Vec.filled<f32>(24000,0.5) })
+        pool.prepare(p,false)
+        assert pool.wanted.contains(shifted.key) && !pool.wanted.contains(req.key) && pool.jobs.is_empty()
+        let r = export_plan(p,pool.bank,false)
+        assert r.error == "" && r.voices[0].regions[0].slot == 2 && r.voices[0].stop == 12000
+        p.bpm = 150.0
+        assert !preview_timing(mut r,p,pool.bank,true) && r.voices[0].stop == 12000
+        assert pad_pending(p,pool.bank,pad) && plan(p,pool.bank,false).error != ""
+        p.bpm = 120.0
+        p.kit.pads[0].first += 1
+        assert pad_pending(p,pool.bank,p.kit.pads[0])
+        p.patterns[0].notes[0].offset = 480
+        pool.prepare(p,false)
+        assert pool.jobs.is_empty() && export_plan(p,pool.bank,false).error == ""
+    }
+}
+
+test "matching Sync trim needs no worker and Kit preparation preserves live bank indices" {
+    provide { Media } {
+        let p = drum_project()
+        let pool = Pool { bank: [Sample { key: "stretch-obsolete",data: [0.0,0.0] }] }
+        pool.bank.push(Sample { key: "hit",data: Vec.filled<f32>(24000,0.25) })
+        p.kit.pads[0] = Pad { asset: 6,first: 2000,end: 11000,sync: 1,duration: 360,speed: 0.25 }
+        p.patterns[0].notes = [BeatNote { pad: 0,step: 0 }]
+        p.blocks = [BeatBlock { id: 7,pattern: 5,track: 1,tick: 0 }]
+        pool.prepare_kit(p)
+        assert pool.jobs.is_empty() && pool.bank.len() == 2
+        let .Some(v) = pad_voice(p,pool.bank,0,0,127) else { assert false; return }
+        assert v.rate == 1.0 && v.stop == 9000 && v.regions[0].first == 2000 && v.regions[0].slot == 1
+        p.kit.pads[0].pitch = -7.0
+        p.tracks[0].pitch = 7.0
+        pool.prepare(p,false)
+        assert pool.jobs.is_empty() && !pad_voice(p,pool.bank,0,0,127).is_some()
+        assert export_plan(p,pool.bank,false).error == ""
+    }
+}
+
+test "split offsets keep phase through reverse, trim, attack, swing and fractional tempos" {
+    let p = drum_project()
+    let bank = drum_bank()
+    p.bpm = 133.5
+    for i in 0..12000 { bank[0].data[i*2] = i.to_f32() }
+    p.kit.pads[0] = Pad { asset: 6,first: 130,end: 11999,reverse: true,decay: 0,attack: 200,speed: 1.25,duration: 800 }
+    for mode in [0u64,2] {
+        p.kit.pads[0].sync = mode
+        let pat = Pattern { id: 5,swing: 60.0,notes: [BeatNote { pad: 0,step: 0,shift: 13 }] }
+        let original = pattern_plan(p,pat,bank,16)
+        pat.notes[0].gate = 275
+        pat.notes.push(BeatNote { pad: 0,step: 1,offset: 275 })
+        pat.notes.push(BeatNote { pad: 0,step: 3,offset: 800 })
+        let split = pattern_plan(p,pat,bank,16)
+        assert split.voices.len() == 2 && split.voices[1].stop == original.voices[0].stop
+        let at = frame(288,p.bpm,48000)-4
+        let before = Vec.filled<f32>(512,0.0)
+        let after = before.clone()
+        let _ = render(original,bank,at,mut before)
+        let _ = render(split,bank,at,mut after)
+        assert after == before && after[8] > 0.0
+    }
+}
+
+test "Repitch uses the pitched trim and retimes offset notes from absolute ticks on BPM preview" {
+    let p = drum_project()
+    p.kit.pads[0] = Pad { asset: 6,first: 500,end: 10500,pitch: 12.0,speed: 0.5,sync: 2,duration: 960 }
+    p.patterns[0].notes = [BeatNote { pad: 0,step: 0,offset: 240,velocity: 127 }]
+    p.blocks = [BeatBlock { id: 7,pattern: 5,track: 1,tick: 13,repeats: 3 }]
+    p.tracks[0].pitch = -3.0
+    let bank = drum_bank()
+    assert export_plan(p,bank,false).error.contains("Transform not ready")
+    let req = shift_request(p.assets[0],500,10500,-3.0,0)
+    bank.push(Sample { key: req.key.clone(),data: Vec.filled<f32>(20000,0.5) })
+    let r = export_plan(p,bank,false)
+    assert r.error == "" && r.voices[0].elapsed == 6000 && r.voices[0].rate == 10000.0/24000.0
+    assert r.voices[0].regions[0].slot == 1 && r.voices[0].stop == 18325
+    p.bpm = 137.25
+    assert preview_timing(mut r,p,bank,true)
+    let note = r.voices[2]
+    let at = 13+3840*2
+    assert note.start == frame(at,p.bpm,48000) && note.stop == frame(at+720,p.bpm,48000)
+    assert note.elapsed == note.start-frame(at-240,p.bpm,48000)
+    let out = Vec.filled<f32>(8,0.0)
+    let _ = render(r,bank,note.start,mut out)
+    assert out[0] == 0.5
+}
+
 test "pad interpolation respects reverse trims and live cuts never rescale pitch" {
     let p = drum_project()
     let bank = drum_bank()
