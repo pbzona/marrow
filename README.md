@@ -164,7 +164,7 @@ Requires [yt-dlp](https://github.com/yt-dlp/yt-dlp), FFmpeg and ffprobe (`brew i
 ./marrow new /tmp/new-project.json             # choose a nonexistent path
 ./marrow render fixtures/example.json /tmp/mix.wav
 ./marrow render fixtures/example.json /tmp/loop.wav --loop
-./marrow bench
+./marrow bench                                 # mixer and large-project drag timings
 blood check && blood lint && blood test
 blood test --seeds 100                          # eight VM properties
 python3 tests/roundtrip.py                      # optional stdlib CLI test oracle

@@ -1,6 +1,6 @@
 namespace marrow
 
-priv fn cli(args: Vec<str>) -> str needs { Media, std.sys.Clock, std.sys.Stdio, std.sys.Fs } {
+priv fn cli(args: Vec<str>) -> str needs { Device, Media, std.sys.Clock, std.sys.Stdio, std.sys.Fs } {
     if args.len() == 1 && args[0] == "bench" { benchmark(); return "" }
     if args.len() == 2 && args[0] == "new" {
         if std.sys.Fs.exists(args[1]) ?? true { return "Choose a new project path" }

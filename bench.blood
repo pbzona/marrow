@@ -1,6 +1,6 @@
 namespace marrow
 
-pub fn benchmark() needs { std.sys.Clock, std.sys.Stdio } {
+pub fn benchmark() needs { std.sys.Clock, std.sys.Stdio, Device } {
     let p = fresh()
     let pcm = Vec.filled<f32>(96000,0.05)
     let bank: Vec<Sample> = [Sample { key: "bench", data: move pcm }]
@@ -14,6 +14,7 @@ pub fn benchmark() needs { std.sys.Clock, std.sys.Stdio } {
         }
     }
     measure_mix(plan(p,bank,false),bank,"63 pins each")
+    measure_drag()
 }
 
 priv fn measure_mix(r: Plan,bank: Vec<Sample>,label: str) needs { std.sys.Clock, std.sys.Stdio } {
@@ -29,4 +30,46 @@ priv fn measure_mix(r: Plan,bank: Vec<Sample>,label: str) needs { std.sys.Clock,
     }
     times.sort()
     std.sys.Stdio.eprintln("8 stereo voices ($label) / 128 frames / 48000 Hz • ns p50 ${times[5000]} p95 ${times[9500]} p99 ${times[9900]} max ${times[9999]} • checksum $sum")
+}
+
+// Time changed pointer positions, excluding file I/O, drawing, and the
+// single history commit. Use a valid project at the scheduled-hit limit.
+priv fn measure_drag() needs { std.sys.Clock, std.sys.Stdio, Device } {
+    let e = editor()
+    let hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    e.p.ensure_kit()
+    let asset = e.p.include_sample(Asset { id: 0,label: "Test",path: "/test.wav",hash: hash.clone(),frames: 12000,rate: 48000,analyzed: true })
+    e.pool.bank.push(Sample { key: hash,data: Vec.filled<f32>(24000,0.01) })
+    e.p.patterns[0].steps = 64
+    for i in 0..8 {
+        e.p.kit.pads[i] = Pad { asset,end: 12000 }
+        for step in 0..64 { e.p.patterns[0].notes.push(BeatNote { pad: i,step }) }
+    }
+    e.p.blocks.push(BeatBlock { id: e.p.next,pattern: e.p.patterns[0].id,track: 1,tick: 0,repeats: 128 })
+    e.p.next += 1
+    let clip = e.p.next
+    for i in 0..512 { e.place(asset,2,i*3840) }
+    assert e.p.valid()
+    e.r = plan(e.p,e.pool.bank,false)
+    assert e.r.error == "" && e.r.voices.len() == 65536+512
+    e.tr.play(true)
+    for action in ["volume","pan","gain","bpm"] {
+        let h = Hit { action: action.clone(),id: if action == "gain" { clip } else { 1 } }
+        let .Some(spec) = numeric(e,h) else { return }
+        e.value_edit = ValueEdit { hit: move h,spec,current: spec.value,audible_bpm: e.p.bpm }
+        let times: Vec<u64> = []
+        let sum: f32 = 0.0
+        for i in 0..55 {
+            let v = spec.value-spec.step*((i%40)+1).to_f64()
+            let start = std.sys.Clock.now()
+            value_preview(mut e,v)
+            let elapsed = std.sys.Clock.now()-start
+            if i >= 5 { times.push(elapsed) }
+            let _ = render(e.r,e.pool.bank,0,mut e.block)
+            sum += e.block[127]
+        }
+        value_preview(mut e,spec.value)
+        times.sort()
+        std.sys.Stdio.eprintln("drag $action / 512 clips + 65536 hits • ns p50 ${times[25]} p95 ${times[47]} max ${times[49]} • checksum $sum")
+    }
 }
