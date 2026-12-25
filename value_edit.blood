@@ -29,14 +29,7 @@ priv fn value_preview(mut e: Editor,v: f64) needs { Device } {
     if v != e.value_edit.spec.value { set_numeric(mut e,h,v) }
     e.value_edit.current = v
     if e.beat.active {
-        if e.beat.playing && e.p.bpm != e.value_edit.audible_bpm {
-            let at = Device.position()
-            Device.reset(std.f64.round(at.to_f64()*e.value_edit.audible_bpm/e.p.bpm).to_u64())
-            e.beat.live.clear()
-            e.beat.held.clear()
-        }
-        refresh_beat(mut e,false)
-        e.value_edit.audible_bpm = e.p.bpm
+        refresh_beat(mut e,false,true)
         e.pump_kit()
         return
     }
@@ -63,12 +56,9 @@ priv fn finish_value(mut e: Editor,accept: bool) needs { Desktop, Device, Media,
         e.p = before.clone()
     }
     if e.beat.active {
-        if e.beat.playing && e.p.bpm != d.audible_bpm {
-            Device.reset(std.f64.round(Device.position().to_f64()*d.audible_bpm/e.p.bpm).to_u64())
-        }
         e.tr.tempo(before.bpm,e.p.bpm)
         e.parked.tempo(before.bpm,e.p.bpm)
-        commit_beat(mut e,before,false)
+        commit_beat(mut e,before,false,true)
         e.pump_kit()
         return
     }

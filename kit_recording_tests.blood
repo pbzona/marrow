@@ -1,0 +1,108 @@
+namespace marrow
+
+// Exercise the real gesture dispatch with a parked device clock, no audio output.
+priv fn recording_fixture() -> Editor needs { Device, std.sys.Clock } {
+    let e = kit_file_fixture()
+    let a = e.p.assets[0].clone()
+    e.p.assets[0].frames = 48000
+    e.pool.bank = [Sample { key: a.hash.clone(),data: Vec.filled<f32>(96000,0.25) }]
+    e.p.kit.pads[0] = Pad { asset: a.id,end: 48000,hold: true }
+    e.beat.active = true
+    e.beat.playing = true
+    e.beat.recording = true
+    e.device = true
+    hit(mut e.hits,30.0,10.0,90.0,25.0,"gain",0)
+    hit(mut e.hits,30.0,50.0,90.0,25.0,"bpm",0)
+    Device.reset(5000)
+    refresh_beat(mut e,false)
+    trigger_pad(mut e,0)
+    e
+}
+
+test "Hold release survives continuing, undoing or cancelling a Kit number drag" {
+    provide { std.sys.Host, Desktop, Device, Media, Discovery } {
+        for cancel in [true,false] {
+            let e = recording_fixture()
+            assert event(mut e,"down\t80\t20\t0") && event(mut e,"drag\t90\t20\t0")
+            Device.reset(11000)
+            assert event(mut e,"release\tz\t0")
+            assert e.p.patterns[0].notes[0].gate == 240
+            assert event(mut e,"drag\t100\t20\t0")
+            assert e.p.patterns[0].notes[0].gate == 240
+            if cancel { assert event(mut e,"key\tescape\t0") }
+            else {
+                assert event(mut e,"up\t100\t20\t0") && e.p.kit.pads[0].gain == 2.0
+                assert e.history.undo(mut e.p)
+            }
+            assert e.p.kit.pads[0].gain == 0.0 && e.p.patterns[0].notes[0].gate == 240
+            assert e.history.undo(mut e.p) && e.p.patterns[0].notes.is_empty()
+        }
+        Device.reset(0)
+    }
+}
+
+test "Kit BPM drag keeps live audio and accumulates Hold gate across both tempos" {
+    provide { std.sys.Host, Desktop, Device, Media, Discovery } {
+        let e = recording_fixture()
+        Device.reset(11000)
+        assert event(mut e,"down\t80\t60\t0") && event(mut e,"drag\t1280\t60\t0")
+        assert e.p.bpm == 240.0 && e.beat.position == 5500
+        assert e.beat.live.len() == 1 && e.beat.held.len() == 1
+        assert e.beat.playback.length == 48000 && e.beat.playback.voices.is_empty()
+        let now = Device.position()
+        assert now-e.beat.live[0].start == 6000
+        Device.reset(now+3000)
+        assert event(mut e,"release\tz\t0") && event(mut e,"key\tescape\t0")
+        assert e.p.patterns[0].notes[0].gate == 480 && e.p.bpm == 120.0
+        assert e.beat.position == 17000 && e.beat.live.is_empty()
+        Device.reset(0)
+    }
+}
+
+test "Kit exact BPM entry accepts key-up and records the next note at the adjusted phase" {
+    provide { std.sys.Host, Desktop, Device, Media, Discovery } {
+        let e = recording_fixture()
+        Device.reset(12000)
+        // Bypass only the native field creation; use its release and number events.
+        assert event(mut e,"down\t80\t60\t0")
+        e.value_edit.typing = true
+        assert event(mut e,"release\tz\t0") && e.beat.held.is_empty()
+        assert event(mut e,"number\t60") && e.p.bpm == 60.0
+        assert e.p.patterns[0].notes[0].gate == 280
+        assert e.beat.position == 24000 && e.beat.boundary == 180000
+        assert event(mut e,"key\tz\t0")
+        assert e.p.patterns[0].notes.len() == 2 && e.p.patterns[0].notes[1].step == 2
+        assert e.beat.playback.voices.is_empty() && e.beat.upcoming.voices.len() == 2
+        Device.reset(0)
+    }
+}
+
+test "Kit numeric preview and commit keep a quantized take out of the current pass" {
+    provide { std.sys.Host, Desktop, Device, Media, Discovery } {
+        let e = recording_fixture()
+        assert e.beat.boundary == 96000 && e.p.patterns[0].notes[0].step == 1
+        assert event(mut e,"down\t80\t20\t0") && event(mut e,"drag\t90\t20\t0")
+        assert e.beat.playback.voices.is_empty() && e.beat.boundary == 96000
+        assert event(mut e,"up\t100\t20\t0")
+        assert e.beat.playback.voices.is_empty() && e.beat.upcoming.voices.len() == 1
+        Device.reset(96000)
+        e.pump_kit()
+        assert e.beat.playback.voices.len() == 1 && e.beat.boundary == 0
+        Device.reset(0)
+    }
+}
+
+test "releasing a Hold pad while trimming its waveform survives cancelling the trim" {
+    provide { std.sys.Host, Desktop, Device, Media, Discovery } {
+        let e = recording_fixture()
+        e.w = 1228.0
+        hit(mut e.hits,14.0,100.0,1200.0,70.0,"kitWave",0)
+        assert event(mut e,"down\t314\t120\t0") && event(mut e,"drag\t914\t120\t0")
+        assert e.p.kit.pads[0].first == 12000
+        Device.reset(11000)
+        assert event(mut e,"release\tz\t0") && e.p.patterns[0].notes[0].gate == 240
+        assert event(mut e,"key\tescape\t0") && e.p.kit.pads[0].first == 0
+        assert e.p.patterns[0].notes[0].gate == 240 && e.beat.playback.voices.is_empty()
+        Device.reset(0)
+    }
+}

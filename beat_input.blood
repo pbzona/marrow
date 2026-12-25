@@ -3,7 +3,7 @@ namespace marrow
 priv fn cancel_gesture(mut e: Editor) needs { Device } {
     if (std.mem.replace(mut e.beat.before,.None)) is .Some(p) {
         e.p = move p
-        refresh_beat(mut e,false)
+        refresh_beat(mut e,false,true)
     }
     e.beat.gesture = Hit {}
 }
@@ -54,7 +54,8 @@ priv fn grid_drag(mut e: Editor,x: f64,y: f64,release: bool) {
 
 priv fn beat_drag(mut e: Editor,x: f64,y: f64,release: bool) needs { Device, std.sys.Clock } {
     let cmd = e.beat.gesture.action.clone()
-    if cmd == "cell" || cmd == "gateGrip" { grid_drag(mut e,x,y,release) }
+    let grid = cmd == "cell" || cmd == "gateGrip"
+    if grid { grid_drag(mut e,x,y,release) }
     else {
         let length = pad_frames(e)
         if length == 0 { cancel_gesture(mut e); return }
@@ -73,8 +74,8 @@ priv fn beat_drag(mut e: Editor,x: f64,y: f64,release: bool) needs { Device, std
     }
     if release {
         e.beat.gesture = Hit {}
-        if (std.mem.replace(mut e.beat.before,.None)) is .Some(before) { commit_beat(mut e,before,false) }
-    } else if e.beat.playing { refresh_beat(mut e,false) }
+        if (std.mem.replace(mut e.beat.before,.None)) is .Some(before) { commit_beat(mut e,before,false,!grid) }
+    } else if e.beat.playing { refresh_beat(mut e,false,!grid) }
 }
 
 priv fn beat_key(mut e: Editor,key: str,mods: u64) needs { Device, Media, Desktop, Discovery, std.sys.Clock, std.sys.Fs } {

@@ -10,7 +10,9 @@ pub struct BeatSession {
     pub pattern: u64 = 0, pub selected: u64 = 0, pub pad: u64 = 0, pub page: u64 = 0, pub step: u64 = 64
     pub click: bool = false, pub clock: Chop = Chop {}
     pub quantize: u64 = 100, pub view: Viewport = Viewport {}
-    pub position: u64 = 0, pub cursor: u64 = 0
+    pub position: u64 = 0, pub cursor: u64 = 0, pub phase_offset: u64 = 0
+    // Before the first overdub, retain the notes still audible this pass.
+    pub pre_take: Option<Pattern> = .None
     pub playback: Plan = Plan {}, pub upcoming: Plan = Plan {}, pub boundary: u64 = 0
     pub live: Vec<Voice> = [], pub held: Vec<HeldPad> = []
     pub gate_drag: bool = false, pub fine_gate: bool = false
@@ -20,7 +22,25 @@ pub struct BeatSession {
 }
 
 @derive(Copy)
-pub struct HeldPad { pub pad: u64, pub start: u64, pub step: u64 = 64, pub pattern: u64 = 0 }
+pub struct HeldPad { pub pad: u64, pub start: u64, pub step: u64 = 64, pub pattern: u64 = 0, pub elapsed_ticks: f64 = 0.0 }
+
+priv fn held_ticks(h: HeldPad,now: u64,bpm: f64) -> f64 {
+    h.elapsed_ticks + (now-h.start).to_f64()*16.0*bpm/48000.0
+}
+
+// Only the grid changes tempo. Keep the device and ringing samples on their
+// original frame clock, accumulating fractional ticks until the key comes up.
+priv fn BeatSession.retime_grid(mut d: BeatSession,now: u64,length: u64,bpm: f64) {
+    let old = d.playback.length
+    if !d.playing || old == 0 || length == 0 || d.clock.bpm == bpm { return }
+    for h in mut d.held {
+        h.elapsed_ticks = held_ticks(h,now,d.clock.bpm)
+        h.start = now
+    }
+    let phase = (now+d.phase_offset)%old
+    let next = std.num.min(length-1,std.f64.round(phase.to_f64()*length.to_f64()/old.to_f64()).to_u64())
+    d.phase_offset = (next+length-now%length)%length
+}
 
 pub fn Kit.first_free(k: Kit) -> Option<u64> {
     if k.pads.is_empty() { return .Some(0) }
@@ -89,6 +109,8 @@ priv fn stop_kit(mut e: Editor) needs { Device } {
     e.beat.playing = false
     e.beat.recording = false
     e.beat.position = 0
+    e.beat.phase_offset = 0
+    e.beat.pre_take = .None
     e.beat.cursor = 0
     e.beat.live.clear()
     e.beat.held.clear()
@@ -115,22 +137,33 @@ priv fn leave_kit(mut e: Editor) needs { Device, Media } {
 // The device counts monotonically in Kit mode. The grid wraps, but a live
 // one-shot can ring across the bar. A new take is heard live this cycle and
 // becomes part of the loop at the next boundary, not twice on the same hit.
-priv fn refresh_beat(mut e: Editor,next_cycle: bool) needs { Device } {
+priv fn refresh_beat(mut e: Editor,next_cycle: bool,keep_take: bool = false) needs { Device } {
     let pat = e.p.patterns[e.beat.pattern]
-    e.beat.clock.bpm = e.p.bpm
-    e.beat.clock.loop_mix.right = frame(pat.steps*240,e.p.bpm,48000)
     if e.beat.clock.cue.is_empty() { e.beat.clock.cue = click_wave() }
     let fresh_plan = pattern_plan(e.p,pat,e.pool.bank,16)
     if fresh_plan.error != "" { e.status = fresh_plan.error.clone() }
-    if next_cycle && e.beat.playing && fresh_plan.length > 0 {
-        e.beat.boundary = (Device.position()/fresh_plan.length+1)*fresh_plan.length
+    let now = Device.recue()
+    e.beat.cursor = now
+    e.beat.retime_grid(now,fresh_plan.length,e.p.bpm)
+    e.beat.clock.bpm = e.p.bpm
+    e.beat.clock.loop_mix.right = fresh_plan.length
+    let pending = keep_take && e.beat.boundary > now && e.beat.pre_take.is_some()
+    if (next_cycle || pending) && e.beat.playing && fresh_plan.length > 0 {
+        // Rebuild the audible pass with the new controls, not the new hits.
+        if pending && e.beat.pre_take is .Some(old) {
+            let current = old.clone()
+            current.swing = pat.swing
+            e.beat.playback = pattern_plan(e.p,current,e.pool.bank,16)
+        }
+        let phase = (now+e.beat.phase_offset)%fresh_plan.length
+        e.beat.boundary = now+fresh_plan.length-phase
         e.beat.upcoming = move fresh_plan
     } else {
         e.beat.playback = move fresh_plan
         e.beat.boundary = 0
+        e.beat.pre_take = .None
         e.beat.upcoming = Plan {}
     }
-    e.beat.cursor = Device.recue()
 }
 
 pub fn BeatSession.mix(d: BeatSession,bank: Vec<Sample>,pos: u64,mut out: [f32]) {
@@ -138,7 +171,7 @@ pub fn BeatSession.mix(d: BeatSession,bank: Vec<Sample>,pos: u64,mut out: [f32])
         let size = d.playback.length
         let done: u64 = 0
         while done < out.len()/2 {
-            let at = (pos+done)%size
+            let at = (pos+done+d.phase_offset)%size
             let count = std.num.min(size-at,out.len()/2-done)
             if d.boundary > 0 && pos+done >= d.boundary {
                 let _ = render(d.upcoming,bank,at,mut out[done*2..(done+count)*2])
@@ -146,7 +179,7 @@ pub fn BeatSession.mix(d: BeatSession,bank: Vec<Sample>,pos: u64,mut out: [f32])
             done += count
         }
     } else { for x in mut out { x = 0.0 } }
-    if d.click && d.playing { add_click(d.clock,pos,mut out) }
+    if d.click && d.playing { add_click(d.clock,pos+d.phase_offset,mut out) }
     for voice in d.live { add_voice(voice,bank,pos,mut out) }
 }
 
@@ -155,9 +188,10 @@ pub fn Editor.pump_kit(mut e: Editor) needs { Device } {
     let now = Device.position()
     if e.beat.boundary > 0 && now >= e.beat.boundary {
         e.beat.playback = std.mem.replace(mut e.beat.upcoming,Plan {})
+        e.beat.pre_take = .None
         e.beat.boundary = 0
     }
-    if e.beat.playing && e.beat.playback.length > 0 { e.beat.position = now%e.beat.playback.length }
+    if e.beat.playing && e.beat.playback.length > 0 { e.beat.position = (now+e.beat.phase_offset)%e.beat.playback.length }
     e.beat.live.retain { v => v.stop > now }
     if !e.beat.playing && e.beat.live.is_empty() { Device.reset(0); e.beat.cursor = 0; return }
     for _ in 0..Device.room() {

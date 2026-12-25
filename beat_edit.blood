@@ -22,7 +22,7 @@ priv fn record_change(mut e: Editor,before: Project) {
 }
 
 // A grid edit publishes only a new drum loop, not the parked arrangement.
-priv fn commit_beat(mut e: Editor,before: Project,take: bool) needs { Device, std.sys.Clock } {
+priv fn commit_beat(mut e: Editor,before: Project,take: bool,keep_take: bool = false) needs { Device, std.sys.Clock } {
     if !e.p.valid() {
         e.p = before.clone()
         e.status = "Edit exceeds pattern or project limits"
@@ -35,7 +35,8 @@ priv fn commit_beat(mut e: Editor,before: Project,take: bool) needs { Device, st
         record_change(mut e,before)
         e.mark()
     }
-    refresh_beat(mut e,take)
+    if take && e.beat.pre_take.is_none() { e.beat.pre_take = .Some(before.patterns[e.beat.pattern].clone()) }
+    refresh_beat(mut e,take,keep_take)
 }
 
 priv fn select_pad(mut e: Editor,i: u64) {
@@ -97,7 +98,7 @@ priv fn trigger_pad(mut e: Editor,i: u64) needs { Device, std.sys.Clock } {
     let held = HeldPad { pad: i,start: now }
     if e.beat.recording && e.beat.playing && e.beat.playback.length > 0 {
         let before = e.p.clone()
-        let at = ticks(now%e.beat.playback.length,e.p.bpm,48000)
+        let at = ticks((now+e.beat.phase_offset)%e.beat.playback.length,e.p.bpm,48000)
         let n = capture_note(e.p.patterns[e.beat.pattern],i,at,e.beat.quantize)
         put_note(mut e.p.patterns[e.beat.pattern],n)
         held.step = n.step
@@ -108,6 +109,16 @@ priv fn trigger_pad(mut e: Editor,i: u64) needs { Device, std.sys.Clock } {
     }
     e.beat.held.push(held)
     e.pump_kit()
+}
+
+// A held note can end during a separate control, grid or trim gesture.
+// The performed gate must survive cancellation and undo of that gesture.
+priv fn remember_gate(mut snapshot: Option<Project>,pattern: u64,key: HeldPad,gate: u64) {
+    if (std.mem.replace(mut snapshot,.None)) is .Some(before) {
+        let i = before.patterns[pattern].note_index(key.pad,key.step)
+        if i < before.patterns[pattern].notes.len() { before.patterns[pattern].notes[i].gate = gate }
+        snapshot = .Some(move before)
+    }
 }
 
 priv fn release_pad(mut e: Editor,i: u64) needs { Device, std.sys.Clock } {
@@ -123,7 +134,19 @@ priv fn release_pad(mut e: Editor,i: u64) needs { Device, std.sys.Clock } {
         let pat = e.p.patterns[e.beat.pattern]
         let idx = pat.note_index(i,key.step)
         if idx < pat.notes.len() {
-            e.p.patterns[e.beat.pattern].notes[idx].gate = std.num.clamp<u64>(ticks(now-key.start,e.p.bpm,48000),1,15360)
+            let gate = std.num.clamp<u64>(std.f64.round(held_ticks(key,now,e.p.bpm)).to_u64(),1,15360)
+            if e.beat.pre_take.is_none() { e.beat.pre_take = .Some(pat.clone()) }
+            remember_gate(mut e.value_edit.before,e.beat.pattern,key,gate)
+            remember_gate(mut e.beat.before,e.beat.pattern,key,gate)
+            let grid = e.beat.gesture.action == "cell" || e.beat.gesture.action == "gateGrip"
+            let same_note = e.beat.pad == i && e.beat.step == key.step
+            if grid && same_note { e.beat.original.gate = gate }
+            // If the drag itself edits this gate, keep the explicit preview;
+            // cancelling it (or undoing it later) restores the performed gate.
+            let gate_drag = (e.value_edit.hit.action == "gate" && e.value_edit.before.is_some()) || (grid && e.beat.gate_drag && e.beat.changed)
+            if !same_note || !gate_drag {
+                e.p.patterns[e.beat.pattern].notes[idx].gate = gate
+            }
             e.mark()
             refresh_beat(mut e,true)
         }
@@ -162,8 +185,8 @@ priv fn assign_selected(mut e: Editor) {
 priv fn choke_across_grid(mut d: BeatSession,mut live: Voice) {
     let length = d.playback.length
     if length == 0 { return }
-    let phase = live.start%length
-    let boundary = live.start-phase+length
+    let phase = (live.start+d.phase_offset)%length
+    let boundary = live.start+length-phase
     if d.boundary == 0 {
         d.upcoming = d.playback.clone()
         d.boundary = boundary
@@ -171,7 +194,7 @@ priv fn choke_across_grid(mut d: BeatSession,mut live: Voice) {
     for v in mut d.playback.voices {
         if v.choke != live.choke { continue }
         if v.start <= phase { silence_voice(mut v,phase) }
-        else { silence_voice(mut live,live.start-phase+v.start) }
+        else { silence_voice(mut live,live.start+v.start-phase) }
     }
     for v in d.upcoming.voices {
         if v.choke == live.choke { silence_voice(mut live,boundary+v.start); break }
