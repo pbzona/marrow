@@ -52,13 +52,13 @@ Press **Space** or **Preview** to check the sound without recording a note. **Re
 
 ## Sequence or record
 
-**Space** starts or stops a repeating pattern. Click a cell to toggle it. Each page holds 16 sixteenth notes in 4/4. Choose 16, 32 or 64 steps for one, two or four bars. Shortening asks before dropping notes. **Swing** delays alternate sixteenths (50% is straight). Project BPM changes note spacing, not sample speed.
+**Space** starts or stops a repeating pattern. Click a cell to toggle it. Each page holds 16 sixteenth notes in 4/4. Choose 16, 32 or 64 steps for one, two or four bars. Shortening asks before dropping notes. **Swing** runs from −100 to +100. **0** is straight. Positive values delay the second sixteenth of each pair, negative values play it earlier. Try **+40** for the old 60% feel or **+66.7** for triplets. Double-click and enter `0` to reset. Existing projects keep their timing. Project BPM changes note spacing, not sample speed.
 
 **Cut a phrase short:** Drag horizontally from a note to where it should stop. The gold line shows the selected note’s length; drag its end handle to adjust. Cutoffs snap to sixteenth-note boundaries. Hold **Option** when starting the drag for finer control. To span pages, keep the note selected and use the page buttons to reach its tail. A gate never stretches the audio or changes the pad’s trim.
 
 Right-click a note to select it. **To next** sets its cutoff to the next trigger of that pad, including swing and timing offsets. It uses the current pattern, so apply it again if you move the next trigger. **Full hit** removes the gate. For live keyboard playback, use **Hold** to stop a sample when you release the key.
 
-Drag vertically on a cell to change velocity. Shift-drag left or right for timing. Shift-click or right-click selects a note without deleting it. The fields below the grid edit velocity (1–127), shift (±240 ticks) and gate (0 plays the full sound). There are 960 ticks per quarter note. A gate cuts off a hit without resampling it.
+Drag vertically on a cell to change velocity. Shift-drag left or right for timing. Shift-click or right-click selects a note without deleting it. The fields below the grid edit velocity (1–127), shift (±240 ticks, up to +359 on offbeats to accommodate reverse swing) and gate (0 plays the full sound). There are 960 ticks per quarter note. A gate cuts off a hit without resampling it.
 
 Turn on **Click** (M), choose **Quantize** (0/25/50/75/100%) and press **Record**. Play the pads over the loop. You hear live hits immediately; the new notes join the next pass. Recording overdubs one note per pad per step. Hitting the same cell replaces it. Quantize strength moves new notes toward the nearest swung subdivision; 0% keeps the performed timing at tick resolution. Hold pads record their gate. Click Record again to stop overdubbing, or **Return** to stop playback. ⌘Z and ⇧⌘Z undo and redo; Esc during a drag cancels that gesture.
 

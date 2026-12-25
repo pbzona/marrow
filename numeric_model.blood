@@ -25,13 +25,13 @@ priv fn kit_numeric(e: Editor,action: str) -> Option<Numeric> {
     if action == "swing" || action == "velocity" || action == "shift" || action == "gate" {
         if d.pattern >= e.p.patterns.len() { return .None }
         let pat = e.p.patterns[d.pattern]
-        if action == "swing" { return decimal_control(pat.swing,50.0,75.0,0.1,1.0) }
+        if action == "swing" { return decimal_control(pat.swing_amount(),-100.0,100.0,0.5,1.0) }
         let i = pat.note_index(d.pad,d.step)
         if i == pat.notes.len() { return .None }
         let n = pat.notes[i]
         return match action {
             "velocity" => whole_control(n.velocity,1,127,1.0,10.0),
-            "shift" => .Some(Numeric { value: n.shift.to_f64(),lo: -240.0,hi: 240.0,step: 1.0,snap: 30.0,whole: true }),
+            "shift" => .Some(Numeric { value: n.shift.to_f64(),lo: -240.0,hi: n.max_shift().to_f64(),step: 1.0,snap: 30.0,whole: true }),
             _ => whole_control(n.gate,0,15360,4.0,240.0)
         }
     }
@@ -113,7 +113,7 @@ pub fn numeric(e: Editor,h: Hit) -> Option<Numeric> {
 }
 
 priv fn set_kit_numeric(mut p: Project,d: BeatSession,action: str,v: f64) {
-    if action == "swing" { p.patterns[d.pattern].swing = v; return }
+    if action == "swing" { p.patterns[d.pattern].set_swing(v); return }
     if action == "velocity" || action == "gate" || action == "shift" {
         let i = p.patterns[d.pattern].note_index(d.pad,d.step)
         match action {

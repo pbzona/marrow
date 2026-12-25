@@ -25,6 +25,22 @@ pub struct Pattern {
 @derive(Copy,std.Json)
 pub struct BeatBlock { pub id: u64, pub pattern: u64, pub track: u64, pub tick: u64, pub repeats: u64 = 1 }
 
+// Schema 1 stores the offbeat position as a percentage of the pair.
+// Keep existing songs unchanged while exposing a centered amount in Kit.
+pub fn Pattern.swing_amount(pat: Pattern) -> f64 {
+    std.f64.round((pat.swing-50.0)*4000000.0)/1000000.0
+}
+
+pub fn Pattern.set_swing(mut pat: Pattern,amount: f64) {
+    pat.swing = 50.0+amount/4.0
+}
+
+// With reverse swing a late take on the final offbeat can need up to
+// 359 ticks of delay. Preserve it when swing or pattern length changes.
+pub fn BeatNote.max_shift(n: BeatNote) -> i64 {
+    if n.step%2 == 1 { 359 } else { 240 }
+}
+
 pub fn note_tick(pat: Pattern,n: BeatNote) -> u64 {
     let late = if n.step%2 == 1 { std.f64.round((pat.swing-50.0)*4.8).to_i64() } else { 0 }
     std.num.clamp<i64>((n.step*240).to_i64()+late+n.shift,0,(pat.steps*240).to_i64()-1).to_u64()
@@ -66,11 +82,11 @@ pub fn beats_valid(p: Project,mut ids: Set<u64>,tracks: Set<u64>,sizes: Map<u64,
         let pat = p.patterns[i]
         if pat.id == 0 || pat.id >= p.next || !ids.insert(pat.id) { return false }
         if pat.steps != 16 && pat.steps != 32 && pat.steps != 64 { return false }
-        if !(pat.swing >= 50.0 && pat.swing <= 75.0) { return false }
+        if !(pat.swing >= 25.0 && pat.swing <= 75.0) { return false }
         patterns.insert(pat.id,i)
         let cells: Set<u64> = Set.new()
         for n in pat.notes {
-            if n.step >= pat.steps || n.pad >= 16 || n.velocity == 0 || n.velocity > 127 || n.shift < -240 || n.shift > 240 || n.gate > 15360 { return false }
+            if n.step >= pat.steps || n.pad >= 16 || n.velocity == 0 || n.velocity > 127 || n.shift < -240 || n.shift > n.max_shift() || n.gate > 15360 { return false }
             if !cells.insert(n.pad*64+n.step) { return false }
         }
     }

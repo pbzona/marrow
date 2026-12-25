@@ -1,0 +1,38 @@
+namespace marrow
+
+test "centered Kit swing preserves existing percentage timing and supports both directions" {
+    let e = editor()
+    e.p.ensure_kit()
+    e.beat.active = true
+    let h = Hit { action: "swing" }
+    let .Some(spec) = numeric(e,h) else { assert false; return }
+    assert spec.value == 0.0 && spec.lo == -100.0 && spec.hi == 100.0
+    let offbeat = BeatNote { step: 1,pad: 0 }
+    let .Ok(old) = try std.json.decode<Pattern>("{\"id\":5,\"swing\":60.0}") else { assert false; return }
+    assert old.swing_amount() == 40.0 && note_tick(old,offbeat) == 288
+    for amount in [-100.0f64,-66.7,0.0,40.0,66.7,100.0] {
+        set_numeric(mut e,h,amount)
+        let pat = e.p.patterns[0]
+        assert pat.swing_amount() == amount && e.p.valid()
+        assert note_tick(pat,offbeat) == (240.0+std.f64.round(amount*1.2)).to_u64()
+        assert note_tick(pat,BeatNote { step: 2,pad: 0 }) == 480
+    }
+    set_numeric(mut e,h,101.0)
+    assert e.p.patterns[0].swing == 75.0
+    e.p.patterns[0].swing = 24.9
+    assert !e.p.valid()
+}
+
+test "reverse swing preserves nonquantized late hits through loop wrap and project reload" {
+    let p = fresh()
+    p.ensure_kit()
+    p.patterns[0].set_swing(-100.0)
+    for at in [0u64,120,240,3600,3700,3839] {
+        let n = capture_note(p.patterns[0],0,at,0)
+        p.patterns[0].notes = [n]
+        assert p.valid() && note_tick(p.patterns[0],n) == at
+    }
+    let .Ok(loaded) = try std.json.decode<Project>(std.json.encode(p)) else { assert false; return }
+    assert loaded.valid() && loaded.patterns[0].swing_amount() == -100.0
+    assert note_tick(loaded.patterns[0],loaded.patterns[0].notes[0]) == 3839
+}

@@ -41,7 +41,7 @@ priv fn grid_drag(mut e: Editor,x: f64,y: f64,release: bool) {
             let grip = e.beat.gesture
             let px = if grip.action == "gateGrip" { grip.x+grip.w+dx } else { x }
             n.gate = gate_ticks(e.p.patterns[e.beat.pattern],n,e.beat.page,grid_left(e.w),step_width(e.w),px,e.beat.fine_gate)
-        } else if e.free_drag { n.shift = std.num.clamp<i64>(n.shift+std.f64.round(dx*2.0).to_i64(),-240,240) }
+        } else if e.free_drag { n.shift = std.num.clamp<i64>(n.shift+std.f64.round(dx*2.0).to_i64(),-240,n.max_shift()) }
         else { n.velocity = std.num.clamp<i64>(n.velocity.to_i64()+std.f64.round(dy).to_i64(),1,127).to_u64() }
     } else if !release || e.free_drag || e.beat.gate_drag { return }
     else if e.beat.existed {
