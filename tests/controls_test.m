@@ -2,11 +2,15 @@
 #import "../platform/window.m"
 #include <assert.h>
 
-static void sendKey(NSString *text, unsigned short code) {
-    NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+static void postKey(NSEventType type, NSString *text, unsigned short code) {
+    NSEvent *event = [NSEvent keyEventWithType:type location:NSZeroPoint
         modifierFlags:0 timestamp:0 windowNumber:window.windowNumber context:nil characters:text
         charactersIgnoringModifiers:text isARepeat:NO keyCode:code];
     [NSApp postEvent:event atStart:YES];
+}
+
+static void sendKey(NSString *text, unsigned short code) {
+    postKey(NSEventTypeKeyDown, text, code);
 }
 
 static void inlineInput(NSString *text, unsigned short code) {
@@ -63,6 +67,52 @@ static void pickerLocation(void) {
 static void onModal(void (^action)(void)) {
     NSTimer *timer = [NSTimer timerWithTimeInterval:0.02 repeats:NO block:^(NSTimer *t) { action(); }];
     [NSRunLoop.mainRunLoop addTimer:timer forMode:NSModalPanelRunLoopMode];
+}
+
+static void pickerPendingPath(void) {
+    NSString *suite = NSUUID.UUID.UUIDString;
+    NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:suite];
+    NSString *sub = [root stringByAppendingPathComponent:@"Samples"];
+    NSString *typed = [sub stringByAppendingPathComponent:@"Kick.wav"];
+    NSString *selected = [root stringByAppendingPathComponent:@"Snare.wav"];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    assert([fm createDirectoryAtPath:sub withIntermediateDirectories:YES attributes:nil error:nil]);
+    assert([fm createFileAtPath:typed contents:nil attributes:nil]);
+    assert([fm createFileAtPath:selected contents:nil attributes:nil]);
+    for (int kind = 1; kind <= 2; kind++) {
+        MMFilePicker *picker = [MMFilePicker new];
+        onModal(^{
+            NSTextField *path = [picker valueForKey:@"location"];
+            path.stringValue = typed;
+            NSTableView *table = [picker valueForKey:@"table"];
+            [table selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+            assert([path.stringValue isEqual:root]);
+            [[picker valueForKey:@"accept"] performClick:nil];
+        });
+        assert([[picker run:window kind:kind title:@"Pick" value:root defaults:prefs] isEqual:selected]);
+    }
+    MMFilePicker *picker = [MMFilePicker new];
+    onModal(^{
+        NSTextField *path = [picker valueForKey:@"location"];
+        path.stringValue = @"Missing";
+        [picker newFolder:nil];
+        onModal(^{
+            assert(path.window && [[picker valueForKey:@"directory"] isEqual:root]);
+            path.stringValue = @"Samples";
+            [picker newFolder:nil];
+            onModal(^{
+                sendKey(@"\r", 36);
+                onModal(^{ [picker submit:nil]; });
+            });
+        });
+    });
+    NSString *created = [sub stringByAppendingPathComponent:@"Untitled folder"];
+    assert([[picker run:window kind:6 title:@"Choose" value:root defaults:prefs] isEqual:created]);
+    assert([fm fileExistsAtPath:created]);
+    assert(![fm fileExistsAtPath:[root stringByAppendingPathComponent:@"Untitled folder"]]);
+    [prefs removePersistentDomainForName:suite];
+    assert([fm removeItemAtPath:root error:nil]);
 }
 
 static void kitSaveAs(void) {
@@ -132,9 +182,15 @@ int main(void) {
     @autoreleasepool {
         mm_window();
         [events removeAllObjects];
+        expectResponse(@"z", 6, @"key\tz\t0");
         mm_number(566, 11, 90, 25, "120", 3);
         assert(numberField.currentEditor && numberField.currentEditor.selectedRange.length == 3);
         inlineInput(@"9", 25);
+        postKey(NSEventTypeKeyUp, @"z", 6);
+        char release[64];
+        uint64_t released = mm_event(release, sizeof(release));
+        assert([string(release, released) isEqual:@"release\tz\t0"]);
+        assert(numberField.currentEditor && [numberField.currentEditor.string isEqual:@"9"]);
         inlineInput(@"8", 28);
         inlineInput(@".", 47);
         inlineInput(@"5", 23);
@@ -149,6 +205,10 @@ int main(void) {
         char out[256];
         uint64_t n = mm_dialog(0,"Filter",6,"kick",4,out,sizeof(out));
         assert([string(out,n) isEqual:@"kick"]);
+        sendKey(@"\033", 53);
+        assert(mm_dialog(9,"Search",6,"kick",4,out,sizeof(out)) == UINT64_MAX);
+        sendKey(@"\r", 36);
+        assert(mm_dialog(9,"Search",6,"",0,out,sizeof(out)) == 0);
         sendKey(@"\r", 36);
         n = mm_dialog(4,"Confirm",7,"Test",4,out,sizeof(out));
         assert([string(out,n) isEqual:@"yes"]);
@@ -156,6 +216,7 @@ int main(void) {
         assert(!mm_dialog(7,"Save?",5,"Test",4,out,sizeof(out)));
         assert(window.contentView.subviews.count == 0);
         pickerLocation();
+        pickerPendingPath();
         kitSaveAs();
         mm_quit();
         puts("Inline entry, validation, keyboard focus, picker location and kit Save As passed");

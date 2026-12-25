@@ -72,7 +72,8 @@ static BOOL MMNumberEvent(NSEvent *e) {
             return YES;
         }
     }
-    if (e.type == NSEventTypeKeyDown || e.type == NSEventTypeKeyUp) {
+    // Key-up must still reach key() for kit pads held before editing began.
+    if (e.type == NSEventTypeKeyDown) {
         [NSApp sendEvent:e];
         return YES;
     }

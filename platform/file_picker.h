@@ -112,6 +112,8 @@ enum { MMCreateFolder = 101, MMConfirmOverwrite };
 - (void)updateSelection {
     NSInteger row = table.selectedRow;
     NSURL *item = row < 0 ? nil : items[row];
+    // A row belongs to the displayed folder, not an unsubmitted path edit.
+    if (item) location.stringValue = directory;
     if (kind == 3 && item && !item.hasDirectoryPath) filename.stringValue = item.lastPathComponent;
     BOOL enter = item.hasDirectoryPath && (kind == 2 || kind == 3);
     accept.title = enter ? @"Open" : kind == 1 ? @"Import" : kind == 3 ? @"Save" : kind == 6 ? @"Choose" : @"Open";
@@ -165,7 +167,18 @@ enum { MMCreateFolder = 101, MMConfirmOverwrite };
     return field;
 }
 
-- (void)newFolder:(id)sender { [NSApp stopModalWithCode:MMCreateFolder]; }
+- (NSString *)enteredPath {
+    NSString *path = location.stringValue;
+    if (!MMValidPath(path)) { status.stringValue = @"Enter a valid path."; return nil; }
+    path = path.stringByExpandingTildeInPath;
+    return path.isAbsolutePath ? path : [directory stringByAppendingPathComponent:path];
+}
+
+- (void)newFolder:(id)sender {
+    NSString *path = [self enteredPath];
+    if (!path || (![path isEqual:directory] && ![self browse:path])) return;
+    [NSApp stopModalWithCode:MMCreateFolder];
+}
 
 - (void)createFolder:(NSWindow *)host {
     NSTextField *input = [NSTextField new];
@@ -232,10 +245,8 @@ enum { MMCreateFolder = 101, MMConfirmOverwrite };
 }
 
 - (void)go:(id)sender {
-    NSString *path = location.stringValue;
-    if (!MMValidPath(path)) { status.stringValue = @"Enter a valid path."; return; }
-    path = path.stringByExpandingTildeInPath;
-    if (!path.isAbsolutePath) path = [directory stringByAppendingPathComponent:path];
+    NSString *path = [self enteredPath];
+    if (!path) return;
     BOOL folder = NO;
     BOOL exists = [NSFileManager.defaultManager fileExistsAtPath:path isDirectory:&folder];
     if (exists && !folder && (kind == 1 || kind == 2)) [self choose:@[path]];

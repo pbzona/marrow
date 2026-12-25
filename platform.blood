@@ -31,6 +31,15 @@ pub extern service Device {
     fn peak() -> u64 = "mm_peak"
 }
 
+// Kind 9 reserves UINT64_MAX for cancellation; OK with no text clears the query.
+priv fn prompt_query(mut query: str,title: str) -> bool needs { Desktop } {
+    let bytes = Vec.filled<u8>(65536,0)
+    let n = Desktop.dialog(9,title,query,mut bytes)
+    if n == std.u64.MAX { return false }
+    query = utf8(bytes,n)
+    true
+}
+
 pub fn dialog(kind: u64,title: str,initial: str) -> str needs { Desktop } {
     let bytes = Vec.filled<u8>(65536,0)
     let n = Desktop.dialog(kind,title,initial,mut bytes)

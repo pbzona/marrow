@@ -294,12 +294,16 @@ uint64_t mm_dialog(uint64_t kind, const char *title, size_t n, const char *initi
             if (choice == MMThird) return output(@"skip", out, cap);
             return 0;
         }
-        if (kind == 0) {
+        if (kind == 0 || kind == 9) {
             NSTextField *field = [NSTextField new];
             field.stringValue = value;
             NSModalResponse choice = MMPrompt(window, message, nil, field, nil, @"OK", @"Cancel", nil);
-            // Search and filter callers assign the returned text directly, even on cancel.
-            return output(choice == MMPrimary ? field.stringValue : value, out, cap);
+            // Only search prompts distinguish Cancel from an accepted empty string.
+            if (kind == 9 && choice != MMPrimary) return UINT64_MAX;
+            NSString *result = choice == MMPrimary ? field.stringValue : value;
+            uint64_t length = output(result, out, cap);
+            if (kind == 9 && result.length && !length) return UINT64_MAX;
+            return length;
         }
         if (kind == 4) {
             NSString *action = [message componentsSeparatedByString:@" "].firstObject;

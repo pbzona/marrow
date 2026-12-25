@@ -147,8 +147,9 @@ priv fn picker_event(mut e: Editor,parts: Vec<str>) needs { Desktop, Device, Med
         "listenChop" => listen_chop(mut e,id),
         "pickChop" => collect_chop(mut e,id,true),
         "chopFilter" | "chopReset" => {
+            if action == "chopReset" { e.chop_query = "" }
+            else if !prompt_query(mut e.chop_query,"Search chops • name or tag:kick") { return }
             clear_audition(mut e)
-            e.chop_query = if action == "chopReset" { "" } else { dialog(0,"Search chops • name or tag:kick",e.chop_query) }
             filter_picker(mut e)
         },
         _ => ()
