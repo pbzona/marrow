@@ -2,7 +2,7 @@
 
 `catalog(p, query, reference)` returns indices into `p.assets`, best match first. Pass an asset **ID** as `reference`, or `0` to rank by project tempo. The reference itself stays in the results if it matches. Recompute indices when the project or query changes; store IDs for persistent selections. A/B Swap ranks a combined snapshot of project and shared metadata. Songs, Chops and the kit picker use the same filters but display newest additions first, regardless of selection or analysis. Project assets come first and take precedence over library rows with the same SHA-256. The search reads no audio or discovery bookmarks.
 
-`library.blood` saves a versioned, atomic index in `~/Library/Application Support/Marrow/library.json`. Project IDs and cue IDs are reassigned on insertion. Editing metadata updates the shared defaults, but opening an older project does not replace them. New projects start empty; a saved row is loaded on selection, drag, or temporary A/B audition. Only accepting a swap adds its recording to the project. If a recording moved, select it and use **Relink**. A damaged catalog is not overwritten automatically. Back up both the index and the files, since the index contains no audio.
+`src/library/index.blood` saves a versioned, atomic index in `~/Library/Application Support/Marrow/library.json`. Project IDs and cue IDs are reassigned on insertion. Editing metadata updates the shared defaults, but opening an older project does not replace them. New projects start empty; a saved row is loaded on selection, drag, or temporary A/B audition. Only accepting a swap adds its recording to the project. If a recording moved, select it and use **Relink**. A damaged catalog is not overwritten automatically. Back up both the index and the files, since the index contains no audio.
 
 **×** removes the shared entry and its defaults after confirmation. It leaves the audio and project references intact. The index remembers removed hashes so opening old projects or rescanning downloaded files will not silently add them back. Explicitly importing the file or saving the same chop again restores the entry.
 
@@ -30,4 +30,4 @@ A missing reference ID falls back to project tempo with no key or tag preference
 2. If the reference has a known key, add 0 for the same key, 1 for relative major/minor, 3 for a fourth or fifth in the same mode, 4 for parallel major/minor, 6 for unknown and 9 otherwise.
 3. Subtract one point per distinct shared tag, up to three.
 
-These are suggestions, not restrictions on playback. Run `blood test catalog_tests.blood` for the filter and ranking fixtures.
+These are suggestions, not restrictions on playback. Run `blood test src/library/catalog_tests.blood` for the filter and ranking fixtures.

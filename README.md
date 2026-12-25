@@ -28,7 +28,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 blood toolchain install 0.0.20    # if not already installed
 ```
 
-From the directory containing `package.blood`:
+Blood sources and their unit tests live in [`src/`](src/), grouped by [feature](SPEC.md#2-architecture-and-language-decisions). The native macOS code lives in [`platform/`](platform/). Run commands from the repository root, alongside `package.blood`:
 
 ```sh
 blood --version                  # 0.0.20 (#9858feae, store vintage #c0ae8ad1)

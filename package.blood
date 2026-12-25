@@ -1,6 +1,7 @@
 Package {
     name: "marrow"
     version: "0.1.0"
+    src: "src"
     entry: "marrow.main"
     toolchain: "0.0.20"
     ffi: Ffi {

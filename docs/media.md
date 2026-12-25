@@ -1,6 +1,6 @@
 # Local media worker (macOS)
 
-`platform/media.h` is the C ABI imported by `media.blood`. Build `platform/media.m` with Apple Clang, ARC, Foundation, AVFoundation and Accelerate. CommonCrypto provides SHA-256 via the system library. No callback into Blood, Python interpreter, network access or audio device is needed for decode, analysis or transforms.
+`platform/media.h` is the C ABI imported by `src/audio/media.blood`. Build `platform/media.m` with Apple Clang, ARC, Foundation, AVFoundation and Accelerate. CommonCrypto provides SHA-256 via the system library. No callback into Blood, Python interpreter, network access or audio device is needed for decode, analysis or transforms.
 
 ## Dependencies and verification
 

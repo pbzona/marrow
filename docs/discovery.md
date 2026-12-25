@@ -53,4 +53,4 @@ clang -Wall -Wextra -Werror -fobjc-arc -framework Foundation -framework AppKit \
 "$testdir/dialog"
 ```
 
-Run `blood test discovery_tests.blood` with Blood 0.0.20. Tests need no credentials: they supply fake status codes and response bytes at the Blood state transitions, exercise native cancellation, and check bookmark cloning and JSON round trips. The compiler supplies `Clone` automatically. For a live check, search for a phrase containing `+` and `&`, advance a page, replace an in-flight search and open a result. Verify that local editing still works offline.
+Run `blood test src/discovery/search_tests.blood` with Blood 0.0.20. Tests need no credentials: they supply fake status codes and response bytes at the Blood state transitions, exercise native cancellation, and check bookmark cloning and JSON round trips. The compiler supplies `Clone` automatically. For a live check, search for a phrase containing `+` and `&`, advance a page, replace an in-flight search and open a result. Verify that local editing still works offline.

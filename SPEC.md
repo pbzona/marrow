@@ -41,22 +41,28 @@ macOS on Apple Silicon first. Do not block initial delivery on Windows or Linux.
 
 Use Blood for the core application: project state, clip and timeline logic, scheduling, sample management, audio mixing, UI, persistence, and integration orchestration. Prefer first-party packages after checking their actual capabilities.
 
-Recommended layout (adapt to Blood's current package conventions):
+One Blood package. Keep `*_tests.blood` beside the implementation. Feature folders organize source files, not namespaces or separate packages.
 
 ```
-app/
+package.blood
+src/
   main.blood             # bootstrap and dependency wiring
-  project/               # schema, persistence, undo/redo
-  library/               # asset catalog and search providers
-  analysis/              # beat grid, tempo, key, waveform peaks
-  timeline/              # coordinates, commands, snapping, selection
-  transport/             # playback state and time mapping
-  audio/                 # decoder interface, buffers, mixer, scheduler
-  dsp/                   # gain, pan, resampling, stretching interfaces
-  platform/              # device I/O and native integrations
-  ui/                    # application view and controllers
-  jobs/                  # background analysis and processing workers
-tests/
+  platform.blood         # native window and device interfaces
+  audio/                 # transport, media jobs, mixing and export
+  beat/                  # sequencing, scheduling and pattern placement
+  chop/                  # slicing, audition and sample export
+  discovery/             # search and downloads
+  editor/                # session state, input and file actions
+  kit/                   # pads, sample editor and kit storage
+  library/               # shared index and catalog
+  project/               # schema, persistence and history
+  swap/                  # sample replacement and comparison
+  timeline/              # edits, selection, snapping and navigation
+  ui/                    # main view and shared controls
+  warp/                  # marker mapping and editing
+platform/                # macOS C and Objective-C implementations
+assets/                  # app icon and its source
+tests/                   # native and CLI integration tests
 fixtures/
 docs/
 README.md
