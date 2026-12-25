@@ -61,8 +61,7 @@ pub fn place_pattern(mut e: Editor) needs { Device, Media, std.sys.Clock } {
     e.p.next += 1
     commit_beat_drop(mut e,b,before)
     if e.beat.selected != b.id { return }
-    let visible = std.num.max<u64>(1,(std.num.max(0.0,e.bottom()-LANE_TOP)/88.0).to_u64())
-    if e.p.tracks.len() > e.top+visible { e.top = e.p.tracks.len()-visible }
+    e.top = e.track_limit()
     if e.x(b.tick) < e.origin() || e.x(b.tick) >= e.w { e.timeline_jump(b.tick.to_f64()/e.extent().to_f64()) }
     e.status = "Placed pattern on a new track • ⌘Z removes both"
 }

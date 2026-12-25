@@ -81,7 +81,7 @@ pub fn dispatch(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Discove
         }
     }
     reconcile(mut e)
-    e.top = std.num.min(e.top,e.p.tracks.len()-1)
+    e.top = if cmd == "track" { e.track_limit() } else { std.num.min(e.top,e.track_limit()) }
 }
 
 // Keep the inspector on the same sample through history and clipboard edits.
@@ -179,20 +179,28 @@ priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64,double: bool) needs {
     }
 }
 
-priv fn pointer_up(mut e: Editor,x: f64,y: f64) needs { Media, Device, std.sys.Clock } {
+priv fn pointer_up(mut e: Editor,x: f64) needs { Media, Device, std.sys.Clock } {
     if e.drag.action == "group" { finish_group(mut e); return }
+    if e.drag.action == "clip" || e.drag.action == "asset" {
+        let drop = drop_clip(e)
+        e.drag = Hit {}
+        let .Some(c) = drop else { return }
+        let before = e.p.clone()
+        if c.id == 0 { e.place_range(c.asset,c.track,c.tick,c.first,c.end) }
+        else {
+            for old in mut e.p.clips {
+                if old.id == c.id { old.tick = c.tick; old.track = c.track; break }
+            }
+        }
+        e.commit(before)
+        return
+    }
     let h = std.mem.replace(mut e.drag,Hit {})
     if h.action == "" { return }
     if !e.moved() { return }
     let before = e.p.clone()
     let t = e.tick(x-e.dx)
-    let track = e.lane(y)
     match h.action {
-        "asset" => if x >= e.origin() { e.place(h.id,track,t) },
-        "clip" => {
-            if x < e.origin() || track == 0 { return }
-            for c in mut e.p.clips { if c.id == h.id { c.tick = t; c.track = track } }
-        },
         "trimL" | "trimR" => { let _ = trim(mut e.p,h.id,t,h.action == "trimL") },
         "handle" => {
             if h.id == 0 && t < e.p.right { e.p.left = t }
@@ -211,7 +219,7 @@ priv fn scroll(mut e: Editor,x: f64,y: f64,dx: f64,dy: f64,mods: u64) {
     } else if x >= e.origin() && mods & 2 != 0 {
         e.magnify(x,std.f64.pow(2.0,std.num.clamp(dy/120.0,-1.0,1.0)))
     } else if x < e.origin() || mods & 4 != 0 {
-        if dy < 0.0 && e.top+1 < e.p.tracks.len() { e.top += 1 }
+        if dy < 0.0 && e.top < e.track_limit() { e.top += 1 }
         if dy > 0.0 && e.top > 0 { e.top -= 1 }
     } else {
         let delta = if dx == 0.0 { dy } else { dx }
@@ -269,6 +277,7 @@ pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery
             return true
         }
     }
+    if text == "blur" || text == "resize" || text == "close" { e.drag = Hit {} }
     if double { parts[0] = "double" }
     if beat_arrange_event(mut e,parts) { return true }
     if double { parts[0] = "down" }
@@ -299,7 +308,7 @@ pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery
     }
     match parts[0] {
         "down" => pointer_down(mut e,x,y,mods,double),
-        "up" => pointer_up(mut e,x,y),
+        "up" => pointer_up(mut e,x),
         "drop" => if parts.len() >= 5 {
             e.flush()
             let lane = if x >= e.origin() { e.lane(y) } else { 0 }

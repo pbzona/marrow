@@ -384,6 +384,7 @@ priv fn inspector(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
 pub fn draw(mut e: Editor) needs { Desktop, Device } {
     e.w = Desktop.width().to_f64()
     e.h = Desktop.height().to_f64()
+    e.top = std.num.min(e.top,e.track_limit())
     if (e.tab == 0 || e.tab == 3) && !e.collapsed && !e.beat.active {
         let query = if e.tab == 3 { e.chop_query.clone() } else { e.query.clone() }
         e.listing.refresh(e.p,e.library,query,e.tab == 3)

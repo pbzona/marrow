@@ -25,7 +25,7 @@ pub struct Chop {
     pub menu: bool = false, pub menu_x: f64 = 0.0, pub menu_y: f64 = 0.0
     pub message: str = "", pub changed: bool = false
     // One-based so zero remains idle for viewport navigation, even on pad A.
-    pub dragging: u64 = 0, pub grab: f64 = 0.0
+    pub dragging: u64 = 0, pub grab: f64 = 0.0, pub original_cut: u64 = 0
     pub current: Strike = Strike {}, pub queued: Strike = Strike {}
     pub now: u64 = 0, pub cursor: u64 = 0, pub scratch: Vec<f32> = []
     pub name: str = "", pub slot: u64 = 0

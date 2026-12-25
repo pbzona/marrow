@@ -1,0 +1,64 @@
+namespace marrow
+
+test "a single clip cannot land past the window without a preview" {
+    provide { std.sys.Host, Device, Desktop, Media, Discovery } {
+        let e = group_editor()
+        let before = std.json.encode(e.p)
+        assert event(mut e,"down\t480\t150\t0") && event(mut e,"drag\t1350\t150\t0")
+        assert drop_clip(e).is_none()
+        assert event(mut e,"up\t1350\t150\t0")
+        assert std.json.encode(e.p) == before && !e.dirty
+    }
+}
+
+test "interrupted clip drags cannot move audio on a later mouse up" {
+    provide { std.sys.Host, Device, Desktop, Media, Discovery } {
+        let e = group_editor()
+        for phase in ["blur","resize"] {
+            assert event(mut e,"down\t480\t150\t0") && event(mut e,"drag\t620\t150\t0")
+            assert event(mut e,phase) && event(mut e,"up\t620\t150\t0")
+            assert e.p.clips[0].tick == 370 && !e.dirty
+        }
+    }
+}
+
+test "track scrolling stops at a full page and newly added tracks stay in view" {
+    provide { std.sys.Host, Device, Desktop, Media, Discovery } {
+        let e = editor()
+        e.h = 820.0
+        e.w = 1360.0
+        scroll(mut e,300.0,160.0,0.0,-1.0,0)
+        assert e.top == 0
+        dispatch(mut e,"track",0)
+        dispatch(mut e,"track",0)
+        assert e.top == 1 && e.lane(510.0) == e.p.tracks[5].id
+        dispatch(mut e,"undo",0)
+        assert e.top == 0
+    }
+}
+
+test "opening Warp does not hide the lane under the pointer" {
+    let e = group_editor()
+    e.h = 820.0
+    e.p.tracks.push(Track { id: 11,name: "Loop",color: 0 })
+    e.p.clips[0].track = 11
+    assert e.lane(510.0) == 11
+    e.selected = [6]
+    assert e.lane(510.0) == 11
+}
+
+test "Esc or interrupted Chop drag restores the cut and leaves the layout open" {
+    provide { std.sys.Host, Device, Desktop, Media, Discovery } {
+        let e = editor()
+        e.w = 1088.0
+        e.p = pad_project()
+        e.pool.bank = pad_bank()
+        e.chop = chop_plan(e.p,e.pool.bank,5,0)
+        for phase in ["blur","resize","key\tescape\t0"] {
+            e.chop.begin_cut(1,160.0,e.w)
+            assert event(mut e,"drag\t224\t150\t0") && e.chop.cuts[1] == 18000
+            assert event(mut e,phase) && e.chop.active && e.chop.dragging == 0
+            assert e.chop.cuts[1] == 12000
+        }
+    }
+}

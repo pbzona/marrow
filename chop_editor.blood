@@ -108,6 +108,7 @@ pub fn Chop.begin_cut(mut d: Chop,i: u64,x: f64,width: f64) {
     if std.f64.abs(x-center) > CUT_RADIUS { return }
     d.selected = i
     d.message = ""
+    d.original_cut = d.cuts[i]
     d.dragging = i+1
     d.grab = x-center
 }
@@ -123,6 +124,11 @@ pub fn Chop.drag_cut(mut d: Chop,x: f64,width: f64,release: bool) {
 }
 
 pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Desktop, Device, Media, std.sys.Fs, std.sys.Clock } {
+    if e.chop.dragging != 0 && (parts[0] == "blur" || parts[0] == "resize" || (parts.len() == 3 && parts[0] == "key" && parts[1] == "escape")) {
+        e.chop.cuts[e.chop.dragging-1] = e.chop.original_cut
+        e.chop.dragging = 0
+        return
+    }
     if parts.len() == 3 && parts[0] == "key" {
         let mods = std.num.parse_u64(parts[2]) ?? 0
         let key = parts[1]
