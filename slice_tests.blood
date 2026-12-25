@@ -83,3 +83,19 @@ test "managed slice filenames stay in their directory and do not replace prior e
         assert std.sys.Fs.exists(first) ?? false
     }
 }
+
+test "a saved slice does not print the master gain a second time when reused" {
+    provide { std.sys.MemFs } {
+        let p = pad_project()
+        p.master = -6.0
+        let bank = pad_bank()
+        let d = chop_plan(p,bank,5,6)
+        d.trigger(p,0,0)
+        let out = Vec.filled<f32>(256,0.0)
+        d.mix(bank,0,mut out)
+        assert out[128] > 0.125 && out[128] < 0.126
+        assert (slice_wav(d,bank,0,"/dry.wav",{ _ => true }) ?? "failed") == ""
+        let bytes = std.sys.Fs.read("/dry.wav") ?? []
+        assert std.bytes.load_u32_le(bytes,58+128*4) == std.f32.to_bits(0.25)
+    }
+}

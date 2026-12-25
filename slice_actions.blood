@@ -68,6 +68,15 @@ priv fn keep_slice(mut e: Editor,action: str) -> str needs { Desktop, Device, Me
     if send {
         let track = e.p.tracks[0].id
         for c in e.p.clips { if c.id == e.focus() { track = c.track; break } }
+        // A rendered strike already carries the source track's pitch, gain and
+        // pan. Do not apply a second set of mixer settings on the way back in.
+        let solo = e.p.tracks.any { t => t.solo }
+        if (e.p.tracks.any { t => t.id == track && (t.pitch != 0.0 || t.gain != 0.0 || t.pan != 0.0 || t.mute || (solo && !t.solo)) }) {
+            track = e.p.next
+            let color = cue_color(e.p.tracks.len())
+            e.p.tracks.push(Track { id: track,name: name.clone(),color,solo })
+            e.p.next += 1
+        }
         let tick = e.now()
         e.place(id,track,tick)
     }
@@ -89,7 +98,8 @@ priv fn keep_slice(mut e: Editor,action: str) -> str needs { Desktop, Device, Me
     }
     if send {
         leave_chop(mut e)
-        e.notice("Slice sent to arrangement")
+        if e.p.tracks.len() > before.tracks.len() { e.top = e.track_limit(); e.notice("Slice sent to a new track") }
+        else { e.notice("Slice sent to arrangement") }
         e.status = "Sent $name to arrangement"
         return ""
     }

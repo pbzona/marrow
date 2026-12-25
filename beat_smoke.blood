@@ -205,3 +205,31 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     e.pool.cancel()
     Device.reset(0)
 }
+
+// Already processed audio must not go back through the same pitch or pan.
+priv fn send_smoke(root: str,path: str) needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
+    let e = editor()
+    e.device = true
+    e.open_library(std.path.join(root,"send-home"))
+    import_files(mut e,path,1,0)
+    e.p.tracks[0].pitch = 12.0
+    e.p.tracks[0].pan = 0.5
+    let a = e.p.assets[0]
+    let req = shift_request(a,0,a.frames,12.0,0)
+    e.pool.bank.push(Sample { key: req.key.clone(),data: Vec.filled<f32>(req.frames*2,0.25) })
+    e.rebuild()
+    let before = std.json.encode(e.p)
+    enter_chop(mut e)
+    assert e.chop.active
+    tap(mut e,"sliceSend",0)
+    assert !e.chop.active && e.p.clips.len() == 2 && e.r.error == ""
+    let dest = e.p.clips[1].track
+    assert e.p.track_pitch(dest) == 0.0 && e.p.tracks.len() == 5
+    let voice = e.r.voices[1]
+    assert voice.left == 1.0 && voice.right == 1.0
+    let data = e.pool.bank[voice.regions[0].slot].data
+    assert data[128] == 0.125 && data[129] == 0.25
+    dispatch(mut e,"undo",0)
+    assert std.json.encode(e.p) == before
+    e.pool.cancel()
+}

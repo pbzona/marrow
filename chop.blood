@@ -19,6 +19,7 @@ pub struct Chop {
     pub view: Viewport = Viewport {}
     pub active: bool = false, pub running: bool = false, pub backing: bool = false
     pub source: Plan = Plan {}, pub loop_mix: Plan = Plan {}
+    pub monitor_gain: f32 = 1.0
     pub click: bool = false, pub cue: Vec<f32> = [], pub bpm: f64 = 120.0, pub left: u64 = 0
     pub cue_cuts: Vec<u64> = [], pub too_many_cuts: bool = false
     pub cuts: Vec<u64> = [], pub grid: u64 = 0, pub selected: u64 = 0
@@ -128,7 +129,7 @@ pub fn Chop.trigger(mut d: Chop,p: Project,pad: u64,now: u64) {
 
 // Render exactly the requested part of the prepared clip, including its
 // original warp map. A short edge ramp softens hard sample cuts.
-priv fn mix_strike(s: Strike,source: Plan,bank: Vec<Sample>,pos: u64,until: u64,mut scratch: [f32],mut out: [f32]) {
+priv fn mix_strike(s: Strike,source: Plan,bank: Vec<Sample>,pos: u64,until: u64,mut scratch: [f32],mut out: [f32],monitor: f32 = 1.0) {
     if s.end == 0 { return }
     let start = std.num.max(pos,s.at)
     let end = std.num.min(until,s.at+s.end-s.first)
@@ -140,6 +141,7 @@ priv fn mix_strike(s: Strike,source: Plan,bank: Vec<Sample>,pos: u64,until: u64,
     for i in 0..n {
         let edge = std.num.min(offset+i-s.first,s.end-offset-i-1)
         let gain: f32 = if edge < ramp { edge.to_f32()/ramp.to_f32() } else { 1.0 }
+        gain *= monitor
         let j = (start-pos+i)*2
         out[j] += scratch[i*2]*gain
         out[j+1] += scratch[i*2+1]*gain
@@ -153,8 +155,8 @@ pub fn Chop.mix(mut d: Chop,bank: Vec<Sample>,pos: u64,mut out: [f32]) {
     } else { for x in mut out { x = 0.0 } }
     let end = pos+out.len()/2
     let cut = if d.queued.end > 0 { std.num.min(end,d.queued.at) } else { end }
-    mix_strike(d.current,d.source,bank,pos,cut,mut d.scratch,mut out)
-    if cut < end { mix_strike(d.queued,d.source,bank,pos,end,mut d.scratch,mut out) }
+    mix_strike(d.current,d.source,bank,pos,cut,mut d.scratch,mut out,d.monitor_gain)
+    if cut < end { mix_strike(d.queued,d.source,bank,pos,end,mut d.scratch,mut out,d.monitor_gain) }
     if d.click { add_click(d,pos,mut out) }
 }
 
@@ -170,7 +172,10 @@ pub fn chop_range(p: Project,bank: Vec<Sample>,asset: u64,focus: u64,cue_id: u64
         if a.id != asset { continue }
         d.slot = find_sample(bank,a.hash)
         d.name = a.label.clone()
-        let solo = Project { bpm: p.bpm,master: p.master,assets: [a.clone()] }
+        // The arrangement and Kit apply master gain when reusing a saved hit.
+        // Monitor it here without baking the project master into the file.
+        d.monitor_gain = std.f64.pow(10.0,p.master/20.0).to_f32()
+        let solo = Project { bpm: p.bpm,assets: [a.clone()] }
         if focus == 0 || cue_id != 0 {
             solo.tracks.push(Track { id: 1,name: "Chop", color: 0 })
             d.clip = Clip { id: 1,asset,track: 1,tick: 0,end: a.frames }

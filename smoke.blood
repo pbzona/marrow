@@ -36,6 +36,7 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     assert event(mut e,"drop\t408\t150\t0\t$special")
     assert e.p.assets.len() == 1 && e.p.assets[0].path == special
     e.replace(fresh(),"")
+    send_smoke(root,a)
     beat_smoke(root,a,b)
     // Simulate a pre-catalog download, then a local import and a restart.
     let folder = std.path.join(root,"Music/Marrow/YouTube/Test0Abcd_1-0")

@@ -8,10 +8,10 @@ For a worked example, [build a one-bar beat](workflows.md#make-a-beat-from-sever
 
 - **Save slice** (⌘S in Chop) keeps a standalone sample in **Chops**, separate from Songs.
 - **Add to kit** also assigns that sound to the first empty pad. Check the kit name and next free pad above the button before adding a hit. The button briefly confirms the assigned pad. When no pads are available, the header reads **Kit full**. Repeat across songs without a separate export or import step. If the kit is full, open it and select a pad and use **Remove sample**.
-- **Send to arrangement** returns to the parked playhead and creates a normal clip on the source clip's track, or the first track for library audio.
+- **Send to arrangement** returns to the parked playhead and creates a normal clip on the source clip's track, or the first track for library audio. If that lane would change the sound through pitch, gain, pan, mute or solo, Marrow creates a neutral track for the slice instead.
 - **Export WAV** writes the selected slice. **Export all** writes one numbered WAV per slice into a folder, choosing another filename on collisions.
 
-These are 48 kHz stereo float WAVs of the individual hit, including its timing, gain and edge ramps, without the backing or metronome. Managed copies go in `~/Library/Application Support/Marrow/Samples/`. Identical audio can reuse an existing library entry. Undo changes the project, not the files. Going back with Esc, C or Open kit keeps your cuts and view for this input while the project is open. Reopen a cue with **Chop cue**. **Reset cuts…** asks before restoring the full view and eight equal slices. It does not remove saved audio.
+These are 48 kHz stereo float WAVs of the individual hit, including its timing, gain and edge ramps, without the backing, metronome or project master gain. Managed copies go in `~/Library/Application Support/Marrow/Samples/`. Identical audio can reuse an existing library entry. Undo changes the project, not the files. Going back with Esc, C or Open kit keeps your cuts and view for this input while the project is open. Reopen a cue with **Chop cue**. **Reset cuts…** asks before restoring the full view and eight equal slices. It does not remove saved audio.
 
 ## Reuse saved chops
 
