@@ -130,6 +130,14 @@ void mm_window(void) {
         [bar addItemWithTitle:@"Edit" action:nil keyEquivalent:@""].submenu = edit;
         NSApp.mainMenu = bar;
         [NSApp finishLaunching];
+        // Bare development builds live beside assets/. Bundles use CFBundleIconFile.
+        NSBundle *bundle = NSBundle.mainBundle;
+        if (![bundle.bundlePath.pathExtension isEqualToString:@"app"]) {
+            NSURL *root = bundle.executableURL.URLByDeletingLastPathComponent;
+            NSURL *url = [root URLByAppendingPathComponent:@"assets/Marrow.icns"];
+            NSImage *icon = [[NSImage alloc] initWithContentsOfURL:url];
+            if (icon) NSApp.applicationIconImage = icon;
+        }
 
         events = [NSMutableArray new];
         NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |

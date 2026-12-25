@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Marrow</title>
+  <defs>
+    <linearGradient id="red" x1="0.31" y1="0" x2="0.65" y2="1">
+      <stop stop-color="#ff3342"/>
+      <stop offset="0.48" stop-color="#e41130"/>
+      <stop offset="1" stop-color="#a70320"/>
+    </linearGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#ff7581"/>
+      <stop offset="0.42" stop-color="#ee1636"/>
+      <stop offset="1" stop-color="#87021b"/>
+    </linearGradient>
+    <linearGradient id="ivory" x2="0.35" y2="1">
+      <stop stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#fff4e8"/>
+    </linearGradient>
+    <path id="note" d="M 525 253
+      C 542 216 596 209 625 241
+      C 651 269 633 306 669 338
+      C 741 402 753 480 696 555
+      C 687 567 670 560 673 545
+      C 685 477 656 425 593 408
+      C 577 404 566 415 565 434
+      C 560 514 560 599 580 659
+      C 594 700 579 746 538 760
+      C 507 771 484 758 468 740
+      C 459 730 452 730 441 743
+      C 393 799 302 805 267 748
+      C 227 682 293 605 366 590
+      C 400 583 428 587 451 596
+      C 463 601 473 595 474 581
+      C 479 525 478 448 467 393
+      C 463 374 453 362 433 354
+      C 392 337 379 291 402 255
+      C 425 218 475 213 504 252
+      C 511 262 520 263 525 253 Z"/>
+  </defs>
+  <path fill="url(#red)" stroke="url(#rim)" stroke-width="5" d="M 381 102 H 643 C 742 102 792 111 837 144 C 879 174 904 216 915 269 C 921 299 922 335 922 381 V 643 C 922 742 913 792 880 837 C 850 879 808 904 755 915 C 725 921 689 922 643 922 H 381 C 282 922 232 913 187 880 C 145 850 120 808 109 755 C 103 725 102 689 102 643 V 381 C 102 282 111 232 144 187 C 174 145 216 120 269 109 C 299 103 335 102 381 102 Z"/>
+  <g transform="translate(39 23) rotate(19 512 512)">
+    <use href="#note" transform="translate(2 10)" fill="#80051a" opacity="0.3"/>
+    <use href="#note" fill="url(#ivory)"/>
+  </g>
+</svg>

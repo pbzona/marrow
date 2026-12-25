@@ -1,3 +1,5 @@
+<img src="assets/Marrow.svg" width="112" alt="">
+
 # Marrow
 
 Marrow is a sample-based music workstation for Apple Silicon Macs. Chop recordings, build kits, play and sequence beats, and arrange tracks in one window. No accounts, service credentials or network access are required to edit, play or render local recordings.
