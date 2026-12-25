@@ -4,7 +4,9 @@
 
 ## Dependencies and verification
 
-Install FFmpeg for independent pitch and stretch (`brew install ffmpeg`). The worker searches absolute PATH entries, then `/opt/homebrew/bin` and `/usr/local/bin`. It launches a process with separate arguments, never a shell. The tested FFmpeg 8.0.1 build reports GPL v3 or later (`ffmpeg -L`); it is not bundled. Review redistribution terms before packaging any binaries or model weights.
+Packaged builds prefer `Marrow.app/Contents/MacOS/ffmpeg` and `ffprobe`. For standalone builds install FFmpeg (`brew install ffmpeg`) for independent pitch and stretch. The fallback checks absolute PATH entries, then `/opt/homebrew/bin` and `/usr/local/bin`. The worker launches a process with separate arguments, never a shell.
+
+[build-media.sh](../scripts/build-media.sh) compiles FFmpeg 9.1 and LAME 4.1 from pinned sources, not the Homebrew binaries. Only file and pipe protocols are enabled. No GPL or nonfree configure flags are used. The app contains license notices in `Contents/Resources/Licenses`; each release includes the matching source tarballs and build script in `Marrow-<version>-media-sources.tar.gz`. Extract it and run `bash build-media.sh` in its directory to rebuild offline. See [Media-Notices.txt](../assets/Media-Notices.txt).
 
 Optional stems require the `demucs` CLI with `htdemucs`, its Python/audio dependencies, FFmpeg and locally available model weights. For example, install Demucs into a separate virtual environment and put its `bin` directory on PATH before launching Marrow. Prepare the weights separately if offline: Demucs itself may download them on first use. The app does not install it. Missing tools fail individual jobs, not imports or playback.
 

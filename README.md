@@ -4,6 +4,14 @@
 
 Marrow is a sample-based music workstation for Apple Silicon Macs. Chop recordings, build kits, play and sequence beats, and arrange tracks in one window. No accounts, service credentials or network access are required to edit, play or render local recordings.
 
+## Install on macOS
+
+Requires Apple Silicon and macOS 15 or later. Download `Marrow-<version>-macos-arm64.dmg` from [Releases](https://github.com/pbzona/marrow/releases), open it, drag **Marrow** to **Applications**, then eject the disk image. To verify the download, save its `.sha256` file in the same directory and run `shasum -a 256 -c Marrow-<version>-macos-arm64.dmg.sha256` there, substituting the version number.
+
+These builds are ad hoc signed, **not Apple-notarized**. Gatekeeper may block first launch. The checksum checks file integrity, not developer identity. If you trust the source, follow [Apple’s instructions for opening an app from an unidentified developer](https://support.apple.com/en-us/102445), or build from source below.
+
+The app includes FFmpeg and ffprobe for pitch and stretch. No Blood, Homebrew or Python installation is needed for local editing. YouTube imports and stem separation need [optional tools](#import-youtube-audio).
+
 ## Common workflows
 
 Start with the [workflow guide](docs/workflows.md) or jump to a task:
@@ -36,7 +44,7 @@ blood build -o marrow
 ./marrow
 ```
 
-Install **FFmpeg** (`brew install ffmpeg`) for pitch-preserving stretch, independent pitch shifting and the native smoke test. No FFmpeg is needed for basic editing, rate changes, playback or WAV export of unprocessed samples. No Python or Node runtime is needed by the editor. The optional Demucs CLI has its own Python and model dependencies.
+For this standalone build, install **FFmpeg** (`brew install ffmpeg`) for pitch-preserving stretch, independent pitch shifting and the native smoke test. No FFmpeg is needed for basic editing, rate changes, playback or WAV export of unprocessed samples. No Python or Node runtime is needed by the editor. The optional Demucs CLI has its own Python and model dependencies.
 
 ## Where your samples live
 
@@ -152,7 +160,7 @@ Select a library recording or an arrangement clip and press **C** (or click **Ch
 
 For public recordings you have permission to download, choose **Discovery → Import YouTube link…** and paste a single video URL. No API key is needed for a pasted link. Or click **Import** beside a search result or bookmark. Choose WAV, FLAC, M4A or MP3 (320/192 kbps) and click **Download & Import**. Marrow remembers the preset, selects the finished recording in Songs, and starts local waveform, BPM and key analysis. The status bar lets you cancel.
 
-Requires [yt-dlp](https://github.com/yt-dlp/yt-dlp), FFmpeg and ffprobe (`brew install yt-dlp ffmpeg`). Marrow prefers a dedicated install if present. See [setup and updates](docs/discovery.md#optional-audio-import). The original download limit is 20 minutes and 128 MiB. Files stay in `~/Music/Marrow/YouTube/`, not the analysis cache. Undo removes the project edit, not the file.
+Install [yt-dlp](https://github.com/yt-dlp/yt-dlp) separately (`brew install yt-dlp`). Standalone builds also need `brew install ffmpeg`. Marrow prefers a dedicated install if present. See [setup and updates](docs/discovery.md#optional-audio-import). The original download limit is 20 minutes and 128 MiB. Files stay in `~/Music/Marrow/YouTube/`, not the analysis cache. Undo removes the project edit, not the file.
 
 ## Optional services
 
@@ -162,12 +170,14 @@ Requires [yt-dlp](https://github.com/yt-dlp/yt-dlp), FFmpeg and ffprobe (`brew i
 
 ## Publish a release
 
-Push `main` first, then push a new tag such as `v1.2.3` pointing to a commit on `main`. The [release workflow](.github/workflows/release.yml) publishes a GitHub Release with generated notes and source archives. It skips commits outside `main`, tag updates, deletions and tags with suffixes such as `v1.2.3-rc.1`. It does not build a macOS binary.
+Push `main` first, then push a new tag such as `v1.2.3` pointing to a commit on `main`. The [release workflow](.github/workflows/release.yml) runs the tests on a macOS 15 Apple Silicon runner and publishes a GitHub Release with generated notes, the DMG, SHA-256 checksum, matching FFmpeg/LAME sources and project source archives. It skips commits outside `main`, tag updates, deletions and tags with suffixes such as `v1.2.3-rc.1`.
 
 ```sh
 git tag v1.2.3 origin/main
 git push origin refs/tags/v1.2.3
 ```
+
+To build the same installer locally, run `bash scripts/package-macos.sh 0.1.0` on Apple Silicon with the build prerequisites above and Python 3. The argument sets the app version and filenames. The script verifies both media source downloads, rebuilds the helpers, signs the bundle ad hoc, runs the CLI tests against it and verifies the disk image. Outputs go to `build/dist/`. No tags or releases are created locally.
 
 ## Headless and verification
 

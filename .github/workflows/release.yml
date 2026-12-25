@@ -6,14 +6,18 @@ on:
       - 'v[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  preflight:
     if: github.event.created && !github.event.deleted
     runs-on: ubuntu-latest
+    outputs:
+      eligible: ${{ steps.gate.outputs.eligible }}
     steps:
-      - name: Publish a new version from main
+      - &release-gate
+        name: Check for a new version on main
+        id: gate
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -39,4 +43,69 @@ jobs:
             echo "Release $tag already exists."
             exit 0
           fi
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$tag" --generate-notes
+          echo 'eligible=true' >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: preflight
+    if: needs.preflight.outputs.eligible == 'true'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install Blood 0.0.20 for Apple Silicon
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          [[ $(uname -m) == arm64 ]]
+          archive=blood-0.0.20-macos-arm64.tar.gz
+          curl -fsSL --retry 3 "https://github.com/anomalyco/blood/releases/download/v0.0.20/$archive" -o "$archive"
+          echo "37dc883a2d77a5331526331da3afc10ed796ebaae739c5d676e05614f3cd4d92  $archive" | shasum -a 256 -c -
+          mkdir blood-toolchain
+          tar -xzf "$archive" -C blood-toolchain
+          echo "$PWD/blood-toolchain" >> "$GITHUB_PATH"
+
+      - name: Test, check and lint
+        run: |
+          blood test
+          blood check
+          blood lint
+
+      - name: Package macOS release
+        run: bash scripts/package-macos.sh "${GITHUB_REF_NAME#v}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-arm64
+          if-no-files-found: error
+          path: |
+            build/dist/Marrow-*-macos-arm64.dmg
+            build/dist/Marrow-*-macos-arm64.dmg.sha256
+            build/dist/Marrow-*-media-sources.tar.gz
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-arm64
+          path: dist
+      - *release-gate
+      - name: Publish GitHub Release
+        if: steps.gate.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          base="Marrow-${GITHUB_REF_NAME#v}"
+          sha256sum --check "$base-macos-arm64.dmg.sha256"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "$GITHUB_REF_NAME" --generate-notes \
+            --notes 'Requires macOS 15+ on Apple Silicon. The app is ad hoc signed, not notarized. It bundles FFmpeg and LAME; the media-sources archive contains their corresponding source code.' \
+            "$base-macos-arm64.dmg" "$base-macos-arm64.dmg.sha256" "$base-media-sources.tar.gz"

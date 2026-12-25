@@ -16,7 +16,7 @@ Search sends the query and optional page token to Google's [search.list](https:/
 
 **Discovery → Import YouTube link…** works independently of search. Search results and bookmarks also have an **Import** button. Paste a single YouTube watch, short, music or embed link, or an 11-character video ID. Marrow discards timestamps, playlists and other parameters. Only use this with permission to download the recording. Private, paid, restricted, DRM-protected and live videos are not supported. No browser cookies, sign-in or API credential is used for the download.
 
-The worker runs a separately installed `yt-dlp` with fixed options and FFmpeg/ffprobe. Use `brew install yt-dlp ffmpeg` (update with `brew upgrade yt-dlp`) or keep a dedicated installation with `uv` and Python 3.12. If installed, the dedicated copy takes precedence over PATH and Homebrew. No shell activation is needed:
+The worker runs a separately installed `yt-dlp` with fixed options and FFmpeg/ffprobe. Use `brew install yt-dlp` for the packaged app, which includes FFmpeg and ffprobe. For a standalone build use `brew install yt-dlp ffmpeg`. Update with `brew upgrade yt-dlp` or keep a dedicated installation with `uv` and Python 3.12. If installed, the dedicated copy takes precedence over PATH and Homebrew. No shell activation is needed:
 
 ```sh
 dir="$HOME/Library/Application Support/Marrow/yt-dlp"
