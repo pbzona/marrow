@@ -1,0 +1,62 @@
+namespace marrow
+
+// Numeric edits cannot change routing, mute/solo membership or clip order.
+// Recompute gains from the document, never from a previously scaled value:
+// a hard pan may have reduced one of the old channels all the way to zero.
+priv fn preview_levels(mut r: Plan,p: Project,h: Hit) {
+    let master = h.action == "master"
+    let track = h.action == "volume" || h.action == "pan"
+    let clips = r.voices.len()-r.beat_ends.len()
+    for i in 0..clips {
+        let v = r.voices[i]
+        if !master && (if track { p.tracks[v.lane].id != h.id } else { v.clip != h.id }) { continue }
+        let index = v.clip_index
+        let lane = v.lane
+        mix_clip(mut r.voices[i],p,p.clips[index],p.tracks[lane])
+    }
+    if (!master && !track) || r.beat_ends.is_empty() { return }
+    let levels: Vec<Levels> = []
+    for t in p.tracks { levels.push(track_levels(t)) }
+    let pads: Vec<PadSound> = []
+    for pad in p.kit.pads { pads.push(pad_levels(p,pad)) }
+    for i in clips..r.voices.len() {
+        let lane = r.voices[i].lane
+        if !master && p.tracks[lane].id != h.id { continue }
+        let pad = r.voices[i].pad
+        let velocity = r.voices[i].velocity
+        let stereo = hit_levels(pads[pad],velocity,levels[lane])
+        r.voices[i].left = stereo.left
+        r.voices[i].right = stereo.right
+    }
+}
+
+// Reuse the sorted hit suffix. Positive BPM preserves onset order and ties.
+// The full, uncut sample length is in the region; the gate, block end and
+// next choke are fixed in musical ticks, not in frames at the previous tempo.
+priv fn preview_timing(mut r: Plan,p: Project,bank: Vec<Sample>,tempo: bool) -> bool {
+    let clips = r.voices.len()-r.beat_ends.len()
+    let next = clip_plan(p,bank,p.looping,false,p.tracks.any { t => t.solo })
+    if next.error != "" || next.voices.len() != clips { return false }
+    r.left = next.left
+    r.right = next.right
+    r.length = std.num.max(next.length,frame(r.last_block,p.bpm,48000))
+    let index: u64 = 0
+    for v in move next.voices {
+        r.voices[index] = move v
+        index += 1
+    }
+    if !tempo { return true }
+    let latest: u64 = 0
+    for i in clips..r.voices.len() {
+        let start = frame(r.voices[i].on_tick,p.bpm,48000)
+        let size = r.voices[i].regions[0].stop-r.voices[i].regions[0].start
+        let stop = std.num.min(start+size,frame(r.voices[i].limit_tick,p.bpm,48000))
+        r.voices[i].start = start
+        r.voices[i].stop = stop
+        r.voices[i].regions[0].start = start
+        r.voices[i].regions[0].stop = start+size
+        latest = std.num.max(latest,stop)
+        r.beat_ends[i-clips] = latest
+    }
+    true
+}

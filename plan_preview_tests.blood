@@ -1,0 +1,80 @@
+namespace marrow
+
+priv fn preview_fixture() -> Editor {
+    let e = group_editor()
+    let hash = e.p.assets[0].hash.clone()
+    e.pool.bank = [Sample { key: hash,data: Vec.filled<f32>(96000,0.125) }]
+    e.p.kit.pads[0] = Pad { asset: 5,end: 16000,pan: -0.4,gain: 3.0,choke: 1 }
+    e.p.kit.pads[1] = Pad { asset: 5,first: 500,end: 45000,reverse: true,choke: 1 }
+    e.p.patterns[0].notes = [BeatNote { pad: 0,step: 0 },BeatNote { pad: 1,step: 3,shift: -35,gate: 360,velocity: 73 }]
+    e.p.patterns[0].swing = 68.0
+    e.p.blocks[1].tick = 3000
+    e.p.blocks[1].repeats = 3
+    e.p.tracks[1].pan = -1.0
+    e.p.tracks[3].gain = -9.0
+    e.p.looping = true
+    e.p.left = 400
+    e.p.right = 15500
+    assert e.p.valid()
+    e.r = plan(e.p,e.pool.bank,true)
+    e
+}
+
+priv fn compare_preview(e: Editor) {
+    let full = plan(e.p,e.pool.bank,e.p.looping)
+    assert full.error == "" && e.r.error == ""
+    assert e.r.left == full.left && e.r.right == full.right && e.r.length == full.length
+    assert e.r.voices.len() == full.voices.len() && e.r.beat_ends == full.beat_ends
+    let actual = Vec.filled<f32>(256,0.0)
+    let expected = actual.clone()
+    for i in 0..full.voices.len() {
+        let a = e.r.voices[i]
+        let b = full.voices[i]
+        assert a.start == b.start && a.stop == b.stop && a.left == b.left && a.right == b.right
+        assert a.attack == b.attack && a.release == b.release
+        for at in [b.start,b.stop-1,full.right-20] {
+            let pos = render(e.r,e.pool.bank,at,mut actual)
+            assert pos == render(full,e.pool.bank,at,mut expected) && actual == expected
+        }
+    }
+}
+
+test "incremental tempo preview matches rebuilt warped clips, chokes, gates, repeated blocks and loop seeks" {
+    provide { Device } {
+        let e = preview_fixture()
+        e.value_edit = ValueEdit { hit: Hit { action: "bpm" },spec: Numeric { value: 120.0 },current: 120.0,audible_bpm: 120.0 }
+        for bpm in [240.0f64,40.0,137.25,400.0,120.0] {
+            value_preview(mut e,bpm)
+            compare_preview(e)
+        }
+    }
+}
+
+test "mixer drags recover both channels after hard pan and commit or cancel as one edit" {
+    provide { Device, Media, Desktop, std.sys.Clock.Fixed } {
+        let e = preview_fixture()
+        for action in ["pan","master","volume","gain","attack","release","target","first","end"] {
+            let id: u64 = if action == "pan" || action == "volume" { 1 } else { 7 }
+            let h = Hit { action: action.clone(),id }
+            let .Some(spec) = numeric(e,h) else { assert false; return }
+            let before = std.json.encode(e.p)
+            e.value_edit = ValueEdit { hit: h.clone(),spec,current: spec.value,audible_bpm: e.p.bpm }
+            let delta: f64 = if action == "end" { -2.0 } else if action == "pan" { 1.0 } else { 2.0 }
+            for scale in [2.0f64,1.0] {
+                value_preview(mut e,spec.value+scale*delta)
+                compare_preview(e)
+            }
+            finish_value(mut e,false)
+            assert std.json.encode(e.p) == before && !e.dirty
+            compare_preview(e)
+            e.value_edit = ValueEdit { hit: move h,spec,current: spec.value,audible_bpm: e.p.bpm }
+            value_preview(mut e,spec.value+delta)
+            finish_value(mut e,true)
+            compare_preview(e)
+            assert e.history.undo(mut e.p) && std.json.encode(e.p) == before
+            assert !e.history.undo(mut e.p)
+            e.r = plan(e.p,e.pool.bank,true)
+            e.dirty = false
+        }
+    }
+}

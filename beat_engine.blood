@@ -12,6 +12,11 @@ priv fn resolve_pad(p: Project,bank: Vec<Sample>,pad: Pad) -> PadSound {
     track_pad(p,bank,pad,0.0)
 }
 
+priv fn pad_levels(p: Project,pad: Pad) -> PadSound {
+    let gain = std.f64.pow(10.0,(p.master+pad.gain)/20.0)
+    PadSound { left: gain*std.num.min(1.0,1.0-pad.pan),right: gain*std.num.min(1.0,1.0+pad.pan) }
+}
+
 priv fn track_pad(p: Project,bank: Vec<Sample>,pad: Pad,pitch: f64) -> PadSound {
     if pad.asset == 0 || pad.end <= pad.first { return PadSound {} }
     for a in p.assets {
@@ -31,20 +36,23 @@ priv fn track_pad(p: Project,bank: Vec<Sample>,pad: Pad,pitch: f64) -> PadSound 
             end = req.frames
             rate = req.frames.to_f64()/frames.to_f64()
         }
-        let gain = std.f64.pow(10.0,(p.master+pad.gain)/20.0)
-        return PadSound { slot,rate,frames,first,end,
-            left: gain*std.num.min(1.0,1.0-pad.pan),right: gain*std.num.min(1.0,1.0+pad.pan) }
+        return PadSound { slot,rate,frames,first,end,..pad_levels(p,pad) }
     }
     PadSound {}
 }
 
-priv fn pad_hit(pad: Pad,sound: PadSound,index: u64,start: u64,velocity: u64) -> Voice {
-    let stop = start + std.num.min(sound.frames,std.u64.MAX-start)
+priv fn hit_levels(sound: PadSound,velocity: u64,levels: Levels) -> Levels {
     let gain = velocity.to_f64()/127.0
+    Levels { left: (sound.left*gain).to_f32()*levels.left,right: (sound.right*gain).to_f32()*levels.right }
+}
+
+priv fn pad_hit(pad: Pad,sound: PadSound,index: u64,start: u64,velocity: u64,levels: Levels = Levels {}) -> Voice {
+    let stop = start + std.num.min(sound.frames,std.u64.MAX-start)
+    let stereo = hit_levels(sound,velocity,levels)
     let seg = Region { slot: sound.slot,start,stop,first: sound.first,end: sound.end }
     Voice { clip: 0,pad: index,choke: pad.choke,start,stop,regions: [seg],
         rate: sound.rate,reverse: pad.reverse,attack: pad.attack*48,release: pad.decay*48,
-        left: (sound.left*gain).to_f32(),right: (sound.right*gain).to_f32() }
+        left: stereo.left,right: stereo.right,velocity }
 }
 
 priv fn audible_pad(pad: Pad,solo: bool) -> bool {
@@ -78,13 +86,23 @@ priv fn beat_mix(p: Project,bank: Vec<Sample>) -> BeatMix {
     mix
 }
 
+@derive(Copy)
+priv struct Levels { left: f32 = 1.0, right: f32 = 1.0 }
+
+priv fn track_levels(t: Track) -> Levels {
+    let gain = std.f64.pow(10.0,t.gain/20.0)
+    Levels { left: (gain*std.num.min(1.0,1.0-t.pan)).to_f32(),right: (gain*std.num.min(1.0,1.0+t.pan)).to_f32() }
+}
+
 // Compute absolute tick boundaries first. A tail may ring into the next
 // repeat, never past the end of its block. Hold is a live key-up gesture;
 // sequenced notes instead carry their own explicit gate (0 = one-shot).
 priv fn schedule(mut mix: BeatMix,mut out: Plan,p: Project,pat: Pattern,tick: u64,repeats: u64,
-                 audible: bool,validate_all: bool,gain: f64,pan: f64) {
+                 audible: bool,validate_all: bool,lane: u64,levels: Levels) {
     let period = pat.steps*240
-    let end = frame(tick+period*repeats,p.bpm,48000)
+    let last = tick+period*repeats
+    out.last_block = std.num.max(out.last_block,last)
+    let end = frame(last,p.bpm,48000)
     out.length = std.num.max(out.length,end)
     if !audible && !validate_all { return }
     for n in pat.notes {
@@ -101,11 +119,11 @@ priv fn schedule(mut mix: BeatMix,mut out: Plan,p: Project,pat: Pattern,tick: u6
         let first = tick + note_tick(pat,n)
         for rep in 0..repeats {
             let at = first + rep*period
-            let v = pad_hit(pad,sound,n.pad,frame(at,p.bpm,48000),n.velocity)
-            v.left *= (gain*std.num.min(1.0,1.0-pan)).to_f32()
-            v.right *= (gain*std.num.min(1.0,1.0+pan)).to_f32()
-            let stop = if n.gate == 0 { end } else { std.num.min(end,frame(at+n.gate,p.bpm,48000)) }
-            silence_voice(mut v,stop)
+            let v = pad_hit(pad,sound,n.pad,frame(at,p.bpm,48000),n.velocity,levels)
+            v.lane = lane
+            v.on_tick = at
+            v.limit_tick = if n.gate == 0 { last } else { std.num.min(last,at+n.gate) }
+            silence_voice(mut v,frame(v.limit_tick,p.bpm,48000))
             mix.hits.push(move v)
         }
     }
@@ -121,7 +139,12 @@ priv fn finish_beats(mut out: Plan,move mix: BeatMix,stem: u64) {
         if group == 0 { continue }
         let prev = last[group]
         let start = mix.hits[i].start
-        if prev < i { silence_voice(mut mix.hits[prev],start) }
+        if prev < i {
+            // A hit ending naturally at this BPM may reach the choke at another.
+            let limit = std.num.min(mix.hits[prev].limit_tick,mix.hits[i].on_tick)
+            mix.hits[prev].limit_tick = limit
+            silence_voice(mut mix.hits[prev],start)
+        }
         last[group] = i
     }
     let latest: u64 = 0
@@ -136,7 +159,7 @@ priv fn finish_beats(mut out: Plan,move mix: BeatMix,stem: u64) {
 pub fn pattern_plan(p: Project,pat: Pattern,bank: Vec<Sample>,stem: u64) -> Plan {
     let out = Plan {}
     let mix = beat_mix(p,bank)
-    schedule(mut mix,mut out,p,pat,0,1,true,false,1.0,0.0)
+    schedule(mut mix,mut out,p,pat,0,1,true,false,0,Levels {})
     finish_beats(mut out,move mix,stem)
     out
 }
@@ -147,7 +170,8 @@ priv fn add_blocks(mut out: Plan,p: Project,bank: Vec<Sample>,solo: bool,validat
     for b in p.blocks {
         for pat in p.patterns {
             if pat.id != b.pattern { continue }
-            for t in p.tracks {
+            for lane in 0..p.tracks.len() {
+                let t = p.tracks[lane]
                 if t.id != b.track { continue }
                 if t.pitch != pitch {
                     pitch = t.pitch
@@ -155,7 +179,7 @@ priv fn add_blocks(mut out: Plan,p: Project,bank: Vec<Sample>,solo: bool,validat
                     for pad in p.kit.pads { mix.sounds.push(track_pad(p,bank,pad,pitch)) }
                 }
                 let audible = !t.mute && (!solo || t.solo)
-                schedule(mut mix,mut out,p,pat,b.tick,b.repeats,audible,validate_all,std.f64.pow(10.0,t.gain/20.0),t.pan)
+                schedule(mut mix,mut out,p,pat,b.tick,b.repeats,audible,validate_all,lane,track_levels(t))
                 break
             }
             break

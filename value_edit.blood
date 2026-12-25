@@ -4,6 +4,7 @@ pub struct ValueEdit {
     pub hit: Hit = Hit {}, pub typing: bool = false, pub invalid: bool = false
     pub spec: Numeric = Numeric {}
     pub x: f64 = 0.0, pub y: f64 = 0.0, pub current: f64 = 0.0
+    pub levels_applied: bool = false
     pub before: Option<Project> = .None, pub audible_bpm: f64 = 0.0
 }
 
@@ -24,9 +25,15 @@ priv fn drag_value(d: ValueEdit,x: f64,y: f64,mods: u64) -> f64 {
 priv fn value_preview(mut e: Editor,v: f64) needs { Device } {
     if e.value_edit.current == v { return }
     let h = e.value_edit.hit.clone()
-    if e.value_edit.before is .Some(original) { e.p = original.clone() }
-    else { e.value_edit.before = .Some(e.p.clone()) }
-    if v != e.value_edit.spec.value { set_numeric(mut e,h,v) }
+    if e.value_edit.before.is_none() { e.value_edit.before = .Some(e.p.clone()) }
+    // Most controls assign an absolute value. Reset only the affected clip
+    // before scaling pins or implicitly enabling Preserve for a pitch edit.
+    if !e.beat.active && (h.action == "target" || h.action == "pitch") && e.value_edit.before is .Some(original) {
+        for i in 0..original.clips.len() {
+            if original.clips[i].id == h.id { e.p.clips[i] = original.clips[i].clone(); break }
+        }
+    }
+    set_numeric(mut e,h,v)
     e.value_edit.current = v
     if e.beat.active {
         refresh_beat(mut e,false,true)
@@ -36,13 +43,27 @@ priv fn value_preview(mut e: Editor,v: f64) needs { Device } {
     // Never enqueue a transform per pixel. If new PCM is needed keep the
     // last audible mix until the gesture commits and the worker finishes.
     if e.preview != 0 || e.pending_warp || h.action == "trackPitch" || h.action == "pitch" || h.action == "tempo" || h.action == "cueFrame" { return }
-    if !e.p.valid() { return }
-    let next = plan(e.p,e.pool.bank,e.p.looping)
-    if next.error != "" { return }
+    if e.r.error != "" { return }
+    match h.action {
+        "volume" | "pan" | "master" | "gain" | "attack" | "release" => {
+            preview_levels(mut e.r,e.p,h)
+            e.value_edit.levels_applied = true
+        },
+        "bpm" | "target" | "first" | "end" => {
+            if !preview_timing(mut e.r,e.p,e.pool.bank,h.action == "bpm") { return }
+        },
+        _ => {
+            // Repeat count changes the number of voices. Check project limits
+            // before expanding a potentially much larger schedule.
+            if !e.p.valid() { return }
+            let next = plan(e.p,e.pool.bank,e.p.looping)
+            if next.error != "" { return }
+            e.r = move next
+        }
+    }
     if e.tr.playing { e.tr.sync(Device.recue()) }
     e.tr.tempo(e.value_edit.audible_bpm,e.p.bpm)
     e.value_edit.audible_bpm = e.p.bpm
-    e.r = move next
     e.flush()
 }
 
@@ -64,6 +85,19 @@ priv fn finish_value(mut e: Editor,accept: bool) needs { Desktop, Device, Media,
     }
     e.tr.tempo(d.audible_bpm,e.p.bpm)
     e.parked.tempo(before.bpm,e.p.bpm)
+    // Level changes neither invalidate PCM nor alter the schedule. The
+    // preview already is the committed mix, including on exact entry.
+    if d.levels_applied {
+        if changed {
+            record_change(mut e,before)
+            e.mark()
+        } else {
+            preview_levels(mut e.r,e.p,d.hit)
+            if e.tr.playing { e.tr.sync(Device.recue()) }
+            e.flush()
+        }
+        return
+    }
     if changed {
         if e.tr.playing && e.preview == 0 {
             commit_timing(mut e,before)

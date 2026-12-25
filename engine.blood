@@ -40,6 +40,10 @@ pub struct Region {
 }
 
 pub struct Voice {
+    // Arrangement-only coordinates. A mixer/tempo drag can change the
+    // audible plan without re-expanding repeats or re-sorting hits.
+    pub lane: u64 = 0, pub clip_index: u64 = 0, pub velocity: u64 = 0
+    pub on_tick: u64 = 0, pub limit_tick: u64 = 0
     pub clip: u64, pub regions: Vec<Region>, pub start: u64, pub stop: u64
     pub left: f32, pub right: f32, pub attack: u64, pub release: u64
     // Clips use the region ratio; pads keep their exact source rate even
@@ -50,7 +54,7 @@ pub struct Voice {
 pub struct Plan {
     // Scheduled hits form a time-sorted suffix after the editable clips.
     // Each entry records the latest stop through this hit, including tails.
-    priv beat_ends: Vec<u64> = []
+    priv beat_ends: Vec<u64> = [], priv last_block: u64 = 0
     pub voices: Vec<Voice> = [], pub length: u64 = 0, pub error: str = ""
     pub left: u64 = 0, pub right: u64 = 0
 }
@@ -129,20 +133,27 @@ pub fn export_plan(p: Project, bank: Vec<Sample>, looping: bool) -> Plan {
 }
 
 priv fn build_plan(p: Project, bank: Vec<Sample>, looping: bool, validate_all: bool) -> Plan {
+    let solo = p.tracks.any { t => t.solo }
+    let out = clip_plan(p,bank,looping,validate_all,solo)
+    if !p.blocks.is_empty() { add_blocks(mut out,p,bank,solo,validate_all) }
+    out
+}
+
+priv fn clip_plan(p: Project,bank: Vec<Sample>,looping: bool,validate_all: bool,solo: bool) -> Plan {
     let out = Plan {}
     if looping {
         out.left = frame(p.left,p.bpm,48000)
         out.right = frame(p.right,p.bpm,48000)
     }
-    let solo = false
-    for t in p.tracks { if t.solo { solo = true } }
-    for c in p.clips {
+    for index in 0..p.clips.len() {
+        let c = p.clips[index]
         for a in p.assets {
             if a.id != c.asset { continue }
             let start = frame(c.tick,p.bpm,48000)
             let stop = start + span(p,c,a)
             out.length = std.num.max(out.length,stop)
-            for t in p.tracks {
+            for lane in 0..p.tracks.len() {
+                let t = p.tracks[lane]
                 if t.id != c.track { continue }
                 let audible = !t.mute && !c.mute && (!solo || t.solo)
                 if !audible && !validate_all { break }
@@ -152,19 +163,23 @@ priv fn build_plan(p: Project, bank: Vec<Sample>, looping: bool, validate_all: b
                     break
                 }
                 if !audible { break }
-                let gain = std.f64.pow(10.0,(p.master + t.gain + c.gain) / 20.0)
-                out.voices.push(Voice {
-                    clip: c.id, regions: move pieces, start, stop,
-                    left: (gain * std.num.min(1.0,1.0 - t.pan)).to_f32(),
-                    right: (gain * std.num.min(1.0,1.0 + t.pan)).to_f32(),
-                    attack: frame(c.fade_in,p.bpm,48000), release: frame(c.fade_out,p.bpm,48000)
-                })
+                let voice = Voice { clip: c.id,lane,clip_index: index,regions: move pieces,start,stop,
+                    left: 0.0,right: 0.0,attack: 0,release: 0 }
+                mix_clip(mut voice,p,c,t)
+                out.voices.push(move voice)
                 break
             }
         }
     }
-    if !p.blocks.is_empty() { add_blocks(mut out,p,bank,solo,validate_all) }
     out
+}
+
+priv fn mix_clip(mut v: Voice,p: Project,c: Clip,t: Track) {
+    let gain = std.f64.pow(10.0,(p.master+t.gain+c.gain)/20.0)
+    v.left = (gain*std.num.min(1.0,1.0-t.pan)).to_f32()
+    v.right = (gain*std.num.min(1.0,1.0+t.pan)).to_f32()
+    v.attack = frame(c.fade_in,p.bpm,48000)
+    v.release = frame(c.fade_out,p.bpm,48000)
 }
 
 // Each phase is derived from the absolute frame, not the previous block.

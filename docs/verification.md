@@ -52,6 +52,21 @@ clang -Wall -Werror -fobjc-arc -framework AppKit -framework CoreGraphics tests/c
 "$testdir/controls"
 ```
 
+## Control drag benchmark
+
+`./marrow bench` also times 50 changed pointer positions after five warmups in a project with 512 audio clips and 65,536 scheduled hits. It runs the arrangement preview on a parked device clock. Each iteration renders a short buffer for a checksum outside the timed section. These numbers exclude drawing, file I/O, the initial undo snapshot and the final commit.
+
+Median time per preview update on the development Mac, Blood 0.0.20, December 2026:
+
+| Control | Full rebuild | Incremental preview |
+|---|---:|---:|
+| Track gain | 6.36 ms | 0.096 ms |
+| Track pan | 6.34 ms | 0.096 ms |
+| Clip gain | 6.26 ms | <0.001 ms |
+| Project BPM | 6.49 ms | 0.247 ms |
+
+Mixer edits recompute levels from the original controls, including when a channel was fully panned out. Tempo edits reuse the sorted pattern hits and recalculate gates, chokes and the seek index in frames. Changes that alter the number of hits, such as repeats, still rebuild the schedule. `blood test plan_preview_tests.blood` compares preview audio with a fresh plan across seeks, loop boundaries, edits and cancellation.
+
 ## Measured checks
 
 Apple M4 Pro, macOS 27.2.1, Apple Clang 21.0.0. Clean `git archive` build, Blood 0.0.20. No claim of hard realtime or listening quality.
