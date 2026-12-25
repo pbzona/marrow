@@ -72,3 +72,23 @@ test "removing a chop survives sync and restart without changing project pads or
         assert !e.remove_recording(0) && e.library.shelf.items.len() == 1 && e.library.shelf.removed.is_empty()
     }
 }
+
+test "project save cannot replace a shared recording or index even when the project is empty" {
+    provide { std.sys.MemFs } {
+        let e = editor()
+        e.library.path = "/library.json"
+        let a = catalog_asset(5,120.0,"Am","hit")
+        a.path = "/original.wav"
+        e.library.shelf.items.push(move a)
+        for path in ["/original.wav","/library.json"] {
+            std.sys.write_text(path,"keep")?
+            e.write(path)
+            assert std.sys.Fs.read_text(path)? == "keep" && e.path == ""
+        }
+        e.write("/session.json")
+        assert e.path == "/session.json"
+        e.p.name = "Update"
+        e.write(e.path.clone())
+        assert (std.sys.Fs.read_text("/session.json") ?? "").contains("Update")
+    }
+}

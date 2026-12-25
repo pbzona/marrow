@@ -313,7 +313,9 @@ pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery
             e.flush()
             let lane = if x >= e.origin() { e.lane(y) } else { 0 }
             let t = e.tick(x)
-            import_files(mut e,parts[4],lane,t)
+            // Finder emits one path per event. Tabs and newlines can be part of that name.
+            let path = std.text.join(parts.slice(4,parts.len()),"\t")
+            import_paths(mut e,[move path],lane,t)
         },
         "scroll" => if parts.len() == 6 { scroll(mut e,x,y,std.num.parse_f64(parts[4]) ?? 0.0,std.num.parse_f64(parts[5]) ?? 0.0,mods) },
         _ => ()

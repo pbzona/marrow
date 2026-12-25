@@ -34,7 +34,7 @@ priv fn KitPreset.valid(file: KitPreset) -> bool {
 }
 
 priv fn save_kit(e: Editor,path: str) -> bool needs { std.sys.Fs } {
-    if beat_target(e,path,false) != "" { return false }
+    if export_target(e,path,false) != "" { return false }
     let file = kit_preset(e.p)
     if !file.valid() { return false }
     (try std.sys.Fs.write_atomic(path,std.json.encode(file))).is_ok()

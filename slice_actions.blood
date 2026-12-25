@@ -14,7 +14,7 @@ priv fn export_slices(e: Editor,all: bool) -> str needs { Desktop, std.sys.Fs } 
     if !all {
         let path = dialog(3,"Export slice WAV","${slice_name(e.chop,pad)}.wav")
         if path == "" { return "Export cancelled" }
-        let check = beat_target(e,path,false)
+        let check = export_target(e,path,false)
         if check != "" { return check }
         let err = render_slice(e,pad,path,{ pct => progress(pct) })
         return if err == "" { "Exported $path" } else { err }

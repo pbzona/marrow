@@ -81,10 +81,11 @@ priv fn pattern_midi(pat: Pattern,bpm: f64) -> std.bytes.Bytes {
 
 // Save panels authorize replacement of the selected file only, never of
 // filenames derived from a stem prefix. Check the whole set before rendering.
-priv fn beat_target(e: Editor,path: str,generated: bool) -> str needs { std.sys.Fs } {
-    if protected(e.p,path) || same_file(path,e.path) || same_file(path,e.library.path) { return "Cannot overwrite input" }
+priv fn export_target(e: Editor,path: str,generated: bool) -> str needs { std.sys.Fs } {
+    if protected(e.p,path) || same_file(path,e.path) { return "Cannot overwrite input" }
     if e.path != "" && same_file(path,"${e.path}.marrow.recovery") { return "Cannot overwrite recovery" }
-    for a in e.library.shelf.items { if same_file(path,a.path) { return "Cannot overwrite library recording" } }
+    let err = library_target(e,path)
+    if err != "" { return err }
     let check = try std.sys.Fs.lstat(path)
     match check {
         .Ok(info) => {
@@ -105,7 +106,7 @@ priv fn beat_stems(e: Editor,pat: Pattern,prefix: str,report: u64 -> bool) -> st
         if r.voices.is_empty() { continue }
         let number = if pad < 9 { "0${pad+1}" } else { "${pad+1}" }
         let path = "$prefix-pad-$number.wav"
-        let err = beat_target(e,path,true)
+        let err = export_target(e,path,true)
         if err != "" { return err.clone() }
         paths.push(move path)
         plans.push(move r)
@@ -129,7 +130,7 @@ priv fn beat_stems(e: Editor,pat: Pattern,prefix: str,report: u64 -> bool) -> st
 priv fn beat_write(e: Editor,pat: Pattern,action: str,path: str,report: u64 -> bool) -> str needs { std.sys.Fs } {
     if path == "" { return "Export cancelled" }
     if action == "beatStems" { return beat_stems(e,pat,path,report) }
-    let err = beat_target(e,path,false)
+    let err = export_target(e,path,false)
     if err != "" { return err.clone() }
     if action == "beatMidi" {
         let midi = pattern_midi(pat,e.p.bpm)
