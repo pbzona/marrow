@@ -1,0 +1,82 @@
+namespace marrow
+
+// A fitted clip is already rendered on the project clock. Unfitted inputs
+// (including cue ranges) retain the recording's native beat spacing.
+pub fn Chop.slice_tempo(d: Chop) -> f64 {
+    if d.clip.target == 0 && d.source_bpm > 0.0 { d.source_bpm } else { d.bpm }
+}
+
+pub fn Chop.musical(mut d: Chop,interval: u64) {
+    if d.dragging != 0 || d.cuts.len() < 2 { return }
+    if interval == 0 {
+        d.division = 0
+        d.message = "Manual • drag gold starts and blue ends • pads play at their original speed"
+        return
+    }
+    if interval != 3840 && interval != 1920 && interval != 960 && interval != 480 { return }
+    let first = d.cuts[0]
+    let bpm = d.slice_tempo()
+    let limit = d.limit
+    if first >= limit { return }
+    d.silence()
+    d.division = interval
+    d.selected = 0
+    d.ends.clear()
+    d.cuts = [first]
+    // Absolute offsets avoid accumulating frame rounding at fractional BPM.
+    // A fitted clip can be one frame longer than frame(target), depending
+    // on its timeline offset. Don't split that rounding error onto a pad.
+    let span_ticks = ticks(limit-first,bpm,48000)
+    for i in 1..=16 {
+        let at = if i*interval >= span_ticks { limit } else { first+frame(i*interval,bpm,48000) }
+        d.cuts.push(at)
+        if at == limit { break }
+    }
+    let n = d.cuts.len()-1
+    d.message = if d.cuts[n] < limit { "First 16 slices from A • use a longer division to cover more" }
+        else { "$n slices from A • fine-tune the markers or choose Manual to turn off sync" }
+}
+
+// Manual cuts play free, so use project time to reproduce their spacing.
+// Musical cuts follow the source grid, including any hand-adjusted starts.
+priv fn slice_tick(d: Chop,at: u64) -> u64 {
+    ticks(at-d.cuts[0],if d.division >= 480 { d.slice_tempo() } else { d.bpm },48000)
+}
+
+priv fn slice_steps(d: Chop) -> u64 {
+    let n = d.cuts.len()-1
+    let length = std.num.max(slice_tick(d,d.slice_end(n-1)),slice_tick(d,d.cuts[n-1])+1)
+    let steps: u64 = 16
+    while steps*240 < length {
+        if steps == MAX_STEPS { return 0 }
+        steps *= 2
+    }
+    steps
+}
+
+priv fn slice_settings(mut pad: Pad,d: Chop,i: u64) {
+    pad.slice_number = i+1
+    if d.division >= 480 {
+        let start = slice_tick(d,d.cuts[i])
+        let stop = slice_tick(d,d.slice_end(i))
+        pad.sync = 1
+        pad.duration = std.num.max<u64>(1,stop-start)
+    }
+}
+
+// A cleared pad may still have triggers in an older pattern. Filling it
+// would change playback of that pattern, so batches skip those slots too.
+priv fn free_slices(p: Project) -> Vec<u64> {
+    let used = Vec.filled<bool>(16,false)
+    for pat in p.patterns { for note in pat.notes { used[note.pad] = true } }
+    let slots: Vec<u64> = []
+    for i in 0..16 {
+        if !used[i] && (p.kit.pads.is_empty() || p.kit.pads[i].asset == 0) { slots.push(i) }
+    }
+    move slots
+}
+
+priv fn slice_group(k: Kit) -> u64 {
+    for i in 1..=16 { if !(k.pads.any { pad => pad.choke == i }) { return i } }
+    0
+}

@@ -1,0 +1,54 @@
+namespace marrow
+
+// Run against the actual AppKit hit map, a temporary sample library, the
+// transform worker and a silent backing clip. No user recordings or presets.
+priv fn phrase_smoke(root: str,source: str,backing: str) needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
+    let e = editor()
+    e.device = true
+    e.open_library(std.path.join(root,"phrases-home"))
+    import_files(mut e,backing,1,0)
+    import_files(mut e,source,0,0)
+    e.p.assets[1].bpm = 120.0
+    e.p.bpm = 100.0
+    enter_chop(mut e)
+    tap(mut e,"musical",3840)
+    assert e.chop.cuts.len() == 3 && e.chop.cuts[1] == 96000
+    tap(mut e,"sharedChoke",0)
+    tap(mut e,"slicePattern",0)
+    assert e.beat.active && e.beat.phrases && !e.chop.active && e.p.valid()
+    assert e.p.patterns[0].steps == 32 && e.p.patterns[0].notes.len() == 2
+    assert e.p.kit.pads[1].slice_number == 2 && e.p.kit.pads[1].sync == 1
+    assert e.p.kit.pads[0].choke != 0 && e.p.kit.pads[0].choke == e.p.kit.pads[1].choke
+    for _ in 0..500 {
+        let _ = poll_kit_audio(mut e)
+        if e.beat.playback.error == "" { break }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    assert e.beat.playback.error == "" && e.beat.playback.voices.len() == 2
+    assert e.beat.playback.voices[1].start == 115200
+    tap(mut e,"backing",0)
+    assert e.beat.backing && e.beat.accompaniment.voices.len() == 1
+    tap(mut e,"play",0)
+    assert e.beat.playing
+    tap(mut e,"phraseSeek",0)
+    assert e.beat.position >= 115200 && e.tr.position == 0
+    tap(mut e,"play",0)
+    tap(mut e,"steps",MAX_STEPS)
+    tap(mut e,"phraseView",4)
+    assert phrase_span(e) == 256
+    tap(mut e,"phraseView",3)
+    tap(mut e,"phraseNote",0)
+    assert e.beat.phrase.selected.contains(0)
+    tap(mut e,"phraseSplit",0)
+    assert e.p.patterns[0].notes.len() == 3 && e.p.patterns[0].notes[2].offset == 1920
+    assert event(mut e,"key\tz\t2") && e.p.patterns[0].notes.len() == 2
+    tap(mut e,"kitView",0)
+    tap(mut e,"page",31)
+    tap(mut e,"cell",MAX_STEPS+511)
+    assert e.p.patterns[0].note_index(1,511) == 2 && e.p.valid()
+    tap(mut e,"kitView",1)
+    tap(mut e,"place",0)
+    assert e.p.blocks.len() == 1 && e.r.length == frame(MAX_PATTERN_TICKS,100.0,48000)
+    e.pool.cancel()
+    Device.reset(0)
+}

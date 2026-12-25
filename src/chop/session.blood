@@ -12,6 +12,7 @@ pub struct Strike {
 // resolved again after imports, undo, and completed background transforms.
 pub struct ChopLayout {
     pub view: Viewport, pub cuts: Vec<u64>, pub ends: Vec<u64>, pub selected: u64, pub grid: u64, pub click: bool
+    pub division: u64, pub limit: u64, pub shared_choke: bool
 }
 
 pub struct Chop {
@@ -23,6 +24,10 @@ pub struct Chop {
     pub click: bool = false, pub cue: Vec<f32> = [], pub bpm: f64 = 120.0, pub left: u64 = 0
     pub cue_cuts: Vec<u64> = [], pub too_many_cuts: bool = false
     pub cuts: Vec<u64> = [], pub grid: u64 = 0, pub selected: u64 = 0
+    // Division is independent of launch quantization: 0 manual, 4/8/16
+    // equal parts, or the musical interval in ticks. Limit survives the pad cap.
+    pub division: u64 = 0, pub limit: u64 = 0, pub shared_choke: bool = false
+    pub source_bpm: f64 = 0.0, pub unused_pads: u64 = 0
     // Zero follows the next start. Explicit ends are rendered frame offsets.
     pub ends: Vec<u64> = [], pub dragging_end: bool = false
     pub menu: bool = false, pub menu_x: f64 = 0.0, pub menu_y: f64 = 0.0
@@ -38,7 +43,8 @@ pub struct Chop {
 pub fn Chop.length(d: Chop) -> u64 { d.source.length-d.source.voices[0].start }
 
 pub fn Chop.layout(d: Chop) -> ChopLayout {
-    ChopLayout { view: d.view,cuts: d.cuts.clone(),ends: d.ends.clone(),selected: d.selected,grid: d.grid,click: d.click }
+    ChopLayout { view: d.view,cuts: d.cuts.clone(),ends: d.ends.clone(),selected: d.selected,grid: d.grid,click: d.click,
+        division: d.division,limit: d.limit,shared_choke: d.shared_choke }
 }
 
 pub fn Chop.restore_layout(mut d: Chop,saved: ChopLayout) {
@@ -48,6 +54,9 @@ pub fn Chop.restore_layout(mut d: Chop,saved: ChopLayout) {
     d.selected = saved.selected
     d.grid = saved.grid
     d.click = saved.click
+    d.division = saved.division
+    d.limit = saved.limit
+    d.shared_choke = saved.shared_choke
 }
 
 pub fn Chop.reset_cuts(mut d: Chop) {
@@ -71,6 +80,8 @@ pub fn Chop.divide(mut d: Chop,count: u64) {
         return
     }
     d.silence()
+    d.division = count
+    d.limit = if count == 0 { d.length() } else { end }
     d.selected = 0
     d.message = ""
     d.cuts.clear()
@@ -221,6 +232,7 @@ pub fn chop_range(p: Project,bank: Vec<Sample>,asset: u64,focus: u64,cue_id: u64
         d.loop_mix = plan(p,bank,true)
         if focus != 0 { d.loop_mix.voices.retain { v => v.clip != focus } }
         d.bpm = p.bpm
+        d.source_bpm = a.tempo()
         d.left = p.left
         d.cue = click_wave()
         d.scratch = Vec.filled<f32>(256,0.0)

@@ -1,0 +1,111 @@
+namespace marrow
+
+// Reserve and import the same dry WAVs as Save slice. Only newly created
+// files are ours to clean up; a repeated hit may reuse a resident asset.
+priv struct SliceImports { ids: Vec<u64> = [], files: Vec<str> = [] }
+
+priv fn capture_slice(mut e: Editor,dir: str,i: u64,mut batch: SliceImports) -> str needs { Desktop, Media, std.sys.Fs } {
+    let path = reserve_slice(dir,slice_name(e.chop,i))
+    if path == "" { return "Cannot create sample in $dir" }
+    batch.files.push(path.clone())
+    let err = render_slice(e,i,path,{ pct => progress(pct) })
+    if err != "" { return err }
+    e.pool.error = ""
+    let id = e.import_sample(path)
+    if id == 0 { return "Cannot import slice • ${e.pool.error}" }
+    for a in mut e.p.assets {
+        if a.id != id { continue }
+        if a.path != path {
+            let warning = remove_slice(path)
+            if warning != "" { return warning }
+            let _ = batch.files.try_pop()
+            e.pool.error = ""
+        }
+        a.chopped = true
+        batch.ids.push(id)
+        return ""
+    }
+    "Missing imported slice"
+}
+
+priv fn discard_slices(batch: SliceImports,mut pool: Pool,size: u64) -> str needs { std.sys.Fs } {
+    while pool.bank.len() > size { let _ = pool.bank.try_pop() }
+    let message = ""
+    for path in batch.files { message.push(remove_slice(path)) }
+    move message
+}
+
+// Mutate only the project draft. The caller publishes all pads and the
+// optional new pattern together, after reference and range validation.
+priv fn install_slices(mut p: Project,d: Chop,slots: Vec<u64>,ids: Vec<u64>,create: bool) {
+    let pattern = p.patterns.len()
+    p.ensure_kit()
+    if create {
+        if pattern != 0 { let _ = new_pattern(mut p) }
+        p.patterns[pattern].name = "${d.name} • slices"
+        p.patterns[pattern].steps = slice_steps(d)
+    }
+    let group = if d.shared_choke { slice_group(p.kit) } else { 0 }
+    for i in 0..ids.len() {
+        let pad = Pad { asset: ids[i],name: slice_name(d,i),end: d.slice_end(i)-d.cuts[i],choke: group,decay: 0 }
+        slice_settings(mut pad,d,i)
+        p.kit.pads[slots[i]] = move pad
+        if create {
+            let at = slice_tick(d,d.cuts[i])
+            let gate = std.num.max<u64>(1,slice_tick(d,d.slice_end(i))-at)
+            p.patterns[pattern].notes.push(BeatNote { pad: slots[i],step: at/240,shift: (at%240).to_i64(),velocity: 127,gate })
+        }
+    }
+}
+
+priv fn keep_batch(mut e: Editor,create: bool) -> str needs { Desktop, Device, Media, std.sys.Fs, std.sys.Clock } {
+    let n = e.chop.cuts.len()-1
+    let slots = free_slices(e.p)
+    if slots.len() < n { return "Need $n unused pads • ${slots.len()} available • pads with notes are reserved" }
+    if create && slice_steps(e.chop) == 0 { return "Over 32 bars • fit the cuts to a shorter view" }
+    for i in 0..n {
+        if e.chop.slice_end(i)-e.chop.cuts[i] > 67108864 { return "Slice ${i+1} too large for the library" }
+    }
+    let root = std.path.parent(e.library.path) ?? ""
+    if !root.starts_with("/") { return "Library unavailable • export WAV instead" }
+    let dir = std.path.join(root,"Samples")
+    if (try std.sys.Fs.make_dir_all(dir)).is_err() { return "Cannot create Samples folder" }
+    let before = e.p.clone()
+    let previous = e.library.previous.clone()
+    let count = e.pool.bank.len()
+    let batch = SliceImports {}
+    let error = ""
+    for i in 0..n {
+        error = capture_slice(mut e,dir,i,mut batch)
+        if error != "" { break }
+    }
+    if error == "" {
+        install_slices(mut e.p,e.chop,slots,batch.ids,create)
+        if !e.p.valid() { error = "Slices outside project limits" }
+    }
+    if error != "" {
+        e.p = move before
+        e.library.previous = move previous
+        return "$error${discard_slices(batch,mut e.pool,count)}"
+    }
+    for id in batch.ids { e.restore_import(id) }
+    record_change(mut e,before)
+    e.mark()
+    e.chop.changed = true
+    e.beat.pad = slots[0]
+    e.beat.view = Viewport {}
+    if create {
+        let interval = e.chop.division
+        e.beat.selected = 0
+        e.beat.pattern = e.p.patterns.len()-1
+        e.beat.page = 0
+        chop_to_kit(mut e)
+        e.beat.phrases = true
+        e.status = kit_help(true)
+        e.beat.phrase = PhraseState { grid: if interval >= 480 { interval/240 } else { 4 } }
+        e.notice("Created pattern from $n slices")
+        return ""
+    }
+    e.notice("Added $n slices to Kit")
+    "Added $n slices to Kit • ⌘ K opens Kit"
+}

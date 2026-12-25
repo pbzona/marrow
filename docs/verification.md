@@ -32,6 +32,8 @@ Chop uses a separate, monotonically advancing device-frame clock. Only the backi
 
 `src/beat/smoke.blood` replays native editor hits using two synthetic recordings, including slice capture and reimport, kit assignment, grid edits, undo/redo, live polyphony and key release, recording, pattern placement, linked editing, project reopen and WAV/stem/MIDI output. `tests/roundtrip.py` separately checks non-silent scheduled PCM from 24 and 48 kHz sources at 120 and 150 BPM, including repeated blocks and swung, nudged hits. The native smoke run is not a listening or input-latency measurement.
 
+`src/kit/phrase_smoke.blood` cuts a 120 BPM source into bars, creates a synced pattern at 100 BPM, polls the media worker, monitors a separate arrangement clip, seeks, splits and undoes, switches to Steps, edits step 512 and places the block. `tests/roundtrip.py` renders two distinct pitches through Sync and Repitch and checks the split offset and the last bar of a 32-bar pattern. Backing tests mix known sample values to check mute, solo, phase, selected-block anchoring and exclusion of linked copies.
+
 The same pad scheduling logic builds Kit preview, stems, arrangement and CLI render plans. A sorted suffix of drum voices has a prefix-maximum end-frame index for seeking past finished hits without dropping overlapping tails. Numeric tests cover reverse interpolation, gate boundaries, chokes before stem isolation, recording at a loop boundary and a 65,536-hit arrangement. Project validation limits block expansion to 65,536 hits and 128 repeats per block. Live input retains at most 64 simultaneous voices. See [Kit controls](kit.md).
 
 ## Audition and editing regression checks

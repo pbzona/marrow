@@ -87,7 +87,7 @@ priv fn pads(e: Editor,mut hits: Vec<Hit>,y: f64) needs { Desktop } {
 pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     let d = e.chop
     let n = d.cuts.len()-1
-    box(0.0,0.0,e.w,70.0,PANEL)
+    box(0.0,0.0,e.w,81.0,PANEL)
     Desktop.text(32.0,22.0,110.0,19.0,SCARLET,"CHOP")
     Desktop.text(119.0,23.0,e.w-846.0,16.0,FG,d.name)
     label(e.w-713.0,27.0,80.0,FG,"Slice ${pad_name(d.selected)}")
@@ -98,10 +98,23 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     label(e.w-268.0,3.0,104.0,if next.is_none() { AMBER } else { DIM },dest)
     slice_buttons(mut hits,e.w-653.0,22.0,false,e.feedback.kit_pad)
     button(mut hits,e.w-148.0,22.0,116.0,"Back    Esc","exit",0,false)
-    label(32.0,93.0,70.0,DIM,"DIVIDE")
-    button(mut hits,100.0,88.0,45.0,"4","divide",4,n == 4)
-    button(mut hits,150.0,88.0,45.0,"8","divide",8,n == 8)
-    button(mut hits,200.0,88.0,45.0,"16","divide",16,n == 16)
+    label(32.0,57.0,68.0,DIM,"FROM A")
+    button(mut hits,100.0,52.0,61.0,"1 bar","musical",3840,d.division == 3840)
+    button(mut hits,165.0,52.0,61.0,"½ bar","musical",1920,d.division == 1920)
+    button(mut hits,230.0,52.0,61.0,"Beat","musical",960,d.division == 960)
+    button(mut hits,295.0,52.0,65.0,"½ beat","musical",480,d.division == 480)
+    button(mut hits,364.0,52.0,70.0,"Manual","musical",0,d.division == 0)
+    let timing = if d.clip.target != 0 { "Clip" } else if d.source_bpm > 0.0 { "Source" } else { "Project" }
+    let tempo = std.f64.round(d.slice_tempo()*100.0)/100.0
+    let free = d.unused_pads
+    label(448.0,57.0,e.w-850.0,if free < n { AMBER } else { DIM },"$timing  $tempo BPM   ·   $free unused pads")
+    button(mut hits,e.w-390.0,52.0,105.0,"Choke group","sharedChoke",0,d.shared_choke)
+    button(mut hits,e.w-281.0,52.0,116.0,"Add all to Kit","sliceKitAll",0,false)
+    button(mut hits,e.w-161.0,52.0,129.0,"Create pattern","slicePattern",0,true)
+    label(32.0,93.0,70.0,DIM,"EQUAL")
+    button(mut hits,100.0,88.0,45.0,"4","divide",4,d.division == 4)
+    button(mut hits,150.0,88.0,45.0,"8","divide",8,d.division == 8)
+    button(mut hits,200.0,88.0,45.0,"16","divide",16,d.division == 16)
     if !d.clip.markers.is_empty() && d.clip.markers.len() < 16 {
         button(mut hits,251.0,88.0,93.0,"Use pins","divide",0,false)
     }

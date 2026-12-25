@@ -14,6 +14,7 @@ pub fn start_chop(mut e: Editor,cue: u64) needs { Device, Media } {
     if !e.device { e.device = Device.start() == 1 }
     if !e.device { e.status = "Chop needs an audio output"; return }
     if e.chop_layouts.get_view(d.layout_key) is .Some(saved) { d.restore_layout(saved) }
+    d.unused_pads = free_slices(e.p).len()
     e.tr.sync(Device.position())
     d.backing = e.tr.playing && d.loop_mix.error == ""
     d.running = d.backing
@@ -24,6 +25,7 @@ pub fn start_chop(mut e: Editor,cue: u64) needs { Device, Media } {
 
 priv fn chop_to_kit(mut e: Editor) needs { Device, Media } {
     let cue = e.chop.cue_id
+    if e.chop.backing { e.beat.backing = true }
     leave_chop(mut e)
     enter_kit(mut e)
     e.beat.chop_cue = cue
@@ -58,7 +60,8 @@ pub fn Editor.pump_chop(mut e: Editor) needs { Device } {
 
 priv fn chop_action(mut e: Editor,action: str,id: u64) needs { Device, Media } {
     if action == "exit" { leave_chop(mut e); return }
-    if e.chop.dragging != 0 && (action == "sliceView" || action == "divide" || action == "cues") { return }
+    if e.chop.dragging != 0 && (action == "sliceView" || action == "divide" || action == "cues" || action == "musical") { return }
+    if action == "sharedChoke" { e.chop.shared_choke = !e.chop.shared_choke; return }
     if action == "backing" && e.chop.loop_mix.error != "" { return }
     if action == "stop" || action == "backing" {
         let backing = action == "backing" && !e.chop.backing
@@ -76,7 +79,16 @@ priv fn chop_action(mut e: Editor,action: str,id: u64) needs { Device, Media } {
             "pad" => { e.chop.running = true; e.chop.trigger(e.p,id,now) },
             "sliceView" => e.chop.slice_view(),
             "divide" => e.chop.divide(id),
-            "cues" => { e.chop.silence(); e.chop.selected = 0; e.chop.message = ""; e.chop.cuts = e.chop.cue_cuts.clone(); e.chop.ends.clear() },
+            "musical" => e.chop.musical(id),
+            "cues" => {
+                e.chop.silence()
+                e.chop.selected = 0
+                e.chop.message = ""
+                e.chop.cuts = e.chop.cue_cuts.clone()
+                e.chop.ends.clear()
+                e.chop.division = 0
+                e.chop.limit = e.chop.length()
+            },
             "grid" => { e.chop.grid = id; e.chop.queued = Strike {} },
             "click" => {
                 e.chop.click = !e.chop.click

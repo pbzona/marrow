@@ -46,18 +46,18 @@ priv fn keep_slice(mut e: Editor,action: str) -> str needs { Desktop, Device, Me
     let dir = std.path.join(root,"Samples")
     if (try std.sys.Fs.make_dir_all(dir)).is_err() { return "Cannot create Samples folder" }
     let name = slice_name(e.chop,pad)
-    let path = reserve_slice(dir,name)
-    if path == "" { return "Cannot create sample in $dir" }
-    let err = render_slice(e,pad,path,{ pct => progress(pct) })
-    if err != "" { return "$err${remove_slice(path)}" }
     let before = e.p.clone()
+    let previous = e.library.previous.clone()
     let count = e.pool.bank.len()
-    e.pool.error = ""
-    let id = e.import_sample(path)
-    if id == 0 { return "Cannot import slice • ${e.pool.error}${remove_slice(path)}" }
-    for a in mut e.p.assets { if a.id == id { a.chopped = true; break } }
-    let already = e.p.assets.any { a => a.id == id && a.path != path }
-    if already { e.pool.error = remove_slice(path) }
+    let batch = SliceImports {}
+    let err = capture_slice(mut e,dir,pad,mut batch)
+    if err != "" {
+        e.p = move before
+        e.library.previous = move previous
+        return "$err${discard_slices(batch,mut e.pool,count)}"
+    }
+    let id = batch.ids[0]
+    let already = batch.files.is_empty()
     let kit = action == "sliceKit"
     let send = action == "sliceSend"
     let selected = e.selected.clone()
@@ -65,6 +65,7 @@ priv fn keep_slice(mut e: Editor,action: str) -> str needs { Desktop, Device, Me
     let previous_pad = e.beat.pad
     let previous_view = e.beat.view
     let assigned = !kit || assign_hit(mut e,id,name)
+    if kit && assigned { slice_settings(mut e.p.kit.pads[e.beat.pad],e.chop,pad) }
     if send {
         let track = e.p.tracks[0].id
         for c in e.p.clips { if c.id == e.focus() { track = c.track; break } }
@@ -86,9 +87,9 @@ priv fn keep_slice(mut e: Editor,action: str) -> str needs { Desktop, Device, Me
         e.selected = move selected
         e.beat.pad = previous_pad
         e.beat.view = previous_view
-        if e.pool.bank.len() > count { let _ = e.pool.bank.try_pop() }
+        e.library.previous = move previous
         let reason = if !assigned { "Kit full • clear a pad first" } else { "Slice outside project limits" }
-        return if already { reason } else { "$reason${remove_slice(path)}" }
+        return "$reason${discard_slices(batch,mut e.pool,count)}"
     }
     e.restore_import(id)
     if std.json.encode(e.p) != std.json.encode(before) {
@@ -118,8 +119,10 @@ pub fn slice_action(mut e: Editor,action: str) needs { Desktop, Device, Media, s
         e.chop.advance(now)
     }
     let message = if action == "sliceExport" || action == "sliceAll" { export_slices(e,action == "sliceAll") }
+        else if action == "sliceKitAll" || action == "slicePattern" { keep_batch(mut e,action == "slicePattern") }
         else { keep_slice(mut e,action) }
     if e.chop.active {
+        if action == "sliceKit" || action == "sliceKitAll" { e.chop.unused_pads = free_slices(e.p).len() }
         if action == "sliceKit" && !message.starts_with("Added to kit pad") { e.notice(message) }
         e.chop.message = move message
         e.pump_chop()

@@ -56,6 +56,15 @@ For this standalone build, install **FFmpeg** (`brew install ffmpeg`) for pitch-
 
 To reuse hits in another kit, press **K → Browse chops**. Choose a pad, click any hit to preview it, then **Assign**. Only the chosen hit is added to the project. Esc backs out without assigning it.
 
+## Rearrange bars over a backing track
+
+1. Park the arrangement playhead at the start of your backing. Select a recording, clip or cue and open **Chop**. For part of a long recording, zoom to the passage and press **V**. Line up the first gold marker (**A**) with the downbeat.
+2. Choose **1 bar** and click **Create pattern**. Kit opens in **Phrases** with the slices in their original order. Each sample has its own colored row, waveform and slice number. Click a row header to hear it or click its name below the grid to rename it.
+3. Turn on **Backing**, press **Space**, and drag blocks to rearrange them. Drag vertically to substitute a sample, Option-drag to copy, or Shift-click to group. Choose up to **32 bars** and switch to **Steps** for detailed timing without changing patterns.
+4. Use **Place at playhead** to add the pattern on its own track. Double-click the block to edit it against the rest of the arrangement.
+
+[Worked example and timing controls](docs/kit.md#rearrange-bars-in-phrases)
+
 ## Make a beat from different songs
 
 1. Select a song, press **C** for Chop, and zoom in on a drum hit. Move the gold lines around the hit and tap its pad to check the start and tail. Click **Add to kit**. This saves the audio and fills the first empty Kit pad without interrupting Chop.
