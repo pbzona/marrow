@@ -6,11 +6,6 @@ priv fn field(title: str,old: str) -> str needs { Desktop } {
 }
 
 priv fn track_command(mut p: Project,cmd: str,id: u64) needs { Desktop } {
-    if cmd == "track" {
-        p.tracks.push(Track { id: p.next, name: "Track ${p.tracks.len()+1}",color: 0xeba4be })
-        p.next += 1
-    }
-    if cmd == "up" || cmd == "down" { reorder(mut p,id,cmd == "up") }
     if cmd == "remove" && dialog(4,"Delete track, clips and pattern blocks?","Undo restores this track.") == "yes" { delete_track(mut p,id) }
     for t in mut p.tracks {
         if t.id != id { continue }
@@ -18,7 +13,6 @@ priv fn track_command(mut p: Project,cmd: str,id: u64) needs { Desktop } {
             "mute" => t.mute = !t.mute,
             "solo" => t.solo = !t.solo,
             "rename" => t.name = field("Track name",t.name),
-            "color" => t.color = match theme_tint(t.color) { SCARLET => 0xa79aff, 0xa79aff => 0xf5b266, 0xf5b266 => 0x74bafe, 0x74bafe => 0xeba4be, _ => SCARLET },
             _ => ()
         }
     }
@@ -160,7 +154,13 @@ pub fn edit_command(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Med
             }
         },
         "paste" => e.selected = paste(mut e.p,e.clipboard,snap(at,e.grid)),
-        "track" | "up" | "down" | "remove" | "mute" | "solo" | "rename" | "color" => track_command(mut e.p,cmd,id),
+        "track" => {
+            let after = selected_track(e)
+            let name = next_track_name(e.p)
+            let index = insert_track(mut e.p,after,name,false)
+            reveal_track(mut e,index)
+        },
+        "remove" | "mute" | "solo" | "rename" => track_command(mut e.p,cmd,id),
         "artist" | "tags" | "source" | "key" | "stems" | "relink" => asset_command(mut e,cmd,id),
         "tab" | "search" | "browse" | "filter" | "next" | "bookmark" | "unmark" | "link" | "note" => library_command(mut e,cmd,id),
         _ => clip_command(mut e,cmd,id)

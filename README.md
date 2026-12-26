@@ -56,6 +56,12 @@ For this standalone build, install **FFmpeg** (`brew install ffmpeg`) for pitch-
 
 To reuse hits in another kit, press **K → Browse chops**. Choose a pad, click any hit to preview it, then **Assign**. Only the chosen hit is added to the project. Esc backs out without assigning it.
 
+## Organize tracks
+
+New projects start with **Track 1** through **Track 4**. Click a track name to rename it, or drag it up or down and release at the insertion line. Hold beyond the top or bottom lane to scroll. **Esc** cancels the move. Click the color swatch beside **Pitch** to pick a color directly.
+
+**+ Track** inserts below the selected clip or pattern block. With no selection, or a selection across several tracks, it adds a track at the bottom. Reordering keeps clips, pattern blocks and mixer settings together. **⌘Z** undoes a move or color change.
+
 ## Rearrange bars over a backing track
 
 1. Park the arrangement playhead at the start of your backing. Select a recording, clip or cue and open **Chop**. For part of a long recording, zoom to the passage and press **V**. Line up the first gold marker (**A**) with the downbeat.

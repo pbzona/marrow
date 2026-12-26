@@ -24,7 +24,7 @@
     },
     {
       "id": 3,
-      "name": "Drums",
+      "name": "Track 3",
       "color": 16101990,
       "gain": 0.0,
       "pan": 0.0,
@@ -33,7 +33,7 @@
     },
     {
       "id": 4,
-      "name": "FX",
+      "name": "Track 4",
       "color": 7650046,
       "gain": 0.0,
       "pan": 0.0,

@@ -243,8 +243,8 @@ test "invalid edits are atomic" {
     let clipboard = p.clips.clone()
     assert paste(mut p, clipboard, 1000000001).is_empty()
     remove_clips(mut p, [99])
-    reorder(mut p, 1, true)
-    reorder(mut p, 2, false)
+    reorder(mut p, 1, 0)
+    reorder(mut p, 2, 1)
     delete_track(mut p, 99)
     assert std.json.encode(p) == before
 }
@@ -257,9 +257,9 @@ test "paste maintains offsets, keeps overlaps and skips dangling references" {
     assert ids.len() == 2 && ids[0] == 5 && ids[1] == 6
     assert p.clips[1].tick == 700 && p.clips[2].tick == 400
     assert p.clips[2].track == 2 && p.clips[2].first == clips[0].first
-    reorder(mut p, 2, true)
+    reorder(mut p, 2, 0)
     assert p.tracks[0].name == "Hook" && p.clips[2].track == 2
-    reorder(mut p, 2, false)
+    reorder(mut p, 2, 1)
     assert p.tracks[1].id == 2
     delete_track(mut p, 2)
     assert p.clips.len() == 2 && p.tracks.len() == 1

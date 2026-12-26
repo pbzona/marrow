@@ -15,7 +15,7 @@ pub fn Asset.cue_end(a: Asset,i: u64) -> u64 {
 }
 
 priv fn cue_color(i: u64) -> u64 {
-    match i%5 { 0 => SCARLET, 1 => 0xa79aff, 2 => 0xf5b266, 3 => 0x74bafe, _ => 0xeba4be }
+    track_color(i%5)
 }
 
 pub fn Project.add_cue(mut p: Project,asset: u64,first: u64,end: u64,name: str) -> u64 {

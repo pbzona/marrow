@@ -230,22 +230,7 @@ priv fn arrangement(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     for i in e.top..e.p.tracks.len() {
         if y+88.0 > bottom { break }
         let t = e.p.tracks[i]
-        let sx = e.side()+6.0
-        box(sx-5.0,y,150.0,87.0,PANEL)
-        box(sx-5.0,y,3.0,87.0,theme_tint(t.color))
-        button(mut hits,sx+1.0,y+4.0,81.0,t.name,"rename",t.id,false)
-        button(mut hits,sx+86.0,y+4.0,26.0,"M","mute",t.id,t.mute)
-        button(mut hits,sx+116.0,y+4.0,25.0,"S","solo",t.id,t.solo)
-        button(mut hits,sx+1.0,y+32.0,70.0,"${t.gain} dB","volume",t.id,false)
-        button(mut hits,sx+75.0,y+32.0,66.0,"P ${t.pan}","pan",t.id,false)
-        button(mut hits,sx+1.0,y+59.0,79.0,"Pitch ${t.pitch}","trackPitch",t.id,t.pitch != 0.0)
-        for j in 0..3 {
-            let name = match j { 0 => "↑", 1 => "↓", _ => "×" }
-            let action = match j { 0 => "up", 1 => "down", _ => "remove" }
-            label(sx+87.0+j.to_f64()*20.0,y+63.0,16.0,theme_tint(t.color),name)
-            hit(mut hits,sx+82.0+j.to_f64()*20.0,y+59.0,20.0,25.0,action,t.id)
-        }
-        hit(mut hits,sx-5.0,y,6.0,87.0,"color",t.id)
+        track_header(e,mut hits,t,y)
         box(x,y+87.0,e.w-x,1.0,KEY)
         for original in e.p.clips {
             let c = e.warp.show(original)
@@ -405,6 +390,7 @@ pub fn draw(mut e: Editor) needs { Desktop, Device } {
         library(e,mut hits)
         arrangement(e,mut hits)
         inspector(e,mut hits)
+        track_overlay(e,mut hits)
     }
     draw_feedback(e,hits)
     draw_value(e)

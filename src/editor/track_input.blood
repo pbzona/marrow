@@ -1,0 +1,71 @@
+namespace marrow
+
+priv fn track_drop_index(e: Editor) -> u64 {
+    // Keep the pointer's grab offset within the title while crossing lanes.
+    let center = e.my-(e.down_y-e.drag.y)-4.0+44.0
+    let row = (std.num.max(0.0,center-LANE_TOP)/88.0).to_u64()
+    std.num.min(e.p.tracks.len()-1,e.top+std.num.min(row,e.track_page()-1))
+}
+
+// Called from the editor clock, not just mouse events: holding the pointer
+// beyond a page edge should keep revealing tracks even when it stops moving.
+priv fn scroll_track_drag(mut e: Editor,now: u64) -> bool {
+    if e.drag.action != "trackMove" || now < e.track_scroll_at { return false }
+    let bottom = LANE_TOP+e.track_page().to_f64()*88.0
+    if e.my < LANE_TOP && e.top > 0 { e.top -= 1 }
+    else if e.my >= bottom && e.top < e.track_limit() { e.top += 1 }
+    else { return false }
+    e.track_scroll_at = now+180000000
+    true
+}
+
+priv fn track_event(mut e: Editor,parts: Vec<str>) -> bool needs { Desktop,Device,Media,Discovery,std.sys.Clock,std.sys.Fs } {
+    if !e.drag.action.starts_with("track") { return false }
+    let mode = e.drag.action.clone()
+    if mode != "trackPalette" && mode != "trackPress" && mode != "trackMove" { return false }
+    let phase = parts[0]
+    if phase == "blur" || phase == "resize" || phase == "close" || (phase == "key" && parts.len() > 1 && parts[1] == "escape") {
+        e.drag = Hit {}
+        return phase != "close"
+    }
+    if parts.len() < 4 { return true }
+    let x = std.num.parse_f64(parts[1]) ?? 0.0
+    let y = std.num.parse_f64(parts[2]) ?? 0.0
+    let id = e.drag.id
+    if mode == "trackPalette" {
+        if phase != "down" && phase != "double" && phase != "right" { return true }
+        e.drag = Hit {}
+        let h = timeline_hit(e,x,y,0,false)
+        if h.action == "trackSwatch" && phase != "right" {
+            let i = track_index(e.p,id)
+            let color = track_color(h.id)
+            if i < e.p.tracks.len() && color != theme_tint(e.p.tracks[i].color) {
+                // Color is metadata: don't flush the audio queue for a swatch.
+                let before = e.p.clone()
+                record_change(mut e,before)
+                e.p.tracks[i].color = color
+                e.mark()
+            }
+        }
+        return true
+    }
+    if phase != "drag" && phase != "up" { return true }
+    e.mx = x
+    e.my = y
+    if mode == "trackPress" && e.moved() {
+        e.drag.action = "trackMove"
+        e.track_scroll_at = std.sys.Clock.now()+200000000
+    }
+    if phase == "up" {
+        let to = track_drop_index(e)
+        let click = e.drag.action == "trackPress"
+        e.drag = Hit {}
+        if click { dispatch(mut e,"rename",id) }
+        else if x >= 0.0 && x < e.w && y >= 0.0 && y < e.h && track_index(e.p,id) != to {
+            let before = e.p.clone()
+            reorder(mut e.p,id,to)
+            e.commit(before)
+        }
+    }
+    true
+}

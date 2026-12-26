@@ -1,0 +1,77 @@
+namespace marrow
+
+test "generic tracks insert below a selected clip or block and skip existing names and colors" {
+    provide { std.sys.Host,Device,Desktop,Media,Discovery } {
+        let e = group_editor()
+        for t in e.p.tracks { assert t.name == "Track ${t.id}" }
+        e.p.tracks[0].name = "Track 5"
+        e.p.tracks[1].color = track_color(4)
+        e.selected = [6]
+        let before = std.json.encode(e.p)
+        dispatch(mut e,"track",0)
+        assert e.p.tracks[1].name == "Track 6" && e.p.tracks[1].color == track_color(5)
+        assert e.p.tracks[0].id == 2 && e.p.tracks[2].id == 1 && e.focus() == 6
+        dispatch(mut e,"undo",0)
+        assert std.json.encode(e.p) == before
+        e.selected.clear()
+        e.beat.selected = 9
+        dispatch(mut e,"track",0)
+        assert e.p.tracks[2].id == 11 && e.p.tracks[1].id == 1
+        e.beat.selected = 0
+        e.selected = [6,7]
+        dispatch(mut e,"track",0)
+        assert e.p.tracks[5].id == 12 && e.p.valid()
+    }
+}
+
+test "track header drag previews until release and preserves clip and block routing in one undo" {
+    provide { std.sys.Host,Device,Desktop,Media,Discovery } {
+        let e = group_editor()
+        e.selected = [6]
+        hit(mut e.hits,263.0,134.0,81.0,25.0,"trackPress",2)
+        let before = std.json.encode(e.p)
+        for cancel in ["blur","resize","key\tescape\t0"] {
+            assert event(mut e,"down\t300\t145\t0") && event(mut e,"drag\t360\t412\t0")
+            assert track_drop_index(e) == 3 && std.json.encode(e.p) == before
+            assert event(mut e,cancel) && event(mut e,"up\t360\t412\t0")
+            assert e.drag.action == "" && !e.dirty && std.json.encode(e.p) == before
+        }
+        assert event(mut e,"down\t300\t145\t0") && event(mut e,"up\t360\t412\t0")
+        assert e.p.tracks[3].id == 2 && e.p.tracks[0].id == 1 && e.focus() == 6
+        assert e.p.clips[0].track == 2 && e.p.blocks[0].track == 1 && e.p.valid()
+        assert e.history.undo(mut e.p) && std.json.encode(e.p) == before && !e.history.undo(mut e.p)
+    }
+}
+
+test "holding a track at a page edge scrolls at a bounded rate and drops on the displayed row" {
+    provide { std.sys.Host,Device,Desktop,Media,Discovery } {
+        let e = editor()
+        e.w = 1100.0
+        e.h = 680.0
+        dispatch(mut e,"track",0)
+        e.top = 0
+        hit(mut e.hits,263.0,134.0,81.0,25.0,"trackPress",1)
+        assert event(mut e,"down\t300\t145\t0") && event(mut e,"drag\t300\t440\t0")
+        let due = e.track_scroll_at
+        assert scroll_track_drag(mut e,due) && !scroll_track_drag(mut e,due+1)
+        assert scroll_track_drag(mut e,due+180000000) && e.top == 2 && track_drop_index(e) == 4
+        assert event(mut e,"up\t300\t440\t0") && e.p.tracks[4].id == 1
+        assert !scroll_track_drag(mut e,due+400000000)
+    }
+}
+
+test "track palette applies one swatch without click through or editing other tracks" {
+    provide { std.sys.Host,Device,Desktop,Media,Discovery } {
+        let e = group_editor()
+        hit(mut e.hits,345.0,189.0,31.0,25.0,"color",2)
+        hit(mut e.hits,420.0,140.0,31.0,31.0,"trackSwatch",8)
+        let before = std.json.encode(e.p)
+        assert event(mut e,"down\t350\t195\t0") && event(mut e,"up\t350\t195\t0")
+        assert event(mut e,"down\t470\t155\t0") && e.drag.action == "" && !e.dirty
+        assert event(mut e,"down\t350\t195\t0") && event(mut e,"key\tescape\t0")
+        assert e.drag.action == "" && e.selected.is_empty()
+        assert event(mut e,"down\t350\t195\t0") && event(mut e,"down\t430\t150\t0")
+        assert e.p.tracks[0].color == track_color(8) && e.p.tracks[1].color == SCARLET && e.dirty
+        assert e.history.undo(mut e.p) && std.json.encode(e.p) == before
+    }
+}

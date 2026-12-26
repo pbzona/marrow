@@ -1,12 +1,9 @@
 namespace marrow
 
 pub fn fresh() -> Project {
-    Project { tracks: [
-        Track { id: 1, name: "Vocal", color: SCARLET },
-        Track { id: 2, name: "Backing", color: 0xa79aff },
-        Track { id: 3, name: "Drums", color: 0xf5b266 },
-        Track { id: 4, name: "FX", color: 0x74bafe }
-    ] }
+    let p = Project {}
+    for i in 1..=4 { p.tracks.push(Track { id: i,name: "Track $i",color: track_color(i-1) }) }
+    move p
 }
 
 pub fn Asset.tempo(a: Asset) -> f64 { if a.bpm > 0.0 { a.bpm } else { a.estimated } }

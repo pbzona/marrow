@@ -1,0 +1,56 @@
+namespace marrow
+
+priv fn track_header(e: Editor,mut hits: Vec<Hit>,t: Track,y: f64) needs { Desktop } {
+    let sx = e.side()+6.0
+    let tint = theme_tint(t.color)
+    let moving = e.drag.action == "trackMove" && e.drag.id == t.id
+    box(sx-5.0,y,150.0,87.0,if moving { WINE } else { PANEL })
+    box(sx-5.0,y,3.0,87.0,tint)
+    Desktop.rect(sx+1.0,y+4.0,81.0,25.0,KEY,5.0)
+    for i in 0..3 {
+        for j in 0..2 { box(sx+6.0+j.to_f64()*4.0,y+11.0+i.to_f64()*4.0,2.0,2.0,tint) }
+    }
+    label(sx+17.0,y+9.0,63.0,FG,t.name)
+    hit(mut hits,sx+1.0,y+4.0,81.0,25.0,"trackPress",t.id)
+    button(mut hits,sx+86.0,y+4.0,26.0,"M","mute",t.id,t.mute)
+    button(mut hits,sx+116.0,y+4.0,25.0,"S","solo",t.id,t.solo)
+    button(mut hits,sx+1.0,y+32.0,70.0,"${t.gain} dB","volume",t.id,false)
+    button(mut hits,sx+75.0,y+32.0,66.0,"P ${t.pan}","pan",t.id,false)
+    button(mut hits,sx+1.0,y+59.0,79.0,"Pitch ${t.pitch}","trackPitch",t.id,t.pitch != 0.0)
+    Desktop.rect(sx+84.0,y+59.0,29.0,25.0,tint,5.0)
+    label(sx+93.0,y+63.0,17.0,BG,"▾")
+    hit(mut hits,sx+83.0,y+59.0,31.0,25.0,"color",t.id)
+    hit(mut hits,sx-5.0,y,6.0,87.0,"color",t.id)
+    button(mut hits,sx+117.0,y+59.0,24.0,"×","remove",t.id,false)
+}
+
+priv fn track_overlay(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
+    if e.drag.action != "trackPalette" && e.drag.action != "trackMove" { return }
+    let index = track_index(e.p,e.drag.id)
+    if index >= e.p.tracks.len() { return }
+    let t = e.p.tracks[index]
+    let tint = theme_tint(t.color)
+    if e.drag.action == "trackPalette" {
+        if index < e.top || index >= e.top+e.track_page() { return }
+        hits.clear()
+        let x = e.origin()+5.0
+        let y = LANE_TOP+(index-e.top).to_f64()*88.0
+        Desktop.rect(x-2.0,y-2.0,199.0,90.0,BG,9.0)
+        Desktop.rect(x,y,195.0,86.0,KEY,8.0)
+        for i in 0..TRACK_COLORS {
+            let px = x+8.0+(i%5).to_f64()*37.0
+            let py = y+8.0+(i/5).to_f64()*37.0
+            let color = track_color(i)
+            Desktop.rect(px,py,31.0,31.0,color,5.0)
+            if tint == color { Desktop.text(px+8.0,py+4.0,22.0,17.0,BG,"✓") }
+            hit(mut hits,px,py,31.0,31.0,"trackSwatch",i)
+        }
+        return
+    }
+    let to = track_drop_index(e)
+    let edge = if to > index { to+1 } else { to }
+    if to != index { box(e.side(),LANE_TOP+(edge-e.top).to_f64()*88.0-2.0,e.w-e.side(),3.0,tint) }
+    let y = std.num.clamp(e.my-14.0,LANE_TOP,e.bottom()-30.0)
+    Desktop.rect(e.origin()+8.0,y,175.0,28.0,tint,5.0)
+    label(e.origin()+17.0,y+6.0,158.0,BG,"${to+1}   ${t.name}")
+}

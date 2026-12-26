@@ -233,7 +233,7 @@ priv fn send_smoke(root: str,path: str) needs { Desktop, Device, Discovery, Medi
     tap(mut e,"sliceSend",0)
     assert !e.chop.active && e.p.clips.len() == 2 && e.r.error == ""
     let dest = e.p.clips[1].track
-    assert e.p.track_pitch(dest) == 0.0 && e.p.tracks.len() == 5
+    assert e.p.track_pitch(dest) == 0.0 && e.p.tracks.len() == 5 && e.p.tracks[1].id == dest
     let voice = e.r.voices[1]
     assert voice.left == 1.0 && voice.right == 1.0
     let data = e.pool.bank[voice.regions[0].slot].data

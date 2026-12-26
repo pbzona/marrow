@@ -1,0 +1,68 @@
+namespace marrow
+
+// Keep the first five colors in the original cue/track order. The extra
+// swatches avoid the legacy mint value that theme_tint maps to scarlet.
+priv const TRACK_COLORS: u64 = 10
+priv fn track_color(i: u64) -> u64 {
+    match i%TRACK_COLORS {
+        0 => SCARLET, 1 => 0xa79aff, 2 => 0xf5b266, 3 => 0x74bafe, 4 => 0xeba4be,
+        5 => 0x70e4b7, 6 => 0xff9275, 7 => 0x76dbea, 8 => 0xe295f2, _ => 0xc0e77b
+    }
+}
+
+priv fn track_index(p: Project,id: u64) -> u64 {
+    for i in 0..p.tracks.len() { if p.tracks[i].id == id { return i } }
+    p.tracks.len()
+}
+
+priv fn item_track(p: Project,id: u64) -> u64 {
+    if id != 0 {
+        for c in p.clips { if c.id == id { return c.track } }
+        for b in p.blocks { if b.id == id { return b.track } }
+    }
+    0
+}
+
+priv fn selected_track(e: Editor) -> u64 {
+    if e.selected.is_empty() { return item_track(e.p,e.beat.selected) }
+    let lane = item_track(e.p,e.selected[0])
+    for id in e.selected { if item_track(e.p,id) != lane { return 0 } }
+    lane
+}
+
+priv fn next_track_name(p: Project) -> str {
+    let n = p.tracks.len()+1
+    while (p.tracks.any { t => t.name == "Track $n" }) { n += 1 }
+    "Track $n"
+}
+
+// The destination is the final row index. Only mixer order changes; clips,
+// blocks and selection keep their stable IDs.
+pub fn reorder(mut p: Project,id: u64,to: u64) {
+    let i = track_index(p,id)
+    if i == p.tracks.len() || to >= p.tracks.len() { return }
+    while i > to { p.tracks.swap(i,i-1); i -= 1 }
+    while i < to { p.tracks.swap(i,i+1); i += 1 }
+}
+
+priv fn insert_track(mut p: Project,after: u64,name: str,solo: bool) -> u64 {
+    let count = p.tracks.len()
+    let index = std.num.min(count,track_index(p,after)+1)
+    let color = track_color(count)
+    for offset in 0..TRACK_COLORS {
+        let candidate = track_color(count+offset)
+        if !(p.tracks.any { t => theme_tint(t.color) == candidate }) { color = candidate; break }
+    }
+    let id = p.next
+    p.next += 1
+    p.tracks.push(Track { id,name: name.clone(),color,solo })
+    reorder(mut p,id,index)
+    index
+}
+
+priv fn reveal_track(mut e: Editor,index: u64) {
+    let page = e.track_page()
+    if index < e.top { e.top = index }
+    else if index >= e.top+page { e.top = index+1-page }
+    e.top = std.num.min(e.top,e.track_limit())
+}

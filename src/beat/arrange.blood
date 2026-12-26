@@ -56,12 +56,12 @@ pub fn place_pattern(mut e: Editor) needs { Device, Media, std.sys.Clock } {
     let pat = e.p.patterns[e.beat.pattern]
     let name = if pat.name.trim().is_empty() { "Pattern ${e.beat.pattern+1}" } else { pat.name.clone() }
     let b = BeatBlock { id: track+1,pattern: pat.id,track,tick: e.now() }
-    let color = cue_color(e.p.tracks.len())
-    e.p.tracks.push(Track { id: track,name: move name,color })
-    e.p.next += 1
+    let after = selected_track(e)
+    if after == 0 { after = item_track(e.p,e.beat.chop_focus) }
+    let index = insert_track(mut e.p,after,name,false)
     commit_beat_drop(mut e,b,before)
     if e.beat.selected != b.id { return }
-    e.top = e.track_limit()
+    reveal_track(mut e,index)
     if e.x(b.tick) < e.origin() || e.x(b.tick) >= e.w { e.timeline_jump(b.tick.to_f64()/e.extent().to_f64()) }
     e.status = "Placed pattern on a new track • ⌘Z removes both"
 }

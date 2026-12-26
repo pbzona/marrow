@@ -29,6 +29,18 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     assert event(mut e,"number\t401") && e.value_edit.invalid && e.p.bpm == 120.0
     assert event(mut e,"number\t128.75") && !e.value_edit.typing && e.p.bpm == 128.75
     assert event(mut e,"key\tz\t2") && e.p.bpm == 120.0
+    tap(mut e,"color",1)
+    tap(mut e,"trackSwatch",9)
+    assert e.p.tracks[0].color == track_color(9)
+    draw(mut e)
+    let title = control(e,"trackPress",1)
+    let px = title.x+8.0
+    let py = title.y+10.0
+    assert event(mut e,"down\t$px\t$py\t0") && event(mut e,"drag\t$px\t${py+176.0}\t0")
+    draw(mut e)
+    assert event(mut e,"up\t$px\t${py+176.0}\t0") && e.p.tracks[2].id == 1
+    assert event(mut e,"key\tz\t2") && e.p.tracks[0].color == track_color(9)
+    assert event(mut e,"key\tz\t2") && e.p.tracks[0].color == SCARLET
     e = editor()
     e.device = true
     let special = std.path.join(root,"Break\t01\nAlt.wav")

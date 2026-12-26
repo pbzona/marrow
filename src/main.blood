@@ -74,6 +74,7 @@ priv fn run_editor() needs { std.sys.Env, Desktop, Device, Media, Discovery, std
         if playing != e.tr.playing || chopping != e.chop.running { redraw = true }
         let now = std.sys.Clock.now()
         if e.feedback.expire(now) { redraw = true }
+        if scroll_track_drag(mut e,now) { redraw = true }
         // Do not publish media results or recovery snapshots into a numeric draft.
         if now-poll > 60000000 && e.value_edit.hit.action == "" {
             poll = now

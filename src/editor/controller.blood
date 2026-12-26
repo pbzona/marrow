@@ -81,7 +81,7 @@ pub fn dispatch(mut e: Editor,cmd: str,id: u64) needs { Desktop, Device, Discove
         }
     }
     reconcile(mut e)
-    e.top = if cmd == "track" { e.track_limit() } else { std.num.min(e.top,e.track_limit()) }
+    e.top = std.num.min(e.top,e.track_limit())
 }
 
 // Keep the inspector on the same sample through history and clipboard edits.
@@ -135,6 +135,8 @@ priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64,double: bool) needs {
     }
     if h.action.starts_with("cue") { cue_event(mut e,"down",h.action,h.id,x,y,mods); return }
     match h.action {
+        "trackPress" => e.drag = move h,
+        "color" => e.drag = Hit { action: "trackPalette",id: h.id },
         "pin" => begin_pin(mut e,h.id,x,mods),
         "clip" | "stretchR" => {
             if (mods & 6 != 0 || h.action == "stretchR") && e.preview != 0 { e.rebuild() }
@@ -230,6 +232,7 @@ priv fn scroll(mut e: Editor,x: f64,y: f64,dx: f64,dy: f64,mods: u64) {
 pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
     let parts = text.split("\t")
     if parts.is_empty() { return true }
+    if track_event(mut e,parts) { return true }
     button_press(mut e,parts)
     if value_event(mut e,parts) { return true }
     if e.drag.action == "group" {

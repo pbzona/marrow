@@ -163,15 +163,6 @@ pub fn delete_track(mut p: Project, id: u64) {
     p.blocks.retain { b => b.track != id }
 }
 
-pub fn reorder(mut p: Project, id: u64, up: bool) {
-    for i in 0..p.tracks.len() {
-        if p.tracks[i].id != id { continue }
-        if up && i > 0 { p.tracks.swap(i, i - 1) }
-        if !up && i + 1 < p.tracks.len() { p.tracks.swap(i, i + 1) }
-        return
-    }
-}
-
 pub struct History {
     priv past: Vec<Project> = []
     priv future: Vec<Project> = []

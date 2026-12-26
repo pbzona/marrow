@@ -74,9 +74,8 @@ priv fn keep_slice(mut e: Editor,action: str) -> str needs { Desktop, Device, Me
         let solo = e.p.tracks.any { t => t.solo }
         if (e.p.tracks.any { t => t.id == track && (t.pitch != 0.0 || t.gain != 0.0 || t.pan != 0.0 || t.mute || (solo && !t.solo)) }) {
             track = e.p.next
-            let color = cue_color(e.p.tracks.len())
-            e.p.tracks.push(Track { id: track,name: name.clone(),color,solo })
-            e.p.next += 1
+            let after = selected_track(e)
+            let _ = insert_track(mut e.p,after,name,solo)
         }
         let tick = e.now()
         e.place(id,track,tick)
@@ -99,7 +98,11 @@ priv fn keep_slice(mut e: Editor,action: str) -> str needs { Desktop, Device, Me
     }
     if send {
         leave_chop(mut e)
-        if e.p.tracks.len() > before.tracks.len() { e.top = e.track_limit(); e.notice("Slice sent to a new track") }
+        if e.p.tracks.len() > before.tracks.len() {
+            let index = track_index(e.p,selected_track(e))
+            reveal_track(mut e,index)
+            e.notice("Slice sent to a new track")
+        }
         else { e.notice("Slice sent to arrangement") }
         e.status = "Sent $name to arrangement"
         return ""

@@ -109,7 +109,7 @@ test "Kit placement layers loops at the exact playhead on separate visible track
         place_pattern(mut e)
         assert e.p.tracks.len() == 5 && e.p.tracks[4].name == "Vocal loop"
         assert e.p.blocks[0].pattern == 6 && e.p.blocks[0].tick == 250 && e.p.blocks[0].track == e.p.tracks[4].id
-        assert e.p.tracks[2].name == "Drums" && e.p.blocks[0].track != 3
+        assert e.p.tracks[2].name == "Track 3" && e.p.blocks[0].track != 3
         let first = std.json.encode(e.p)
         place_pattern(mut e)
         assert e.p.tracks.len() == 6 && e.p.blocks.len() == 2 && e.p.valid()
@@ -121,7 +121,23 @@ test "Kit placement layers loops at the exact playhead on separate visible track
     }
 }
 
-test "Kit placement without Drums creates a lane and invalid placement leaves no empty track" {
+test "Kit placement follows the clip used to enter Kit even after parking its selection" {
+    provide { std.sys.Host, Device, Media } {
+        let e = group_editor()
+        e.device = true
+        e.selected = [6]
+        let before = std.json.encode(e.p)
+        enter_kit(mut e)
+        assert e.selected.is_empty() && e.beat.chop_focus == 6
+        leave_kit(mut e)
+        place_pattern(mut e)
+        assert e.p.tracks[0].id == 2 && e.p.tracks[1].id == e.p.blocks[2].track
+        assert e.p.tracks[2].id == 1 && e.p.valid()
+        assert e.history.undo(mut e.p) && std.json.encode(e.p) == before
+    }
+}
+
+test "Kit placement after deleting a track creates a lane and invalid placement leaves no empty track" {
     provide { std.sys.Host, Device, Media } {
         let e = beat_editor()
         delete_track(mut e.p,3)
