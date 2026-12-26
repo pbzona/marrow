@@ -65,11 +65,11 @@ New projects start with **Track 1** through **Track 4**. Click a track name to r
 ## Rearrange bars over a backing track
 
 1. Park the arrangement playhead at the start of your backing. Select a recording, clip or cue and open **Chop**. For part of a long recording, zoom to the passage and press **V**. Line up the first gold marker (**A**) with the downbeat.
-2. Choose **1 bar** and click **Create pattern**. Kit opens in **Phrases** with the slices in their original order. Each sample has its own colored row, waveform and slice number. Click a row header to hear it or click its name below the grid to rename it.
-3. Turn on **Backing**, press **Space**, and drag blocks to rearrange them. Drag vertically to substitute a sample, Option-drag to copy, or Shift-click to group. Choose up to **32 bars** and switch to **Steps** for detailed timing without changing patterns.
+2. Choose **1 bar** and click **Create pattern**. Kit opens in **Steps** with a row per sample, the 4×4 pads and one column per bar. Choose **Fit** to see the whole loop. Use **Bars** to set the length and the buttons under the grid to change resolution without moving notes.
+3. Enable **Step entry**, click the ruler where you want to write, then tap pads in order. `.` skips a step, **Backspace** retraces it. Turn on **Backing** and press **Space** to listen. Switch to **Phrases** for waveform editing, grouping and dragging.
 4. Use **Place at playhead** to add the pattern on its own track. Double-click the block to edit it against the rest of the arrangement.
 
-[Worked example and timing controls](docs/kit.md#rearrange-bars-in-phrases)
+[Worked example and timing controls](docs/kit.md#rearrange-bars-in-kit)
 
 ## Make a beat from different songs
 

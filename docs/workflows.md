@@ -10,7 +10,7 @@ For a first session, try [making a beat](#make-a-beat-from-several-recordings) a
 | Find a song, import a link or reuse a hit | [Build a library](#build-a-library) |
 | Save a phrase or slice a long song | [Keep a phrase](#keep-a-phrase-from-a-long-song) |
 | Get back to the same cuts from Kit | [Switch views](#switch-views-without-losing-your-place) |
-| Rearrange bars over a backing track | [Chop → Create pattern → Phrases](kit.md#rearrange-bars-in-phrases) |
+| Rearrange bars over a backing track | [Chop → Create pattern → Steps](kit.md#rearrange-bars-in-kit) |
 | Play drums or record a pattern | [Make a beat](#make-a-beat-from-several-recordings) |
 | Stop a sample at the next hit | [Control the cutoff](#control-the-cutoff) |
 | Stack loops, make a fill or change kits | [Layer and arrange](#layer-two-loops-at-the-same-playhead) |
@@ -63,7 +63,7 @@ If Kit has no source to return to, press **Esc**, select a song or clip and pres
 ## Make a beat from several recordings
 
 1. Set the project BPM at the top. In a fresh kit, use **Add to kit** on a kick, snare and closed hat in that order. Press **Esc** between songs. For hits you already saved, use **Chops → + Kit** or **Kit → Browse chops** to choose a specific pad.
-2. Open Kit, choose **Steps**, and select **1** under **Bars**. Tap **Z**, **X** and **C** to check the three sounds. If the start is late on every hit, trim the silence with the left gold handle in the pad waveform.
+2. Open Kit, choose **Steps**, select **1** under **Bars** and set the grid to **1/16**. Tap **Z**, **X** and **C** to check the three sounds. If the start is late on every hit, trim the silence with the left gold handle in the pad waveform.
 3. Press **Space**. Click steps **1 and 9** on the kick row, **5 and 13** on the snare row, and **1, 3, 5, 7, 9, 11, 13, 15** on the hat row. Drag every other hat down for a quieter accent. Shift-drag a snare slightly right to play it late.
 4. To play a part by hand, turn on **M** for the click, choose **Quantize** and click **Record**. Play over the loop. Recorded hits join the next pass. Click **Record** again to stop adding notes, or **Return** to stop playback.
 5. Click the pattern name, call it `Drums`, then click **Place at playhead**. Press **Space** in the arrangement to hear it with your tracks. Save with **⌘S**.
