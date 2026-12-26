@@ -220,12 +220,13 @@ priv fn scroll(mut e: Editor,x: f64,y: f64,dx: f64,dy: f64,mods: u64) {
         if dy > 0.0 && e.skip > 0 { e.skip -= 1 }
     } else if x >= e.origin() && mods & 2 != 0 {
         e.magnify(x,std.f64.pow(2.0,std.num.clamp(dy/120.0,-1.0,1.0)))
-    } else if x < e.origin() || mods & 4 != 0 {
+    } else if mods & 1 != 0 || std.f64.abs(dx) > std.f64.abs(dy) {
+        // AppKit may already have moved Shift-wheel input onto the X axis.
+        let delta = if std.f64.abs(dx) > std.f64.abs(dy) { dx } else { dy }
+        e.offset = std.num.clamp(e.offset-delta,0.0,1000000000.0*e.zoom/960.0)
+    } else {
         if dy < 0.0 && e.top < e.track_limit() { e.top += 1 }
         if dy > 0.0 && e.top > 0 { e.top -= 1 }
-    } else {
-        let delta = if dx == 0.0 { dy } else { dx }
-        e.offset = std.num.clamp(e.offset-delta,0.0,1000000000.0*e.zoom/960.0)
     }
 }
 

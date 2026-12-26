@@ -22,6 +22,22 @@ test "interrupted clip drags cannot move audio on a later mouse up" {
     }
 }
 
+test "arrangement wheel scrolls tracks and Shift pans across lanes and headers" {
+    provide { std.sys.Host, Device, Desktop, Media, Discovery } {
+        let e = editor()
+        e.h = 680.0
+        e.w = 1100.0
+        e.offset = 50.0
+        assert event(mut e,"scroll\t600\t160\t0\t1\t-10") && e.top == 1 && e.offset == 50.0
+        assert event(mut e,"scroll\t600\t160\t1\t0\t-10") && e.top == 1 && e.offset == 60.0
+        assert event(mut e,"scroll\t300\t160\t1\t10\t0") && e.top == 1 && e.offset == 50.0
+        assert event(mut e,"scroll\t300\t160\t0\t0\t10") && e.top == 0 && e.offset == 50.0
+        assert event(mut e,"scroll\t600\t160\t0\t-15\t1") && e.top == 0 && e.offset == 65.0
+        let zoom = e.zoom
+        assert event(mut e,"scroll\t600\t160\t2\t0\t120") && e.zoom > zoom && e.top == 0
+    }
+}
+
 test "track scrolling stops at a full page and newly added tracks stay in view" {
     provide { std.sys.Host, Device, Desktop, Media, Discovery } {
         let e = editor()
