@@ -153,10 +153,12 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     if d.menu {
         // No modal click or wheel gesture should reach the waveform behind it.
         hits.clear()
-        Desktop.rect(d.menu_x-5.0,d.menu_y-5.0,174.0,152.0,PANEL,6.0)
+        Desktop.rect(d.menu_x-5.0,d.menu_y-5.0,174.0,SLICE_MENU_HEIGHT,PANEL,6.0)
         slice_buttons(mut hits,d.menu_x,d.menu_y,true,0)
     }
 }
+
+priv const SLICE_MENU_HEIGHT: f64 = 6.0*29.0+6.0
 
 priv fn slice_buttons(mut hits: Vec<Hit>,left: f64,top: f64,menu: bool,assigned: u64) needs { Desktop } {
     let titles = ["Save slice  ⌘ S","Add to kit","Send to arrangement","Export WAV","Export all"]
@@ -167,6 +169,12 @@ priv fn slice_buttons(mut hits: Vec<Hit>,left: f64,top: f64,menu: bool,assigned:
     let y = top
     for i in 0..actions.len() {
         button(mut hits,x,y,if menu { 164.0 } else { widths[i] },titles[i],actions[i],0,i == 0 || (i == 1 && assigned != 0))
-        if menu { y += 29.0 } else { x += widths[i]+4.0 }
+        if menu {
+            y += 29.0
+            if i == 1 {
+                button(mut hits,x,y,164.0,"Add all to Kit…","sliceKitAll",0,false)
+                y += 29.0
+            }
+        } else { x += widths[i]+4.0 }
     }
 }

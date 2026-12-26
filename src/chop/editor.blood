@@ -221,7 +221,7 @@ pub fn chop_event(mut e: Editor,parts: Vec<str>) needs { Desktop, Device, Media,
                 e.chop.message = ""
                 e.chop.menu = true
                 e.chop.menu_x = std.num.clamp(x,8.0,e.w-172.0)
-                e.chop.menu_y = std.num.clamp(y,8.0,e.h-151.0)
+                e.chop.menu_y = std.num.clamp(y,8.0,e.h-SLICE_MENU_HEIGHT)
                 e.hits.clear()
             }
             return

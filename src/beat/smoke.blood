@@ -33,6 +33,9 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     let x = h.x+h.w/2.0
     let y = h.y+h.h/2.0
     assert event(mut e,"right\t$x\t$y\t0") && e.chop.menu
+    draw(mut e)
+    assert control(e,"sliceKitAll",0).y == control(e,"sliceKit",0).y+29.0
+    assert control(e,"sliceAll",0).y+25.0 <= e.h
     assert event(mut e,"key\tescape\t0") && e.chop.active && !e.chop.menu
     draw(mut e)
     let tail = control(e,"cutEnd",1)

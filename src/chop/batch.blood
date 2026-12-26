@@ -68,6 +68,13 @@ priv fn keep_batch(mut e: Editor,create: bool) -> str needs { Desktop, Device, M
     }
     let root = std.path.parent(e.library.path) ?? ""
     if !root.starts_with("/") { return "Library unavailable • export WAV instead" }
+    if !create {
+        let kit = if e.p.kit.name.trim() == "" { "Untitled kit" } else { e.p.kit.name.clone() }
+        let count = if n == 1 { "1 slice" } else { "all $n slices" }
+        if dialog(4,"Add $count to Kit?","Save to Chops and assign to unused pads in “$kit”. Existing sounds and patterns will stay unchanged.") != "yes" {
+            return "Cancelled • no slices added"
+        }
+    }
     let dir = std.path.join(root,"Samples")
     if (try std.sys.Fs.make_dir_all(dir)).is_err() { return "Cannot create Samples folder" }
     let before = e.p.clone()
