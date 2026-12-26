@@ -55,8 +55,6 @@ priv fn kit_tint(i: u64) -> u64 {
 priv fn kit_pads(e: Editor,mut hits: Vec<Hit>,width: f64,height: f64) needs { Desktop } {
     let w = (width+6.0)/4.0
     let h = (height+6.0)/4.0
-    label(14.0,89.0,70.0,DIM,"PADS")
-    label(82.0,89.0,width-68.0,DIM,"Play • right-click to edit")
     for i in 0..16 {
         let p = e.p.kit.pads[i]
         let x = 14.0+(i%4).to_f64()*w
@@ -106,85 +104,6 @@ priv fn kit_lane(mut hits: Vec<Hit>,p: Pad,i: u64,x: f64,y: f64,w: f64,h: f64,se
 
 priv fn kit_pad_width(width: f64) -> f64 { std.num.clamp(width*0.29,320.0,520.0) }
 priv fn grid_left(width: f64) -> f64 { kit_pad_width(width)+32.0+std.num.clamp(width*0.15,165.0,235.0) }
-priv fn step_width(width: f64) -> f64 { (width-14.0-grid_left(width))/16.0 }
-
-priv fn kit_grid(e: Editor,mut hits: Vec<Hit>,left: f64,height: f64) needs { Desktop } {
-    let d = e.beat
-    let pat = e.p.patterns[d.pattern]
-    let start = d.page*16
-    let x = grid_left(e.w)
-    let w = step_width(e.w)
-    let h = height/16.0
-    let current = ticks(d.position,e.p.bpm,48000)/240
-    label(left,89.0,x-left,DIM,"SEQUENCER    /    1⁄16")
-    for i in 0..16 {
-        kit_lane(mut hits,e.p.kit.pads[i],i,left,111.0+i.to_f64()*h,x-left,h,d.pad == i)
-    }
-    for col in 0..16 {
-        let step = start+col
-        let px = x+col.to_f64()*w
-        let playing = d.playing && current == step
-        let down = col%4 == 0
-        let ink = if playing { BG } else if down { FG } else { DIM }
-        if playing { Desktop.rect(px,87.0,w-3.0,20.0,AMBER,4.0) }
-        label(px+w*0.5-if col < 9 { 5.0 } else { 9.0 },89.0,21.0,ink,"${col+1}")
-        for i in 0..16 {
-            let y = 111.0+i.to_f64()*h
-            let bg = if playing { 0x504134 } else if d.pad == i { 0x552433 } else if down { 0x392f38 } else if col/4%2 == 0 { 0x2a222a } else { PANEL }
-            if d.pad == i && d.step == step { Desktop.rect(px-1.0,y-1.0,w-1.0,h-1.0,FG,4.0) }
-            Desktop.rect(px,y,w-3.0,h-3.0,bg,3.0)
-            hit(mut hits,px,y,w,h,"cell",i*MAX_STEPS+step)
-        }
-    }
-    // Paint only the notes on this page; no note search in the cell loop.
-    for n in pat.notes {
-        if n.step < start || n.step >= start+16 { continue }
-        let px = x+(n.step-start).to_f64()*w
-        let y = 111.0+n.pad.to_f64()*h
-        let tint = if e.p.kit.pads[n.pad].mute { DIM } else { kit_tint(n.pad) }
-        let level = 4.0+(h-9.0)*n.velocity.to_f64()/127.0
-        Desktop.rect(px+1.0,y+h-4.0-level,w-5.0,level,tint,2.0)
-        if n.shift != 0 {
-            let limit = if n.shift > 0 { n.max_shift().to_f64() } else { 240.0 }
-            let offset = (w-11.0)*0.5*(1.0+n.shift.to_f64()/limit)
-            box(px+4.0+offset,y+h-8.0,2.0,4.0,BG)
-        }
-    }
-    draw_gates(e,mut hits,x,w,h)
-}
-
-priv fn kit_note_bar(e: Editor,mut hits: Vec<Hit>,y: f64) needs { Desktop } {
-    let d = e.beat
-    let pat = e.p.patterns[d.pattern]
-    let pages = pat.steps/16
-    if pages <= 4 {
-        label(14.0,y+5.0,44.0,DIM,"BAR")
-        for i in 0..pages {
-            let x = 60.0+i.to_f64()*37.0
-            button(mut hits,x,y,33.0," ${i+1}","page",i,d.page == i)
-            if d.playing && ticks(d.position,e.p.bpm,48000)/3840 == i { box(x+5.0,y+22.0,23.0,3.0,AMBER) }
-        }
-    } else {
-        button(mut hits,14.0,y,31.0,"‹","page",(d.page+pages-1)%pages,false)
-        let current = ticks(d.position,e.p.bpm,48000)/3840%pages
-        button(mut hits,49.0,y,125.0,"Bar ${d.page+1} / $pages","page",current,d.playing && current == d.page)
-        button(mut hits,178.0,y,31.0,"›","page",(d.page+1)%pages,false)
-    }
-
-    for n in pat.notes {
-        if n.pad != d.pad || n.step != d.step { continue }
-        button(mut hits,222.0,y,78.0,"To next","gateNext",0,false)
-        button(mut hits,305.0,y,80.0,"Full hit","gateFull",0,n.gate == 0)
-        let duration = if n.gate == 0 { "Full sample" } else { beat_length(n.gate) }
-        label(397.0,y+5.0,e.w-799.0,AMBER,"$duration   ·   Drag ↔ cutoff   ·   ⌥ fine")
-        label(e.w-391.0,y+5.0,74.0,kit_tint(n.pad),"STEP ${n.step+1}")
-        button(mut hits,e.w-320.0,y,98.0,"Velocity ${n.velocity}","velocity",0,false)
-        button(mut hits,e.w-217.0,y,96.0,"Shift ${n.shift}","shift",0,false)
-        button(mut hits,e.w-116.0,y,102.0,if n.gate == 0 { "Gate  Full" } else { "Gate ${n.gate}" },"gate",0,false)
-        return
-    }
-    label(222.0,y+5.0,e.w-240.0,DIM,"Click to toggle   ·   Drag ↔ cutoff   ·   ⌥ fine   ·   Drag ↕ velocity   ·   ⇧ drag timing   ·   Right-click to select")
-}
 
 priv fn kit_grip(mut hits: Vec<Hit>,x: f64,y: f64,h: f64,start: bool,close: bool) needs { Desktop } {
     let top = if start { y } else { y+h-17.0 }
@@ -295,8 +214,7 @@ pub fn draw_kit(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     if e.beat.phrases { draw_phrases(e,mut hits,top) }
     else {
         kit_pads(e,mut hits,width,height)
-        kit_grid(e,mut hits,width+32.0,height)
-        kit_note_bar(e,mut hits,top-33.0)
+        draw_steps(e,mut hits,top)
     }
     kit_inspector(e,mut hits,top)
 }

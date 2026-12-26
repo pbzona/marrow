@@ -54,12 +54,19 @@ priv fn navigation(mut e: Editor,parts: Vec<str>) -> bool {
         dx = std.num.parse_f64(parts[4]) ?? 0.0
         let dy = std.num.parse_f64(parts[5]) ?? 0.0
         let mods = std.num.parse_u64(parts[3]) ?? 0
-        if mods & 1 != 0 { if dx == 0.0 { dx = dy } }
+        if mods & 1 != 0 { if std.f64.abs(dy) > std.f64.abs(dx) { dx = dy } }
         else if std.f64.abs(dy) > std.f64.abs(dx) {
             dx = 0.0
             scale = std.f64.pow(2.0,std.num.clamp(dy/120.0,-1.0,1.0))
         }
     } else if pinch { scale = std.num.clamp(1.0+(std.num.parse_f64(parts[4]) ?? 0.0),0.5,2.0) }
+    if (wheel || pinch) && e.beat.active && !e.beat.phrases && (e.hits.any { h => h.action == "stepViewport" && x >= h.x && x < h.x+h.w && y >= h.y && y < h.y+h.h }) {
+        if e.beat.gesture.action != "" { return true }
+        let mods = std.num.parse_u64(parts[3]) ?? 0
+        if pinch || mods & 2 != 0 { step_scroll(mut e,x,scale,0.0) }
+        else if dx != 0.0 { step_scroll(mut e,x,1.0,dx) }
+        return true
+    }
     if (wheel || pinch) && e.beat.active && e.beat.phrases && (e.hits.any { h => h.action == "phraseViewport" && x >= h.x && x < h.x+h.w && y >= h.y && y < h.y+h.h }) {
         if e.beat.gesture.action == "" { phrase_scroll(mut e,x,scale,dx) }
         return true

@@ -1,13 +1,21 @@
 namespace marrow
 
 test "gate ends on the dragged grid boundary after swing and timing offsets" {
-    let pat = Pattern { id: 1,steps: 32,swing: 60.0 }
+    let e = editor()
+    e.w = 1100.0
+    e.p.patterns = [Pattern { id: 1,steps: 32,swing: 60.0 }]
+    e.beat.seq = StepState { start: 16,span: 16 }
     let n = BeatNote { pad: 0,step: 17,shift: -8 }
-    assert note_tick(pat,n) == 4120
-    assert gate_ticks(pat,n,1,100.0,40.0,260.0,false) == 680
-    assert gate_ticks(pat,n,1,100.0,40.0,267.0,true) == 722
-    assert gate_ticks(pat,n,1,100.0,40.0,0.0,true) == 1
-    assert gate_ticks(pat,n,1,100.0,40.0,2000.0,false) == 3560
+    assert note_tick(e.p.patterns[0],n) == 4120
+    let x = step_x(e,20)
+    assert gate_ticks(e,n,x,false) == 680
+    assert gate_ticks(e,n,x+step_area(e)/16.0*0.175,true) == 722
+    assert gate_ticks(e,n,0.0,true) == 1
+    assert gate_ticks(e,n,2000.0,false) == 3560
+    e.beat.seq.grid = 8
+    assert gate_ticks(e,n,x,false) == 1640
+    assert gate_ticks(e,n,x,true) == 680
+    assert gate_ticks(e,n,0.0,false) == 1640
 }
 
 test "to next ignores other pads and follows actual retriggers including wrap" {
@@ -24,7 +32,10 @@ test "a short gate silences the phrase before its next hit without changing trim
     let p = drum_project()
     let bank = drum_bank()
     let pat = Pattern { id: 5,notes: [BeatNote { pad: 0,step: 0,velocity: 127 },BeatNote { pad: 0,step: 1,velocity: 127 }] }
-    let length = gate_ticks(pat,pat.notes[0],0,100.0,40.0,120.0,true)
+    let e = editor()
+    e.w = 1360.0
+    e.p.patterns = [pat.clone()]
+    let length = gate_ticks(e,pat.notes[0],grid_left(e.w)+step_area(e)/32.0,true)
     pat.notes[0].gate = length
     let r = pattern_plan(p,pat,bank,16)
     assert r.voices[0].stop == 3000 && r.voices[0].rate == 1.0 && p.kit.pads[0].end == 12000

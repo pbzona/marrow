@@ -1,17 +1,21 @@
 namespace marrow
 
-// A grid page contains sixteen sixteenths. The note can start on another
-// page; always convert the pointer to absolute pattern time before subtracting.
-priv fn gate_ticks(pat: Pattern,n: BeatNote,page: u64,left: f64,width: f64,x: f64,fine: bool) -> u64 {
+// Snap the absolute cutoff, not the duration. The strike may be shifted,
+// swung, or entirely to the left of the current viewport.
+priv fn gate_ticks(e: Editor,n: BeatNote,x: f64,fine: bool) -> u64 {
+    let pat = e.p.patterns[e.beat.pattern]
     let start = note_tick(pat,n)
-    let pos = page.to_f64()*3840.0+(x-left)*240.0/width
-    let end = std.num.clamp(pos,0.0,(pat.steps*240).to_f64())
-    let stop = (end+0.5).to_u64()
+    let left = grid_left(e.w)
+    let fraction = (x-left)/step_area(e)
+    let position = step_start(e).to_f64()+fraction*step_span(e).to_f64()
+    let end = pat.steps*240
+    let stop = std.f64.round(std.num.clamp(position*240.0,0.0,end.to_f64())).to_u64()
     if !fine {
-        stop = snap(stop,240)
-        if stop <= start { stop = (start/240+1)*240 }
+        let stride = std.num.max<u64>(1,e.beat.seq.grid)*240
+        stop = snap(stop,stride)
+        if stop <= start { stop = (start/stride+1)*stride }
     }
-    std.num.max(start+1,stop)-start
+    std.num.clamp(stop,start+1,end)-start
 }
 
 // Use actual sounding positions, not vector order or the nominal column:
@@ -36,35 +40,78 @@ priv fn set_cutoff(mut pat: Pattern,pad: u64,step: u64,full: bool) {
     pat.notes[i].gate = length
 }
 
-// Only the selected tail has a grip. The rest of each lane remains available
-// for new triggers, including inside a long phrase's sustained portion.
-priv fn draw_gates(e: Editor,mut hits: Vec<Hit>,left: f64,w: f64,h: f64) needs { Desktop } {
-    let d = e.beat
-    let pat = e.p.patterns[d.pattern]
-    let start = d.page*3840
-    let right = left+16.0*w
-    for n in pat.notes {
-        let selected = d.pad == n.pad && d.step == n.step
-        if !selected && n.gate == 0 { continue }
-        let at = note_tick(pat,n)
-        let length = n.gate
-        if length == 0 {
-            let full = pad_duration(e.p,e.p.kit.pads[n.pad])
-            if full <= n.offset { continue }
-            length = full-n.offset
-        }
-        if at >= start+3840 || at+length < start || (at+length == start && !selected) { continue }
-        let from = left+(std.num.max(start,at)-start).to_f64()*w/240.0
-        let end = left+(at+length-start).to_f64()*w/240.0
-        let stop = std.num.min(right,end)
-        let y = 111.0+n.pad.to_f64()*h
-        let color = if selected { AMBER } else { kit_tint(n.pad) }
-        box(from,y+1.0,stop-from,2.0,color)
-        if selected {
-            let x = std.num.clamp(stop-5.0,left+5.0,right-5.0)
-            Desktop.rect(x-4.0,y,8.0,11.0,AMBER,2.0)
-            box(x-1.0,y+2.0,2.0,7.0,BG)
-            hit(mut hits,x-5.0,y,10.0,12.0,"gateGrip",n.pad*MAX_STEPS+n.step)
-        } else if end <= right { box(stop-2.0,y+1.0,2.0,6.0,color) }
+// Tails show the audible interval, including swing, split offsets and chokes.
+// They never claim the intervening cells: another hit can overlap a long pad.
+priv fn step_tick_x(g: StepLayout,tick: u64) -> f64 {
+    g.left+(tick.to_f64()/240.0-g.start.to_f64())*g.unit
+}
+
+priv fn step_grip(g: StepLayout,b: PhraseBlock) -> Option<Hit> {
+    if b.end <= b.start || b.end <= g.start*240 || b.end > (g.start+g.span)*240 { return .None }
+    let stop = std.num.min(g.right,step_tick_x(g,b.end))
+    let width = std.num.min(10.0,stop-g.left)
+    // Keep the row center clear for toggling even when the note is very short.
+    .Some(Hit { x: stop-width,y: 111.0+b.note.pad.to_f64()*g.row,w: width,h: std.num.min(12.0,g.row*0.45),
+        action: "gateGrip",id: phrase_id(b.note) })
+}
+
+priv fn step_note_hits(g: StepLayout,blocks: Vec<PhraseBlock>,pad: u64,step: u64,mut hits: Vec<Hit>) {
+    let grip: Option<Hit> = .None
+    for b in blocks {
+        let n = b.note
+        if n.pad == pad && n.step == step { grip = step_grip(g,b) }
+        if n.step < g.start || n.step >= g.start+g.span { continue }
+        // A pre-existing off-grid strike overrides only its own subdivision.
+        if g.columns > 64 || n.step%g.grid != 0 { hits.push(step_cell_hit(g,n.pad,n.step,1)) }
     }
+    if (move grip) is .Some(handle) { hits.push(move handle) }
+}
+
+priv fn draw_gates(e: Editor,mut hits: Vec<Hit>,g: StepLayout,blocks: Vec<PhraseBlock>) needs { Desktop } {
+    let d = e.beat
+    let solo = e.p.kit.pads.any { p => p.solo }
+    let grip: Option<Hit> = .None
+    for b in blocks {
+        if b.start >= (g.start+g.span)*240 || b.end <= g.start*240 { continue }
+        let n = b.note
+        let selected = n.pad == d.pad && n.step == d.step
+        let from = std.num.max(g.left,step_tick_x(g,b.start))
+        let stop = std.num.min(g.right,step_tick_x(g,b.end))
+        let y = 111.0+n.pad.to_f64()*g.row
+        let tint = if audible_pad(e.p.kit.pads[n.pad],solo) { kit_tint(n.pad) } else { DIM }
+        if b.end-b.start > 240 {
+            let height = 4.0+(g.row-11.0)*n.velocity.to_f64()/127.0
+            box(from,y+g.row-4.0-height,stop-from,height,tint)
+            box(from,y+g.row-4.0-height,stop-from,1.0,BG)
+        }
+        if selected || n.gate > 0 {
+            box(from,y+1.0,stop-from,2.0,if selected { AMBER } else { tint })
+            if selected { grip = step_grip(g,b) }
+        }
+    }
+    // Paint starts over sustained blocks so retriggers remain legible, even
+    // when multiple sixteenths occupy a single coarse-resolution cell.
+    for b in blocks {
+        let n = b.note
+        if n.step < g.start || n.step >= g.start+g.span { continue }
+        let x = step_x(e,n.step)
+        let y = 111.0+n.pad.to_f64()*g.row
+        let tint = if audible_pad(e.p.kit.pads[n.pad],solo) && b.end > b.start { kit_tint(n.pad) } else { DIM }
+        let selected = n.pad == d.pad && n.step == d.step
+        let level = 4.0+(g.row-9.0)*n.velocity.to_f64()/127.0
+        let inset: f64 = if g.unit >= 6.0 { 1.0 } else { 0.0 }
+        if selected { box(x,y,g.unit,g.row-2.0,FG) }
+        box(x+inset,y+g.row-3.0-level,g.unit-2.0*inset,level,tint)
+        if g.unit > 3.0 { box(x,y+3.0,1.0,g.row-6.0,BG) }
+        if n.shift != 0 && g.unit >= 9.0 {
+            let limit = if n.shift > 0 { n.max_shift().to_f64() } else { 240.0 }
+            let offset = (g.unit-7.0)*0.5*(1.0+n.shift.to_f64()/limit)
+            box(x+2.0+offset,y+g.row-7.0,2.0,4.0,BG)
+        }
+    }
+    if grip is .Some(handle) {
+        Desktop.rect(handle.x,handle.y,handle.w,handle.h,AMBER,2.0)
+        if handle.w > 4.0 { box(handle.x+handle.w/2.0-1.0,handle.y+2.0,2.0,handle.h-4.0,BG) }
+    }
+    step_note_hits(g,blocks,d.pad,d.step,mut hits)
 }

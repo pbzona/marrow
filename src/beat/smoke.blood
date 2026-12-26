@@ -130,7 +130,6 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     assert e.p.patterns[0].notes[1].gate == 0 && e.p.kit.pads[1].end == 48000
     assert event(mut e,"key\tz\t2") && e.p.patterns[0].notes[1].gate == 720
     tap(mut e,"steps",32)
-    tap(mut e,"page",1)
     tap(mut e,"cell",17)
     assert e.p.patterns[0].notes[2].step == 17
     tap(mut e,"hold",0)

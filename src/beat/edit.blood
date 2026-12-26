@@ -58,9 +58,17 @@ priv fn put_note(mut pat: Pattern,n: BeatNote) {
 
 // Quantize against the nearest swung step, including step one of the next
 // cycle. Retain the distance from the grid in ticks for partial strength.
-pub fn capture_note(pat: Pattern,pad: u64,at: u64,strength: u64) -> BeatNote {
+pub fn capture_note(pat: Pattern,pad: u64,at: u64,strength: u64,grid: u64 = 1) -> BeatNote {
     let length = pat.steps*240
     let phase = at%length
+    if grid > 1 {
+        // Coarse boundaries are even sixteenths, so swing doesn't move them.
+        // Spread partial quantization across cells rather than overflowing shift.
+        let interval = std.num.min(grid,pat.steps)*240
+        let target = snap(phase,interval)
+        let moved = std.f64.round((target.to_f64()-phase.to_f64())*strength.to_f64()/100.0).to_i64()
+        phase = (phase.to_i64()+moved).to_u64()%length
+    }
     let best = BeatNote { pad,step: 0 }
     let distance = length
     let delta: i64 = 0
@@ -70,7 +78,7 @@ pub fn capture_note(pat: Pattern,pad: u64,at: u64,strength: u64) -> BeatNote {
         let d = std.num.max(phase,t)-std.num.min(phase,t)
         if d < distance { distance = d; best = n; delta = phase.to_i64()-t.to_i64() }
     }
-    let amount = (100.0-strength.to_f64())/100.0
+    let amount = if grid > 1 { 1.0 } else { (100.0-strength.to_f64())/100.0 }
     best.shift = std.f64.round(delta.to_f64()*amount).to_i64()
     // A take just ahead of the next downbeat still belongs at the end
     // of this cycle unless quantization moved it all the way to step one.
@@ -106,13 +114,20 @@ priv fn trigger_pad(mut e: Editor,i: u64) needs { Device, std.sys.Clock } {
     if e.beat.recording && e.beat.playing && e.beat.playback.length > 0 {
         let before = e.p.clone()
         let at = ticks((now+e.beat.phase_offset)%e.beat.playback.length,e.p.bpm,48000)
-        let n = capture_note(e.p.patterns[e.beat.pattern],i,at,e.beat.quantize)
-        put_note(mut e.p.patterns[e.beat.pattern],n)
-        held.step = n.step
-        held.pattern = e.p.patterns[e.beat.pattern].id
-        e.beat.step = n.step
-        e.beat.page = n.step/16
-        commit_beat(mut e,before,true)
+        let grid = if e.beat.phrases { 1 } else { e.beat.seq.grid }
+        let n = capture_note(e.p.patterns[e.beat.pattern],i,at,e.beat.quantize,grid)
+        let replace = !e.beat.phrases && e.beat.seq.replace
+        if replace && step_conflict_held(e,n) {
+            e.status = "Release the held recording before replacing it"
+        } else {
+            put_step(mut e.p,e.beat.pattern,n,replace)
+            held.step = n.step
+            held.pattern = e.p.patterns[e.beat.pattern].id
+            e.beat.step = n.step
+            point_step(mut e,n.step)
+            if !e.beat.phrases { reveal_step(mut e) }
+            commit_beat(mut e,before,true)
+        }
     }
     e.beat.held.push(held)
     e.pump_kit()

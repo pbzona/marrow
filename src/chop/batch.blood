@@ -105,10 +105,10 @@ priv fn keep_batch(mut e: Editor,create: bool) -> str needs { Desktop, Device, M
         let interval = e.chop.division
         e.beat.selected = 0
         e.beat.pattern = e.p.patterns.len()-1
-        e.beat.page = 0
         chop_to_kit(mut e)
-        e.beat.phrases = true
-        e.status = kit_help(true)
+        e.beat.phrases = false
+        e.beat.seq = StepState { owner: e.p.patterns[e.beat.pattern].id,grid: if interval >= 480 { interval/240 } else { 1 } }
+        e.status = kit_help(false)
         e.beat.phrase = PhraseState { grid: if interval >= 480 { interval/240 } else { 4 } }
         e.notice("Created pattern from $n slices")
         return ""

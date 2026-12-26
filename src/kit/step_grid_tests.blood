@@ -1,0 +1,89 @@
+namespace marrow
+
+test "Steps changes resolution without changing finer notes, playback or the project" {
+    provide { std.sys.Host,Desktop,Device,Media,Discovery } {
+        let e = step_view_fixture(256,1)
+        e.beat.active = true
+        e.p.patterns[0].notes = [BeatNote { pad: 1,step: 17,gate: 1835,shift: -12,offset: 36 }]
+        let original = std.json.encode(e.p)
+        e.beat.playing = true
+        e.beat.backing = true
+        e.beat.position = 12345
+        for grid in [1u64,2,4,8,16,32] {
+            kit_action(mut e,"stepGrid",grid)
+            assert step_span(e) == 256 && step_start(e) == 0
+            for i in 0..256 { assert step_at(e,step_x(e,i)) == i/grid*grid }
+            assert !e.dirty && std.json.encode(e.p) == original
+            assert e.beat.playing && e.beat.backing && e.beat.position == 12345
+        }
+        assert !e.history.undo(mut e.p)
+    }
+}
+
+test "Steps pan, pinch, command scroll and overview share absolute pattern coordinates" {
+    provide { std.sys.Host,Desktop,Device,Media,Discovery } {
+        let e = step_view_fixture(512,16)
+        e.beat.active = true
+        e.hits = step_targets(e)
+        hit(mut e.hits,14.0,86.0,320.0,21.0,"stepMap",0)
+        let center = grid_left(e.w)+step_area(e)/2.0
+        assert event(mut e,"scroll\t$center\t150\t2\t0\t120")
+        assert step_span(e) == 256 && step_at(e,center) == 256
+        assert event(mut e,"scroll\t$center\t150\t1\t0\t-100")
+        assert step_start(e) > 128 && step_span(e) == 256
+        assert event(mut e,"pinch\t$center\t150\t0\t1") && step_span(e) == 128
+        assert event(mut e,"down\t16\t92\t0") && step_start(e) == 0
+        assert event(mut e,"drag\t420\t92\t0") && step_start(e) == 384
+        assert event(mut e,"up\t420\t92\t0") && e.navigator.action == ""
+        assert step_at(e,1099.0) == 496 && e.beat.view.zoom == 1.0
+        step_view(mut e,3)
+        assert step_span(e) == 512 && step_start(e) == 0 && !e.dirty
+    }
+}
+
+test "bar recording quantizes across boundaries but partial strength keeps the performed offset" {
+    let pat = Pattern { id: 1,steps: 128,swing: 75.0 }
+    assert capture_note(pat,0,3000,100,16).step == 16
+    assert note_tick(pat,capture_note(pat,0,3000,50,16)) == 3420
+    assert note_tick(pat,capture_note(pat,0,3000,0,16)) == 3000
+    assert capture_note(pat,0,30710,100,32).step == 0
+    assert note_tick(pat,capture_note(pat,0,30710,50,32)) == 30715
+}
+
+test "Step entry routes physical keys in order and keeps an independent backing playhead" {
+    provide { std.sys.Host,Desktop,Device,Media,Discovery } {
+        let e = kit_file_fixture()
+        e.w = 1100.0
+        e.h = 680.0
+        e.beat.active = true
+        e.p.patterns[0].steps = 128
+        for i in 0..4 {
+            e.p.kit.pads[i] = Pad { asset: e.p.assets[0].id,end: 1000,sync: 2,duration: 3840,choke: 1 }
+        }
+        seed_kit(mut e)
+        e.beat.position = 7200
+        e.beat.backing = true
+        kit_action(mut e,"stepGrid",16)
+        kit_action(mut e,"stepEntry",0)
+        for key in ["z","x","z","c","z","x","z","v"] { assert event(mut e,"key\t$key\t0") }
+        let expected: Vec<u64> = [0,1,0,2,0,1,0,3]
+        assert e.beat.seq.at == 128 && e.p.patterns[0].notes.len() == 8
+        for i in 0..8 {
+            assert e.p.patterns[0].notes[i].pad == expected[i] && e.p.patterns[0].notes[i].step == i*16
+        }
+        assert initial_grid(e.p,e.p.patterns[0]) == 16
+        kit_action(mut e,"steps",256)
+        assert e.beat.seq.at == 128 && e.beat.seq.entry && step_span(e) == 256
+        assert event(mut e,"key\tz\t0") && e.p.patterns[0].notes[8].step == 128
+        assert event(mut e,"key\tdelete\t0") && e.p.patterns[0].notes.len() == 8
+        e.hits = step_targets(e)
+        let x = step_x(e,64)+1.0
+        assert event(mut e,"down\t$x\t90\t0") && e.beat.seq.at == 64
+        assert e.beat.backing && e.beat.position == 7200 && e.beat.seq.trail.is_empty()
+        assert event(mut e,"key\tleft\t0") && e.beat.seq.at == 48
+        assert event(mut e,"key\tright\t0") && e.beat.seq.at == 64
+        kit_action(mut e,"stepReplace",0)
+        assert event(mut e,"key\tx\t0") && e.p.patterns[0].note_index(0,64) == 8
+        assert event(mut e,"key\tdelete\t0") && e.p.patterns[0].note_index(0,64) == 4
+    }
+}

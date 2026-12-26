@@ -7,10 +7,10 @@ pub struct BeatSession {
     pub editing_sample: bool = false
     pub chop_asset: u64 = 0, pub chop_focus: u64 = 0, pub chop_cue: u64 = 0
     pub active: bool = false, pub playing: bool = false, pub recording: bool = false
-    pub pattern: u64 = 0, pub selected: u64 = 0, pub pad: u64 = 0, pub page: u64 = 0, pub step: u64 = MAX_STEPS
+    pub pattern: u64 = 0, pub selected: u64 = 0, pub pad: u64 = 0, pub seq: StepState = StepState {}, pub step: u64 = MAX_STEPS
     pub sync_dirty: bool = false
     pub backing: bool = false, priv accompaniment: Plan = Plan {}
-    pub phrases: bool = false, pub view_chosen: bool = false, pub phrase: PhraseState = PhraseState {}
+    pub phrases: bool = false, pub phrase: PhraseState = PhraseState {}
     pub click: bool = false, pub clock: Chop = Chop {}
     pub quantize: u64 = 100, pub view: Viewport = Viewport {}
     pub position: u64 = 0, pub cursor: u64 = 0, pub phase_offset: u64 = 0
@@ -79,12 +79,12 @@ priv fn seed_kit(mut e: Editor) {
     e.beat.empty_kit = e.p.kit.pads.is_empty()
     e.p.ensure_kit()
     e.beat.pattern = std.num.min(e.beat.pattern,e.p.patterns.len()-1)
-    e.beat.page = std.num.min(e.beat.page,e.p.patterns[e.beat.pattern].steps/16-1)
+    sync_steps(mut e)
 }
 
 priv fn kit_help(phrases: bool) -> str {
     if phrases { "Click ruler to seek • Shift-click to group • Option-drag to copy • ⌘E split" }
-    else { "Drag sideways for cutoff   ·   ⌥ fine   ·   Drag vertically for velocity   ·   ⇧ drag for timing" }
+    else { "Click to toggle • Drag sideways for cutoff, vertically for velocity • Shift-drag timing" }
 }
 
 pub fn enter_kit(mut e: Editor) needs { Device, Media } {
@@ -101,10 +101,6 @@ pub fn enter_kit(mut e: Editor) needs { Device, Media } {
     e.beat.active = true
     e.beat.view = Viewport {}
     phrase_clear(mut e)
-    if !e.beat.view_chosen {
-        let pat = e.p.patterns[e.beat.pattern]
-        e.beat.phrases = pat.steps > 64 || (pat.notes.any { n => n.offset != 0 || e.p.kit.pads[n.pad].sync != 0 })
-    }
     e.status = if e.device { kit_help(e.beat.phrases) } else { "No audio device • editing and export still available" }
     e.hits.clear()
     stop_kit(mut e)
@@ -149,7 +145,7 @@ priv fn seek_kit(mut e: Editor,step: u64) needs { Device } {
     if length == 0 { return }
     let at = frame(step*240,e.p.bpm,48000)%length
     e.beat.position = at
-    e.beat.page = step/16
+    if !e.beat.seq.entry { point_step(mut e,step) }
     if e.beat.playing {
         let now = Device.recue()
         e.beat.phase_offset = (at+length-now%length)%length
@@ -163,6 +159,8 @@ priv fn leave_kit(mut e: Editor) needs { Device, Media } {
     stop_kit(mut e)
     unseed(mut e)
     e.beat.active = false
+    e.beat.seq.entry = false
+    e.beat.seq.trail.clear()
     e.beat.editing_sample = false
     e.beat.playback = Plan {}
     e.beat.accompaniment = Plan {}

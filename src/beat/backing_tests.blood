@@ -99,7 +99,7 @@ test "seeking a phrase cues the backing and keeps the selected block anchor when
         kit_action(mut e,"steps",512)
         assert e.beat.accompaniment.left == 24000
         seek_kit(mut e,496)
-        assert e.beat.position == 31*96000 && e.beat.page == 31
+        assert e.beat.position == 31*96000 && e.beat.seq.at == 496
         assert event(mut e,"key\tspace\t0") && e.beat.playing && e.beat.position == 31*96000
         seek_kit(mut e,0)
         let out = Vec.filled<f32>(2,0.0)

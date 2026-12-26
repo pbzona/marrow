@@ -1,0 +1,163 @@
+namespace marrow
+
+priv fn entry_fixture() -> Editor {
+    let e = kit_file_fixture()
+    e.beat.active = true
+    e.beat.seq = StepState { entry: true,grid: 4,owner: e.p.patterns[0].id }
+    e.p.kit.pads[1] = e.p.kit.pads[0].clone()
+    e.p.kit.pads[2] = e.p.kit.pads[0].clone()
+    e.p.kit.pads[3] = e.p.kit.pads[0].clone()
+    e.p.kit.pads[3].choke = 3
+    e.p.patterns[0].notes = [BeatNote { pad: 1,step: 0,velocity: 42,gate: 480,shift: 9,offset: 100 },
+        BeatNote { pad: 1,step: 1 },BeatNote { pad: 3,step: 0 },BeatNote { pad: 2,step: 0,shift: -6 }]
+    e
+}
+
+test "Step Layer preserves all pads; Replace removes only siblings sharing the exact step and choke" {
+    let e = entry_fixture()
+    let p = e.p.clone()
+    put_step(mut p,0,BeatNote { pad: 0,step: 0 },false)
+    assert p.patterns[0].notes.len() == 5
+    put_step(mut p,0,BeatNote { pad: 0,step: 0,velocity: 37 },true)
+    assert p.patterns[0].notes.len() == 3 && p.valid()
+    assert p.patterns[0].notes[0].step == 1 && p.patterns[0].notes[1].pad == 3
+    assert p.patterns[0].notes[2].pad == 0 && p.patterns[0].notes[2].velocity == 37
+    p.kit.pads[0].choke = 0
+    p.kit.pads[1].choke = 0
+    put_step(mut p,0,BeatNote { pad: 1,step: 0 },true)
+    assert p.patterns[0].notes.len() == 4 && p.valid()
+}
+
+test "Step entry works offline, restores replaced notes in order and records one undo per change" {
+    provide { Device,std.sys.Clock.Fixed } {
+        let e = entry_fixture()
+        e.beat.seq.replace = true
+        let before = std.json.encode(e.p)
+        step_pad(mut e,0)
+        assert e.beat.seq.at == 4 && e.beat.step == 0 && e.beat.seq.trail.len() == 1
+        assert e.p.patterns[0].notes.len() == 3 && e.p.valid()
+        let typed = std.json.encode(e.p)
+        assert step_key(mut e,".") && e.beat.seq.at == 8
+        step_pad(mut e,1)
+        assert e.beat.seq.at == 12 && e.p.patterns[0].notes[3].step == 8
+        assert step_key(mut e,"delete") && e.beat.seq.at == 8 && std.json.encode(e.p) == typed
+        assert step_key(mut e,"delete") && e.beat.seq.at == 4 && std.json.encode(e.p) == typed
+        assert step_key(mut e,"delete") && e.beat.seq.at == 0 && std.json.encode(e.p) == before
+        assert e.history.undo(mut e.p) && std.json.encode(e.p) == typed
+        assert e.history.undo(mut e.p) && e.p.patterns[0].notes.len() == 4
+        assert e.history.undo(mut e.p) && std.json.encode(e.p) == typed
+        assert e.history.undo(mut e.p) && std.json.encode(e.p) == before
+        assert !e.history.undo(mut e.p)
+    }
+}
+
+test "Step entry with pending audio advances to pattern end and never wraps or erases on cursor movement" {
+    provide { Device,std.sys.Clock.Fixed } {
+        let e = entry_fixture()
+        e.device = true
+        e.p.kit.pads[0].sync = 1
+        e.p.kit.pads[0].duration = 960
+        e.beat.seq.at = 12
+        step_pad(mut e,4)
+        assert e.beat.seq.at == 12 && e.beat.seq.trail.is_empty()
+        step_pad(mut e,0)
+        assert e.beat.seq.at == 16 && e.p.patterns[0].notes[4].step == 12
+        let after = std.json.encode(e.p)
+        step_pad(mut e,1)
+        assert step_key(mut e,".") && e.beat.seq.at == 16 && e.beat.seq.trail.len() == 1
+        assert !step_key(mut e,"space") && e.beat.seq.at == 16
+        assert step_key(mut e,"left") && e.beat.seq.at == 12 && e.beat.seq.trail.is_empty()
+        assert step_key(mut e,"right") && step_key(mut e,"delete")
+        assert e.beat.seq.at == 12 && std.json.encode(e.p) == after
+        e.beat.seq.at = 0
+        e.beat.seq.grid = 32
+        assert step_key(mut e,"left") && e.beat.seq.at == 0
+        assert step_key(mut e,".") && e.beat.seq.at == 16
+        assert step_key(mut e,"delete") && e.beat.seq.at == 0 && std.json.encode(e.p) == after
+    }
+}
+
+test "Step Backspace never undoes a subsequent note edit, cursor jump or pattern switch" {
+    provide { Device,std.sys.Clock.Fixed } {
+        for mode in 0..4 {
+            let e = entry_fixture()
+            e.beat.seq.replace = true
+            step_pad(mut e,0)
+            match mode {
+                0 => e.p.patterns[0].notes[2].velocity = 78,
+                1 => e.beat.seq.at = 8,
+                2 => e.beat.pattern = duplicate_pattern(mut e.p,0),
+                _ => put_step(mut e.p,0,BeatNote { pad: 1,step: 0 },false)
+            }
+            let after = std.json.encode(e.p)
+            assert step_key(mut e,"delete") && e.beat.seq.trail.is_empty()
+            assert std.json.encode(e.p) == after
+        }
+    }
+}
+
+test "Step keyboard dispatch writes at the cursor, space leaves it alone, rests unwind through the final step" {
+    provide { std.sys.Host,Desktop,Device,Media,Discovery } {
+        let e = entry_fixture()
+        e.device = true
+        e.w = 1320.0
+        e.h = 850.0
+        e.p.patterns[0].steps = MAX_STEPS
+        e.beat.seq.at = MAX_STEPS-8
+        e.beat.seq.span = 16
+        let before = std.json.encode(e.p)
+        assert event(mut e,"key\tz\t0") && e.beat.seq.at == MAX_STEPS-4
+        assert e.p.patterns[0].notes[4].step == MAX_STEPS-8 && e.beat.seq.start > 0
+        assert event(mut e,"key\tspace\t0") && event(mut e,"key\tspace\t0")
+        assert e.beat.seq.at == MAX_STEPS-4 && e.beat.seq.trail.len() == 1
+        assert event(mut e,"key\t.\t0") && e.beat.seq.at == MAX_STEPS
+        assert event(mut e,"key\tdelete\t0") && e.beat.seq.at == MAX_STEPS-4
+        assert event(mut e,"key\tdelete\t0") && e.beat.seq.at == MAX_STEPS-8
+        assert std.json.encode(e.p) == before
+        Device.reset(0)
+    }
+}
+
+test "Step insertion at the arrangement limit rolls back without advancing or recording history" {
+    provide { Device,std.sys.Clock.Fixed } {
+        let e = entry_fixture()
+        for i in 0..128 {
+            e.p.blocks.push(BeatBlock { id: e.p.next,pattern: e.p.patterns[0].id,track: 1,tick: 0,repeats: 128 })
+            e.p.next += 1
+        }
+        assert e.p.valid()
+        let before = std.json.encode(e.p)
+        assert step_key(mut e,".") && e.beat.seq.at == 4
+        step_pad(mut e,0)
+        assert std.json.encode(e.p) == before && !e.history.undo(mut e.p)
+        assert e.beat.seq.at == 4 && e.beat.seq.trail.is_empty() && !e.dirty
+    }
+}
+
+test "Step entry guards held takes but ordinary pad auditions do not record a second hit" {
+    provide { Device,std.sys.Clock.Fixed } {
+        let e = entry_fixture()
+        e.beat.held = [HeldPad { pad: 1,start: 0,step: 0,pattern: e.p.patterns[0].id }]
+        let n = BeatNote { pad: 0,step: 0 }
+        assert !step_conflict_held(e,n)
+        e.beat.seq.replace = true
+        assert step_conflict_held(e,n)
+        assert !step_conflict_held(e,BeatNote { pad: 0,step: 1 })
+        assert !step_conflict_held(e,BeatNote { pad: 3,step: 0 })
+        step_pad(mut e,0)
+        assert !e.dirty && e.beat.seq.at == 0 && e.beat.held.len() == 1
+        e.beat.held.clear()
+        e.device = true
+        e.pool.bank = [Sample { key: e.p.assets[0].hash.clone(),data: Vec.filled<f32>(2000,0.25) }]
+        e.beat.playing = true
+        e.beat.recording = true
+        Device.reset(0)
+        refresh_beat(mut e,false)
+        e.beat.seq.at = 8
+        step_pad(mut e,0)
+        assert e.beat.live.len() == 1 && e.beat.held[0].step == MAX_STEPS
+        assert e.p.patterns[0].notes.len() == 5 && e.p.patterns[0].notes[4].step == 8
+        assert e.beat.seq.at == 12 && e.history.undo(mut e.p) && !e.history.undo(mut e.p)
+        Device.reset(0)
+    }
+}

@@ -1,0 +1,137 @@
+namespace marrow
+
+// Only one column can change per keystroke. Preserve the original document
+// order as well as the full note data (including timing, gates and offsets).
+@derive(Copy,std.Json)
+priv struct StepCell { index: u64, note: BeatNote }
+
+pub struct StepEntry {
+    priv pattern: u64, priv steps: u64, priv at: u64, priv grid: u64
+    priv before: Vec<StepCell> = [], priv after: str = ""
+}
+
+priv fn step_column(pat: Pattern,at: u64) -> Vec<StepCell> {
+    let cells: Vec<StepCell> = []
+    for i in 0..pat.notes.len() {
+        if pat.notes[i].step == at { cells.push(StepCell { index: i,note: pat.notes[i] }) }
+    }
+    move cells
+}
+
+priv fn step_replaces(kit: Kit,pad: u64,other: u64) -> bool {
+    let group = kit.pads[pad].choke
+    group != 0 && other != pad && kit.pads[other].choke == group
+}
+
+// Replace is exact-step, not a sweep across the visible grid subdivision.
+priv fn remove_choked(mut pat: Pattern,kit: Kit,n: BeatNote) {
+    pat.notes.retain { old => old.step != n.step || !step_replaces(kit,n.pad,old.pad) }
+}
+
+pub fn put_step(mut p: Project,index: u64,n: BeatNote,replace: bool) {
+    if index >= p.patterns.len() || n.pad >= p.kit.pads.len() || n.step >= p.patterns[index].steps { return }
+    if replace && p.kit.pads[n.pad].choke != 0 {
+        remove_choked(mut p.patterns[index],p.kit,n)
+    }
+    put_note(mut p.patterns[index],n)
+}
+
+// A pending recorded Hold will write its gate to this cell on key-up. An
+// ordinary audition has no step, so it must not block subsequent entries.
+pub fn step_conflict_held(e: Editor,n: BeatNote) -> bool {
+    let pattern = e.p.patterns[e.beat.pattern].id
+    for h in e.beat.held {
+        if h.pattern != pattern || h.step != n.step || h.step >= MAX_STEPS { continue }
+        if h.pad == n.pad || (e.beat.seq.replace && step_replaces(e.p.kit,n.pad,h.pad)) { return true }
+    }
+    false
+}
+
+priv fn advance_entry(mut e: Editor,move entry: StepEntry) {
+    e.beat.seq.at = std.num.min(entry.steps,entry.at+entry.grid)
+    e.beat.seq.trail.push(move entry)
+}
+
+pub fn step_pad(mut e: Editor,i: u64) needs { Device,std.sys.Clock } {
+    let index = e.beat.pattern
+    if i >= e.p.kit.pads.len() || index >= e.p.patterns.len() || e.beat.before.is_some() { return }
+    let at = e.beat.seq.at
+    let n = BeatNote { pad: i,step: at }
+    // trigger_pad retires previous live voices on this pad. Don't displace a
+    // held take even if its original cell is elsewhere in the pattern.
+    if (e.beat.held.any { h => h.pad == i && h.step < MAX_STEPS }) || step_conflict_held(e,n) {
+        e.status = "Release the held recording first"
+        return
+    }
+    let recording = e.beat.recording
+    e.beat.recording = false
+    trigger_pad(mut e,i)
+    e.beat.recording = recording
+    if e.p.kit.pads[i].asset == 0 { return }
+    let pat = e.p.patterns[index]
+    if at >= pat.steps { e.status = "End of pattern • move left to enter more notes"; return }
+    let entry = StepEntry { pattern: pat.id,steps: pat.steps,at,grid: e.beat.seq.grid,before: step_column(pat,at) }
+    let before = e.p.clone()
+    put_step(mut e.p,index,n,e.beat.seq.replace)
+    if !e.p.valid() {
+        e.p = move before
+        e.beat.seq.trail.clear()
+        e.status = "Step exceeds project limits"
+        return
+    }
+    entry.after = std.json.encode(step_column(e.p.patterns[index],at))
+    e.beat.step = at
+    commit_beat(mut e,before,false,true)
+    advance_entry(mut e,move entry)
+}
+
+// Backspace is a local inverse, not project Undo. Never remove anything if
+// the column no longer matches what this entry actually wrote.
+priv fn backspace_step(mut e: Editor) needs { Device,std.sys.Clock } {
+    let index = e.beat.pattern
+    let pat = e.p.patterns[index]
+    let .Some(entry) = e.beat.seq.trail.try_pop() else {
+        e.beat.seq.at -= std.num.min(e.beat.seq.at,e.beat.seq.grid)
+        return
+    }
+    if pat.id != entry.pattern || pat.steps != entry.steps || entry.grid != e.beat.seq.grid ||
+        e.beat.seq.at != std.num.min(entry.steps,entry.at+entry.grid) {
+        e.beat.seq.trail.clear()
+        return
+    }
+    if entry.after == "" { e.beat.seq.at = entry.at; return }
+    if (e.beat.held.any { h => h.pattern == pat.id && h.step == entry.at }) ||
+        std.json.encode(step_column(pat,entry.at)) != entry.after {
+        e.beat.seq.trail.clear()
+        e.status = "Step changed or held • nothing removed"
+        return
+    }
+    let notes = pat.notes.clone()
+    notes.retain { n => n.step != entry.at }
+    for cell in entry.before {
+        if (try notes.insert(cell.index,cell.note)).is_err() { e.beat.seq.trail.clear(); return }
+    }
+    let before = e.p.clone()
+    e.p.patterns[index].notes = move notes
+    if e.p.valid() { e.beat.seq.at = entry.at } else { e.beat.seq.trail.clear() }
+    commit_beat(mut e,before,false,true)
+}
+
+pub fn step_key(mut e: Editor,key: str) -> bool needs { Device,std.sys.Clock } {
+    if key != "left" && key != "right" && key != "delete" && key != "." { return false }
+    if e.beat.pattern >= e.p.patterns.len() || e.beat.before.is_some() { return true }
+    let pat = e.p.patterns[e.beat.pattern]
+    let at = std.num.min(e.beat.seq.at,pat.steps)
+    let grid = e.beat.seq.grid
+    e.beat.step = MAX_STEPS
+    if key == "delete" { backspace_step(mut e); return true }
+    if key == "." {
+        if at < pat.steps {
+            advance_entry(mut e,StepEntry { pattern: pat.id,steps: pat.steps,at,grid })
+        }
+        return true
+    }
+    e.beat.seq.trail.clear()
+    e.beat.seq.at = if key == "left" { at-std.num.min(at,grid) } else { std.num.min(pat.steps,at+grid) }
+    true
+}

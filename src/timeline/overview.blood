@@ -63,7 +63,7 @@ priv fn overview_event(mut e: Editor,parts: Vec<str>) -> bool {
     let x = std.num.parse_f64(parts[1]) ?? 0.0
     let y = std.num.parse_f64(parts[2]) ?? 0.0
     for h in e.hits {
-        if h.action != "overview" || x < h.x || x >= h.x+h.w || y < h.y || y >= h.y+h.h { continue }
+        if (h.action != "overview" && h.action != "stepMap") || x < h.x || x >= h.x+h.w || y < h.y || y >= h.y+h.h { continue }
         e.navigator = h.clone()
         let at = (x-h.x)/h.w
         move_overview(mut e,at,true)
@@ -73,6 +73,7 @@ priv fn overview_event(mut e: Editor,parts: Vec<str>) -> bool {
 }
 
 priv fn move_overview(mut e: Editor,at: f64,focus: bool) {
+    if e.navigator.action == "stepMap" { step_jump(mut e,at,focus); return }
     if e.navigator.id == 0 { jump_wave(mut e,at,focus); return }
     let fit = e.fit_zoom()
     if focus && e.zoom <= fit { e.zoom = std.num.min(768.0,fit*8.0) }

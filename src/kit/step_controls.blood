@@ -1,0 +1,61 @@
+namespace marrow
+
+priv fn entering_steps(e: Editor) -> bool {
+    e.beat.seq.entry && !e.beat.phrases && !e.beat.editing_sample && !e.beat.recording
+}
+
+priv fn point_step(mut e: Editor,step: u64) {
+    let grid = e.beat.seq.grid
+    let end = e.p.patterns[e.beat.pattern].steps
+    e.beat.seq.at = if step >= end { end } else { step-step%grid }
+    e.beat.seq.trail.clear()
+}
+
+priv fn play_or_enter(mut e: Editor,i: u64) needs { Device,std.sys.Clock } {
+    if entering_steps(e) {
+        step_pad(mut e,i)
+        reveal_step(mut e)
+    } else { trigger_pad(mut e,i) }
+}
+
+priv fn step_control(mut e: Editor,cmd: str,id: u64) -> bool needs { Device,std.sys.Clock } {
+    match cmd {
+        "stepViewport" | "stepMap" => (),
+        "stepView" => step_view(mut e,id),
+        "stepGrid" => {
+            if !step_interval(id) { return true }
+            let at = e.beat.seq.at
+            e.beat.seq.pan_remainder = 0.0
+            e.beat.seq.grid = id
+            point_step(mut e,at)
+            // A coarse step may be wider than the old zoomed window.
+            let span = step_span(e)
+            let start = step_start(e)
+            e.beat.seq.start = start
+            e.beat.seq.span = if span == e.p.patterns[e.beat.pattern].steps { 0 } else { span }
+            if e.beat.seq.entry { reveal_step(mut e) }
+        },
+        "stepEntry" => {
+            if e.beat.recording { e.status = "Stop recording before using Step entry"; return true }
+            e.beat.seq.entry = !e.beat.seq.entry
+            e.beat.seq.trail.clear()
+            if e.beat.seq.entry {
+                if e.beat.seq.at >= e.p.patterns[e.beat.pattern].steps { point_step(mut e,0) }
+                reveal_step(mut e)
+                e.status = "Tap pads to write • . rest • ← → move • Backspace undo entry • Click ruler to set cursor"
+            } else { e.status = kit_help(false) }
+        },
+        "stepRest" => {
+            if entering_steps(e) { let _ = step_key(mut e,"."); reveal_step(mut e) }
+            else { e.status = "Turn on Step entry to insert rests" }
+        },
+        "stepReplace" => {
+            e.beat.seq.replace = !e.beat.seq.replace
+            e.beat.seq.trail.clear()
+            e.status = if e.beat.seq.replace { "Replace • new hits replace others at the same step in the same nonzero choke group" }
+                else { "Layer • new hits leave other rows unchanged" }
+        },
+        _ => return false
+    }
+    true
+}

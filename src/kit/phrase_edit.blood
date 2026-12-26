@@ -21,7 +21,6 @@ pub fn phrase_length(e: Editor,n: BeatNote) -> u64 {
 priv fn phrase_focus(mut e: Editor,id: u64) {
     select_pad(mut e,id/MAX_STEPS)
     e.beat.step = id%MAX_STEPS
-    e.beat.page = e.beat.step/16
 }
 
 pub fn phrase_clear(mut e: Editor) {

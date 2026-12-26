@@ -1,0 +1,118 @@
+namespace marrow
+
+// All positions are absolute sixteenths. The editing grid only groups them;
+// changing it must never rewrite a note, its timing offset or its gate.
+pub struct StepState {
+    pub grid: u64 = 1, pub at: u64 = 0, pub start: u64 = 0, pub span: u64 = 0
+    pub entry: bool = false, pub replace: bool = false
+    pub trail: Vec<StepEntry> = []
+    pub owner: u64 = 0, pub pan_remainder: f64 = 0.0
+}
+
+priv fn step_interval(grid: u64) -> bool {
+    grid == 1 || grid == 2 || grid == 4 || grid == 8 || grid == 16 || grid == 32
+}
+
+// Reopening a pattern made from bar chops should not require a trip through
+// Phrases. Mixed subdivisions fall back to the finest one they actually use.
+priv fn initial_grid(p: Project,pat: Pattern) -> u64 {
+    let grid: u64 = 32
+    let found = false
+    for n in pat.notes {
+        let pad = p.kit.pads[n.pad]
+        if pad.sync == 0 { return 1 }
+        found = true
+        while grid > 1 && (n.step%grid != 0 || pad.duration%(grid*240) != 0) { grid /= 2 }
+    }
+    if found { grid } else { 1 }
+}
+
+priv fn sync_steps(mut e: Editor) {
+    let pat = e.p.patterns[e.beat.pattern]
+    if e.beat.seq.owner != pat.id {
+        e.beat.seq = StepState { owner: pat.id,grid: initial_grid(e.p,pat) }
+    }
+    e.beat.seq.at = std.num.min(e.beat.seq.at,pat.steps)
+    e.beat.seq.trail.clear()
+}
+
+priv fn step_span(e: Editor) -> u64 {
+    let total = e.p.patterns[e.beat.pattern].steps
+    let span = e.beat.seq.span
+    let grid = e.beat.seq.grid
+    if span == 0 { total } else { std.num.min(total,std.num.max(grid,span/grid*grid)) }
+}
+
+priv fn step_start(e: Editor) -> u64 {
+    let grid = e.beat.seq.grid
+    std.num.min(e.p.patterns[e.beat.pattern].steps-step_span(e),e.beat.seq.start/grid*grid)
+}
+
+priv fn step_area(e: Editor) -> f64 { std.num.max(1.0,e.w-14.0-grid_left(e.w)) }
+
+priv fn step_x(e: Editor,step: u64) -> f64 {
+    grid_left(e.w)+(step.to_f64()-step_start(e).to_f64())*step_area(e)/step_span(e).to_f64()
+}
+
+priv fn step_at(e: Editor,x: f64) -> u64 {
+    let grid = e.beat.seq.grid
+    let span = step_span(e)
+    let pos = std.num.clamp((x-grid_left(e.w))/step_area(e),0.0,1.0)*span.to_f64()
+    step_start(e)+std.num.min(span-1,(pos+0.00000001).to_u64())/grid*grid
+}
+
+priv fn step_pan(mut e: Editor,from: f64) {
+    let grid = e.beat.seq.grid
+    e.beat.seq.pan_remainder = 0.0
+    let max = e.p.patterns[e.beat.pattern].steps-step_span(e)
+    e.beat.seq.start = std.f64.round(std.num.clamp(from,0.0,max.to_f64())/grid.to_f64()).to_u64()*grid
+}
+
+priv fn reveal_step(mut e: Editor) {
+    let start = step_start(e)
+    let span = step_span(e)
+    let at = std.num.min(e.beat.seq.at,e.p.patterns[e.beat.pattern].steps-1)
+    if at < start || at >= start+span { step_pan(mut e,at.to_f64()-span.to_f64()*0.5) }
+}
+
+priv fn step_jump(mut e: Editor,fraction: f64,focus: bool) {
+    let total = e.p.patterns[e.beat.pattern].steps
+    if focus && step_span(e) == total {
+        e.beat.seq.span = std.num.min(total,std.num.min(total/2,e.beat.seq.grid*16))
+    }
+    step_pan(mut e,fraction*total.to_f64()-step_span(e).to_f64()*0.5)
+}
+
+priv fn step_scroll(mut e: Editor,x: f64,scale: f64,dx: f64) {
+    let old = step_span(e)
+    let start = step_start(e)
+    let grid = e.beat.seq.grid
+    let total = e.p.patterns[e.beat.pattern].steps
+    let anchor = std.num.clamp((x-grid_left(e.w))/step_area(e),0.0,1.0)
+    let units = std.f64.round(old.to_f64()/grid.to_f64()/std.num.clamp(scale,0.125,8.0)).to_u64()
+    if units*grid == old && scale > 1.0 && units > 1 { units -= 1 }
+    if units*grid == old && scale < 1.0 { units += 1 }
+    let span = std.num.min(total,std.num.max<u64>(1,units)*grid)
+    e.beat.seq.span = if span == total { 0 } else { span }
+    // Trackpads can deliver many 1-point deltas. Retain the fraction rather
+    // than jumping an entire bar on every event or ignoring small motions.
+    let shift = if dx == 0.0 { 0.0 } else { e.beat.seq.pan_remainder-dx*span.to_f64()/step_area(e) }
+    let from = std.num.clamp(start.to_f64()+anchor*(old.to_f64()-span.to_f64())+shift,0.0,(total-span).to_f64())
+    step_pan(mut e,from)
+    if dx != 0.0 { e.beat.seq.pan_remainder = from-e.beat.seq.start.to_f64() }
+}
+
+priv fn step_view(mut e: Editor,id: u64) {
+    let width = step_area(e)
+    let center = grid_left(e.w)+width*0.5
+    let half = std.num.max(step_span(e)/2,e.beat.seq.grid).to_f64()
+    let left = step_start(e).to_f64()
+    match id {
+        1 => step_pan(mut e,left-half),
+        2 => step_scroll(mut e,center,0.5,0.0),
+        3 => { e.beat.seq.span = 0; step_pan(mut e,0.0) },
+        4 => step_scroll(mut e,center,2.0,0.0),
+        5 => step_pan(mut e,left+half),
+        _ => ()
+    }
+}

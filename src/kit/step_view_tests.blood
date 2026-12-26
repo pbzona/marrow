@@ -1,0 +1,109 @@
+namespace marrow
+
+priv fn step_view_fixture(steps: u64,grid: u64) -> Editor {
+    let e = editor()
+    e.w = 1100.0
+    e.h = 680.0
+    e.p = drum_project()
+    e.p.patterns[0].steps = steps
+    e.beat.seq.grid = grid
+    e
+}
+
+priv fn step_targets(e: Editor) -> Vec<Hit> {
+    let g = step_layout(e,e.h-std.num.clamp(e.h*0.27,184.0,320.0))
+    let hits: Vec<Hit> = []
+    step_grid_hits(g,mut hits)
+    step_note_hits(g,phrase_blocks(e),e.beat.pad,e.beat.step,mut hits)
+    move hits
+}
+
+priv fn step_target(hits: Vec<Hit>,x: f64,y: f64) -> Hit {
+    let match_hit = Hit {}
+    for h in hits {
+        if x >= h.x && x < h.x+h.w && y >= h.y && y < h.y+h.h { match_hit = h.clone() }
+    }
+    move match_hit
+}
+
+test "Step grid keeps the ruler, rows and inspector separate at minimum size" {
+    let e = step_view_fixture(16,1)
+    let g = step_layout(e,496.0)
+    let hits = step_targets(e)
+    assert hits[0].action == "stepViewport" && hits[0].y == 86.0 && hits[0].y+hits[0].h == 457.0
+    assert step_target(hits,g.left,110.99).action == "stepSeek"
+    assert step_target(hits,g.left,111.0).action == "cell"
+    assert step_target(hits,g.left-1.0,111.0).action == ""
+    assert step_target(hits,g.right,111.0).action == ""
+    assert step_target(hits,g.left,457.0).action == ""
+    assert hits.len() == 258
+    for pad in 0..16 {
+        for col in 0..16 {
+            let target = hits[2+pad*16+col]
+            assert target.id == pad*MAX_STEPS+col
+            assert step_at(e,target.x+target.w*0.5) == col
+            assert target.x == step_x(e,col) && target.y == 111.0+pad.to_f64()*g.row
+        }
+    }
+}
+
+test "Steps coarse columns retain off-grid notes with their absolute ids after panning" {
+    let e = step_view_fixture(128,8)
+    e.beat.seq.span = 32
+    e.beat.seq.start = 48
+    e.p.patterns[0].notes = [BeatNote { pad: 1,step: 53 },BeatNote { pad: 1,step: 81 }]
+    let hits = step_targets(e)
+    assert hits.len() == 2+4*16+1
+    let y = 137.0
+    let off = step_target(hits,step_x(e,53)+1.0,y)
+    assert off.action == "cell" && off.id == MAX_STEPS+53
+    assert step_target(hits,step_x(e,54)+1.0,y).id == MAX_STEPS+48
+    assert step_target(hits,step_x(e,56)+1.0,y).id == MAX_STEPS+56
+    assert step_target(hits,step_x(e,79)+1.0,y).id == MAX_STEPS+72
+}
+
+test "Steps fit uses sparse lane hits above 64 columns including final onset" {
+    let e = step_view_fixture(MAX_STEPS,1)
+    e.p.patterns[0].notes = [BeatNote { pad: 15,step: MAX_STEPS-1 }]
+    let hits = step_targets(e)
+    assert hits.len() == 19
+    let empty = step_target(hits,grid_left(e.w)+1.0,456.0)
+    assert empty.action == "stepLane" && empty.id == 15
+    let last = step_target(hits,e.w-14.5,456.0)
+    assert last.action == "cell" && last.id == MAX_STEPS*16-1
+    e.beat.seq.grid = 8
+    assert step_targets(e).len() == 2+16*64+1
+}
+
+test "two-bar resolution still has one bounded cell per lane in a one-bar pattern" {
+    let e = step_view_fixture(16,32)
+    let hits = step_targets(e)
+    assert hits.len() == 18 && hits[2].w == step_area(e)
+    assert step_target(hits,e.w-15.0,115.0).id == 0
+    let n = BeatNote { pad: 0,step: 15,shift: 220 }
+    assert gate_ticks(e,n,e.w,false) == 20 && gate_ticks(e,n,0.0,false) == 20
+}
+
+test "Steps selected grip tracks audible choke, remains draggable and disappears outside the view" {
+    let e = step_view_fixture(32,1)
+    e.p.kit.pads[0].choke = 1
+    e.p.kit.pads[1].choke = 1
+    e.p.kit.pads[1].sync = 2
+    e.p.kit.pads[1].duration = 1920
+    e.p.patterns[0].notes = [BeatNote { pad: 1,step: 4 },BeatNote { pad: 0,step: 7 }]
+    e.beat.pad = 1
+    e.beat.step = 4
+    e.beat.seq.span = 16
+    let hits = step_targets(e)
+    let cell = hits[2+16+4]
+    let grip = step_target(hits,cell.x+3.0*cell.w-5.0,cell.y+4.0)
+    assert grip.action == "gateGrip" && grip.id == MAX_STEPS+4
+    assert step_target(hits,grip.x+5.0,cell.y+cell.h*0.5).action == "cell"
+    assert gate_ticks(e,e.p.patterns[0].notes[0],grip.x+grip.w,false) == 720
+    assert gate_ticks(e,e.p.patterns[0].notes[0],grip.x+grip.w-cell.w,false) == 480
+    assert step_target(hits,cell.x+cell.w+1.0,cell.y+4.0).id == MAX_STEPS+5
+    e.beat.seq.span = 6
+    assert !(step_targets(e).any { h => h.action == "gateGrip" })
+    e.beat.seq.start = 6
+    assert (step_targets(e).any { h => h.action == "gateGrip" })
+}

@@ -64,7 +64,7 @@ test "badge drop uses the preview, moving retains grab offset, shift bypasses sn
     }
 }
 
-test "block commands target the selection and double-click reopens its pattern rather than the last Kit page" {
+test "block commands target the selection and double-click reopens its pattern rather than the last Kit pattern" {
     provide { std.sys.Host, Device, Desktop, Media, Discovery } {
         let e = beat_editor()
         e.device = true

@@ -41,7 +41,7 @@ priv fn grid_drag(mut e: Editor,x: f64,y: f64,release: bool) {
         if e.beat.gate_drag {
             let grip = e.beat.gesture
             let px = if grip.action == "gateGrip" { grip.x+grip.w+dx } else { x }
-            n.gate = gate_ticks(e.p.patterns[e.beat.pattern],n,e.beat.page,grid_left(e.w),step_width(e.w),px,e.beat.fine_gate)
+            n.gate = gate_ticks(e,n,px,e.beat.fine_gate)
         } else if e.free_drag { n.shift = std.num.clamp<i64>(n.shift+std.f64.round(dx*2.0).to_i64(),-240,n.max_shift()) }
         else { n.velocity = std.num.clamp<i64>(n.velocity.to_i64()+std.f64.round(dy).to_i64(),1,127).to_u64() }
     } else if !release || e.free_drag || e.beat.gate_drag { return }
@@ -50,7 +50,7 @@ priv fn grid_drag(mut e: Editor,x: f64,y: f64,release: bool) {
         let _ = e.p.patterns[e.beat.pattern].notes.try_remove(idx)
         return
     }
-    put_note(mut e.p.patterns[e.beat.pattern],n)
+    put_step(mut e.p,e.beat.pattern,n,e.beat.seq.replace && !e.beat.existed)
 }
 
 priv fn beat_drag(mut e: Editor,x: f64,y: f64,release: bool) needs { Device, std.sys.Clock } {
@@ -88,6 +88,7 @@ priv fn beat_key(mut e: Editor,key: str,mods: u64) needs { Device, Media, Deskto
         if key == "escape" { close_sample_editor(mut e); return }
         if key == "space" { hear_sample(mut e); return }
     }
+    if mods == 0 && entering_steps(e) && step_key(mut e,key) { reveal_step(mut e); return }
     if e.beat.phrases && !e.beat.editing_sample {
         if mods == 0 && key == "delete" { let _ = phrase_command(mut e,"delete"); return }
         if mods == 2 && key == "e" { let _ = phrase_command(mut e,"split"); return }
@@ -118,7 +119,7 @@ priv fn beat_key(mut e: Editor,key: str,mods: u64) needs { Device, Media, Deskto
         "right" => kit_action(mut e,"next",0),
         _ => if key.len() == 1 {
             let index = KIT_KEYS.find(key) ?? 16
-            if index < 16 { trigger_pad(mut e,index) }
+            if index < 16 { play_or_enter(mut e,index) }
         }
     }
 }
@@ -155,6 +156,10 @@ pub fn kit_event(mut e: Editor,parts: Vec<str>) needs { Device, Media, Desktop, 
     if parts[0] != "down" && parts[0] != "right" { return }
     let h = Hit {}
     for t in e.hits { if x >= t.x && x < t.x+t.w && y >= t.y && y < t.y+t.h { h = t.clone() } }
+    if h.action == "stepLane" {
+        h.action = "cell"
+        h.id = h.id*MAX_STEPS+step_at(e,x)
+    }
     if parts[0] == "right" {
         if h.action == "pad" || h.action == "row" { sample_editor(mut e,h.id); return }
         if h.action == "cell" { select_pad(mut e,h.id/MAX_STEPS); e.beat.step = h.id%MAX_STEPS }
@@ -169,9 +174,20 @@ pub fn kit_event(mut e: Editor,parts: Vec<str>) needs { Device, Media, Desktop, 
         }
         if phrase_down(mut e,h,x,y,mods) { return }
     }
+    if h.action == "stepSeek" {
+        let step = step_at(e,x)
+        if entering_steps(e) { point_step(mut e,step) }
+        else { seek_kit(mut e,step) }
+        return
+    }
+    if h.action == "cell" || h.action == "gateGrip" {
+        let n = BeatNote { pad: h.id/MAX_STEPS,step: h.id%MAX_STEPS }
+        if step_conflict_held(e,n) { e.status = "Release the held recording before editing it"; return }
+        point_step(mut e,n.step)
+    }
     match h.action {
         "cell" | "gateGrip" | "padIn" | "padOut" | "kitWave" => begin_beat_drag(mut e,h,x,y,mods),
-        "pad" => { e.beat.mouse = h.id; trigger_pad(mut e,h.id) },
+        "pad" => { e.beat.mouse = h.id; play_or_enter(mut e,h.id) },
         "row" => select_pad(mut e,h.id),
         "" | "navigate" => (),
         _ => kit_action(mut e,h.action,h.id)

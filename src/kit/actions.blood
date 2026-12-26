@@ -23,7 +23,13 @@ priv fn pattern_change(mut e: Editor,cmd: str,id: u64) needs { Desktop } {
     e.beat.phrase.start = 0
     e.beat.phrase.span = 0
     if e.beat.pattern != i { e.beat.selected = 0 }
-    e.beat.page = 0
+    let grid = e.beat.seq.grid
+    sync_steps(mut e)
+    if cmd == "dup" || cmd == "new" { e.beat.seq.grid = grid }
+    // Extending a full loop should keep the next entry after the last hit.
+    if cmd != "steps" { e.beat.seq.at = 0 }
+    point_step(mut e,e.beat.seq.at)
+    step_view(mut e,3)
 }
 
 // Patterns reference pad slots. Clearing sounds leaves the score, blocks,
@@ -44,18 +50,22 @@ priv fn reset_kit(mut e: Editor) needs { Device, std.sys.Clock } {
 priv fn kit_action(mut e: Editor,cmd: str,id: u64) needs { Device, Media, Desktop, std.sys.Clock, std.sys.Fs } {
     let index = e.beat.pattern
     let pad = e.beat.pad
-    if e.beat.phrases && !e.beat.editing_sample && phrase_control(mut e,cmd,id) { return }
+    if !e.beat.editing_sample {
+        if e.beat.phrases && phrase_control(mut e,cmd,id) { return }
+        if !e.beat.phrases && step_control(mut e,cmd,id) { return }
+    }
     match cmd {
         "kitView" => {
-            e.beat.view_chosen = true
             if e.beat.phrases == (id == 1) { return }
-            if e.beat.step < e.p.patterns[index].steps { e.beat.page = e.beat.step/16 }
+            e.beat.seq.entry = false
+            e.beat.seq.trail.clear()
             let step = e.beat.step
             phrase_clear(mut e)
             e.beat.phrases = id == 1
             if step < e.p.patterns[index].steps && e.p.patterns[index].note_index(pad,step) < e.p.patterns[index].notes.len() {
                 e.beat.step = step
                 if e.beat.phrases { e.beat.phrase.selected = [pad*MAX_STEPS+step] }
+                else { point_step(mut e,step); reveal_step(mut e) }
             }
             e.status = kit_help(e.beat.phrases)
             e.hits.clear()
@@ -100,12 +110,15 @@ priv fn kit_action(mut e: Editor,cmd: str,id: u64) needs { Device, Media, Deskto
                 refresh_beat(mut e,false)
                 e.beat.playing = true
             }
-            if cmd == "record" { e.beat.recording = !e.beat.recording }
+            if cmd == "record" {
+                e.beat.seq.entry = false
+                e.beat.seq.trail.clear()
+                e.beat.recording = !e.beat.recording
+            }
             e.pump_kit()
             return
         },
         "click" => { e.beat.click = !e.beat.click; e.beat.cursor = Device.recue(); return },
-        "page" => { e.beat.page = std.num.min(id,e.p.patterns[index].steps/16-1); return },
         "quantize" => { e.beat.quantize = (e.beat.quantize+25)%125; return },
         "beatWav" | "beatStems" | "beatMidi" => {
             stop_kit(mut e)

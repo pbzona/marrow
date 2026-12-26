@@ -15,7 +15,8 @@ priv fn phrase_smoke(root: str,source: str,backing: str) needs { Desktop, Device
     assert e.chop.cuts.len() == 3 && e.chop.cuts[1] == 96000
     tap(mut e,"sharedChoke",0)
     tap(mut e,"slicePattern",0)
-    assert e.beat.active && e.beat.phrases && !e.chop.active && e.p.valid()
+    assert e.beat.active && !e.beat.phrases && !e.chop.active && e.p.valid()
+    assert e.beat.seq.grid == 16 && step_span(e) == 32
     assert e.p.patterns[0].steps == 32 && e.p.patterns[0].notes.len() == 2
     assert e.p.kit.pads[1].slice_number == 2 && e.p.kit.pads[1].sync == 1
     assert e.p.kit.pads[0].choke != 0 && e.p.kit.pads[0].choke == e.p.kit.pads[1].choke
@@ -28,8 +29,22 @@ priv fn phrase_smoke(root: str,source: str,backing: str) needs { Desktop, Device
     assert e.beat.playback.voices[1].start == 115200
     tap(mut e,"backing",0)
     assert e.beat.backing && e.beat.accompaniment.voices.len() == 1
+    // Enter one bar and skip the next without running the transport. A rest
+    // skips an existing bar, and Backspace restores the displaced note.
+    tap(mut e,"stepReplace",0)
+    tap(mut e,"stepEntry",0)
+    assert event(mut e,"key\tx\t0") && event(mut e,"release\tx\t0")
+    assert e.beat.seq.at == 16 && e.p.patterns[0].note_index(1,0) < 2
+    tap(mut e,"stepRest",0)
+    assert e.beat.seq.at == 32 && !e.beat.playing
+    assert event(mut e,"key\tdelete\t0") && event(mut e,"key\tdelete\t0")
+    assert e.p.patterns[0].notes[0].pad == 0 && e.beat.seq.at == 0
+    tap(mut e,"stepEntry",0)
     tap(mut e,"play",0)
     assert e.beat.playing
+    tap(mut e,"stepSeek",0)
+    assert e.beat.position >= 115200 && e.tr.position == 0
+    tap(mut e,"kitView",1)
     tap(mut e,"phraseSeek",0)
     assert e.beat.position >= 115200 && e.tr.position == 0
     tap(mut e,"play",0)
@@ -43,7 +58,13 @@ priv fn phrase_smoke(root: str,source: str,backing: str) needs { Desktop, Device
     assert e.p.patterns[0].notes.len() == 3 && e.p.patterns[0].notes[2].offset == 1920
     assert event(mut e,"key\tz\t2") && e.p.patterns[0].notes.len() == 2
     tap(mut e,"kitView",0)
-    tap(mut e,"page",31)
+    tap(mut e,"stepGrid",1)
+    draw(mut e)
+    let strip = control(e,"stepMap",0)
+    let edge = strip.x+strip.w-1.0
+    let y = strip.y+5.0
+    assert event(mut e,"down\t$edge\t$y\t0") && event(mut e,"up\t$edge\t$y\t0")
+    assert step_start(e)+step_span(e) == MAX_STEPS && step_span(e) == 16
     tap(mut e,"cell",MAX_STEPS+511)
     assert e.p.patterns[0].note_index(1,511) == 2 && e.p.valid()
     tap(mut e,"kitView",1)
