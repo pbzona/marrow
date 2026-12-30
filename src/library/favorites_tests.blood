@@ -1,0 +1,64 @@
+namespace marrow
+
+priv fn favorite_fixture() -> Editor {
+    let e = editor()
+    e.library.path = "/app/library.json"
+    let a = catalog_asset(5,108.0,"Am","kick")
+    a.chopped = true
+    a.hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    let _ = e.p.include_sample(a)
+    a.hash = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+    a.tags = "hat"
+    let _ = e.p.include_sample(a)
+    e
+}
+
+test "chop favorites survive library reload and project switches without loading audio" {
+    provide { std.sys.MemFs } {
+        let e = favorite_fixture()
+        let before = std.json.encode(e.p)
+        let hash = e.p.assets[0].hash.clone()
+        assert set_favorite(mut e,hash,true) && set_favorite(mut e,hash,true)
+        assert e.library.shelf.favorites.len() == 1 && e.library.sync(e.p)
+        assert std.json.encode(e.p) == before && !e.dirty && !e.history.undo(mut e.p)
+        let next = editor()
+        next.library.path = e.library.path.clone()
+        next.library.shelf = std.json.decode<Shelf>(std.sys.Fs.read_text(e.library.path)?)?
+        assert next.library.starred(hash)
+        next.listing.refresh(next.p,next.library,"",true)
+        assert next.listing.rows.len() == 2
+        next.library.favorites_only = true
+        next.listing.refresh(next.p,next.library,"",true)
+        assert next.listing.rows.len() == 1 && next.listing.sources.assets[next.listing.rows[0]].hash == hash
+        next.listing.refresh(next.p,next.library,"tag:hat",true)
+        assert next.listing.rows.is_empty()
+        next.listing.refresh(next.p,next.library,"tag:kick",true)
+        assert next.listing.rows.len() == 1
+        chop_star(mut next,next.listing.rows[0])
+        next.listing.refresh(next.p,next.library,"tag:kick",true)
+        assert next.listing.rows.is_empty() && next.library.shelf.items.len() == 2
+        assert next.pool.bank.is_empty() && next.p.assets.is_empty() && !next.dirty
+        let saved = std.json.decode<Shelf>(std.sys.Fs.read_text(e.library.path)?)?
+        assert saved.favorites.is_empty()
+    }
+}
+
+test "old shelves open unstarred, failed writes roll back, and removal clears favorites" {
+    provide { std.sys.MemFs } {
+        let e = favorite_fixture()
+        e.library.shelf = std.json.decode<Shelf>("{\"version\":1,\"items\":[]}")?
+        assert e.library.shelf.favorites.is_empty() && e.library.sync(e.p)
+        let hash = e.p.assets[0].hash.clone()
+        let path = e.library.path.clone()
+        std.sys.write_text("/blocked","keep")?
+        e.library.path = "/blocked/library.json"
+        assert !set_favorite(mut e,hash,true) && !e.library.starred(hash)
+        e.library.path = path.clone()
+        assert set_favorite(mut e,hash,true)
+        e.listing.refresh(e.p,e.library,"",true)
+        assert e.remove_recording(0) && !e.library.starred(hash)
+        assert !set_favorite(mut e,hash,true)
+        let saved = std.json.decode<Shelf>(std.sys.Fs.read_text(path)?)?
+        assert saved.favorites.is_empty() && saved.removed.contains(hash)
+    }
+}

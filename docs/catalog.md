@@ -10,6 +10,8 @@
 
 The tabs use one shared index and separate filters. Managed Chop captures carry a `chopped` flag in the project, library and kit preset metadata. Older entries from Marrow’s `Library/Application Support/Marrow/Samples/` folder are recognized by location. The shared flag follows the content hash even when a project has its own copy or path. Neither file length nor a name like `kick.wav` changes the category of a normal import. Exporting a WAV by itself does not add a catalog entry.
 
+Favorites are stored by audio hash in the shared index, not in project files. **★ Starred** narrows Chops, the Kit browser and A/B Swap for chopped clips without affecting Songs. Removing a recording from the library clears its star. See [reusing saved chops](kit.md#reuse-saved-chops).
+
 ## Search
 
 Try `drums live bpm:90-120 key:Am tag:break source:tape`. Every whitespace-separated term must match. Matching is case-insensitive. A blank query shows the full selected collection.

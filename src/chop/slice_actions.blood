@@ -96,6 +96,15 @@ priv fn keep_slice(mut e: Editor,action: str) -> str needs { Desktop, Device, Me
         e.mark()
         e.chop.changed = true
     }
+    if action == "sliceFavorite" {
+        for a in e.p.assets {
+            if a.id != id { continue }
+            let hash = a.hash.clone()
+            if !set_favorite(mut e,hash,true) { return "Slice captured but could not save favorite" }
+            e.notice("★ Saved to Favorites")
+            return "★ Saved to Favorites • $name"
+        }
+    }
     if send {
         leave_chop(mut e)
         if e.p.tracks.len() > before.tracks.len() {

@@ -126,6 +126,12 @@ priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64,double: bool) needs {
         }
         return
     }
+    if h.action == "favoritesOnly" {
+        e.library.favorites_only = !e.library.favorites_only
+        e.skip = 0
+        return
+    }
+    if h.action == "starChop" { chop_star(mut e,h.id); return }
     if h.action == "collect" { collect_chop(mut e,h.id,false); return }
     if h.action == "saved" {
         let index = h.id

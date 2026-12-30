@@ -48,6 +48,8 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     draw(mut e)
     assert event(mut e,"key\ts\t0") && event(mut e,"key\ts\t2")
     assert e.p.assets.len() == 2 && e.p.assets[1].frames == 12000
+    tap(mut e,"sliceFavorite",0)
+    assert e.library.starred(e.p.assets[1].hash) && e.p.assets.len() == 2
     assert e.p.kit.first_free() == .Some(0)
     tap(mut e,"sliceKit",0)
     assert e.p.kit.first_free() == .Some(1)
@@ -64,6 +66,10 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     e.chop.view = Viewport { zoom: 4.0,pan: 0.25 }
     e.chop.cut(3,145000)
     assert event(mut e,"key\tk\t2") && e.beat.active && !e.chop.active
+    tap(mut e,"starPad",1)
+    assert e.library.starred(e.p.assets[3].hash)
+    tap(mut e,"starPad",1)
+    assert !e.library.starred(e.p.assets[3].hash)
     tap(mut e,"openChop",0)
     assert e.chop.active && !e.beat.active && e.chop.cuts[3] == 145000
     assert e.chop.view.zoom == 4.0 && e.chop.view.pan == 0.25
@@ -194,8 +200,17 @@ priv fn beat_smoke(root: str,a: str,b: str) needs { Desktop, Device, Discovery, 
     draw(mut e)
     assert e.listing.rows.len() == 2
     for index in e.listing.rows { assert e.listing.sources.assets[index].chopped }
+    tap(mut e,"favoritesOnly",0)
+    draw(mut e)
+    assert e.listing.rows.len() == 1 && e.listing.sources.assets[e.listing.rows[0]].frames == 12000
     assert event(mut e,"key\tk\t0")
     tap(mut e,"browseChops",0)
+    assert e.listing.rows.len() == 1
+    let favorite = e.listing.rows[0]
+    tap(mut e,"starChop",favorite)
+    assert e.listing.rows.is_empty() && e.pool.bank.is_empty() && !e.dirty
+    tap(mut e,"favoritesOnly",0)
+    assert e.listing.rows.len() == 2
     let first_hit = e.listing.rows[0]
     tap(mut e,"listenChop",first_hit)
     assert e.p.assets.is_empty() && !e.dirty && e.pool.bank.len() == 1

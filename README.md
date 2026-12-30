@@ -54,6 +54,8 @@ For this standalone build, install **FFmpeg** (`brew install ffmpeg`) for pitch-
 - The shared catalog remembers recordings, chops, credits, tags, analysis and saved cues in `~/Library/Application Support/Marrow/library.json`. You don't need to save a project just to keep an import. For older local recordings, open a project that references them or import the original files once.
 - Click a **Saved** row or drag it to a track to load it into the current project. Unused recordings aren't decoded at launch or added to the project file. Save your project separately to keep your arrangement. Undoing an import removes the project reference, not the shared recording.
 
+Use **★ Favorite** in Chop to save a keeper. Click the star beside a chop or a Kit pad’s name to toggle it later. **★ Starred** in Chops or **Kit → Browse chops** shows your favorites across projects and works with searches like `tag:kick`.
+
 To reuse hits in another kit, press **K → Browse chops**. Choose a pad, click any hit to preview it, then **Assign**. Only the chosen hit is added to the project. Esc backs out without assigning it.
 
 ## Organize tracks

@@ -151,11 +151,13 @@ pub fn catalog(p: Project, query: str, reference: u64) -> Vec<u64> {
 pub struct Listing {
     pub sources: Project = Project {}
     pub rows: Vec<u64> = [], pub stale: bool = true
-    priv query: str = "", priv chops: bool = false
+    priv query: str = "", priv chops: bool = false, priv favorites_only: bool = false
 }
 
 pub fn Listing.refresh(mut list: Listing,p: Project,lib: Library,query: str,chops: bool) {
-    if !list.stale && chops == list.chops && query == list.query { return }
+    let favorites = chops && lib.favorites_only
+    if !list.stale && chops == list.chops && query == list.query && favorites == list.favorites_only { return }
+    list.favorites_only = favorites
     list.sources = lib.combined(p)
     list.rows.clear()
     list.chops = chops
@@ -169,7 +171,7 @@ pub fn Listing.refresh(mut list: Listing,p: Project,lib: Library,query: str,chop
     for j in 0..list.sources.assets.len() {
         let i = list.sources.assets.len()-1-j
         let a = list.sources.assets[i]
-        if a.chopped != chops || lib.shelf.removed.contains(a.hash) { continue }
+        if a.chopped != chops || !lib.visible(a.hash,favorites) { continue }
         if query != "" && !filter.accepts(a,catalog_key(a.tonic()),catalog_tags(a.tags)) { continue }
         if positions.lookup(a.hash) is .Some(pos) { saved[pos] = i }
         else { list.rows.push(i) }

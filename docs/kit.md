@@ -36,6 +36,10 @@ These are 48 kHz stereo float WAVs of the individual hit, including its timing, 
 
 ## Reuse saved chops
 
+Choose **★ Favorite** in Chop (or right-click a pad → **★ Favorite slice**) to save just that slice to Chops and star it without assigning it to a kit. In **Chops** or **Kit → Browse chops**, click **☆** beside a recording to star it or **★** to unstar it. You can also use the star next to a Kit pad’s name. This marks the saved chop, not the pad’s current trim or effects.
+
+Click **★ Starred** to see only favorites. That switch works with search and tags and carries between both browsers. Turn it off to see the rest of the matches. Stars are shared across projects and launches. Unstarring keeps the audio, pads and patterns intact.
+
 The **Chops** tab lists hits across projects, including the ones made by **Add to kit** and **Send to arrangement**. It shows lengths in milliseconds. Click **+ Kit** to fill the next empty pad, or drag a chop to a track. Use the inspector’s **Tags** field to label sounds, then filter by `tag:kick` or `tag:snare`.
 
 For a specific pad, open **Kit → Browse chops**. This stops the transport and opens the collection. Choose a pad on the left, click rows to audition them, and click **Assign to pad** to load one. This replaces the pad sound and its settings but keeps the pattern notes. ⌘Z undoes the assignment. Preview alone doesn’t add a file to your project. Esc returns to Kit. The browser and the Chops tab share a search, separate from Songs.

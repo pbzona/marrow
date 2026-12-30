@@ -93,6 +93,11 @@ priv fn kit_action(mut e: Editor,cmd: str,id: u64) needs { Device, Media, Deskto
             return
         },
         "openChop" => { kit_to_chop(mut e); return },
+        "starPad" => {
+            let hash = pad_chop_hash(e)
+            if hash != "" && id == pad { toggle_favorite(mut e,hash) }
+            return
+        },
         "browseChops" => { open_picker(mut e); return },
         "place" => {
             if e.p.patterns[index].notes.is_empty() { e.status = "Add a step before placing a pattern"; return }

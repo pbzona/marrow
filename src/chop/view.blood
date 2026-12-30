@@ -89,8 +89,9 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     let n = d.cuts.len()-1
     box(0.0,0.0,e.w,81.0,PANEL)
     Desktop.text(32.0,22.0,110.0,19.0,SCARLET,"CHOP")
-    Desktop.text(119.0,23.0,e.w-846.0,16.0,FG,d.name)
-    label(e.w-713.0,27.0,80.0,FG,"Slice ${pad_name(d.selected)}")
+    Desktop.text(119.0,23.0,e.w-955.0,16.0,FG,d.name)
+    label(e.w-823.0,27.0,60.0,FG,"Slice ${pad_name(d.selected)}")
+    button(mut hits,e.w-761.0,22.0,104.0,"★ Favorite","sliceFavorite",0,false)
     let kit = if e.p.kit.name.trim() == "" { "Untitled kit" } else { e.p.kit.name.clone() }
     let next = e.p.kit.first_free()
     let dest = if next is .Some(i) { "Next: pad ${i+1}" } else { "Kit full" }
@@ -158,7 +159,7 @@ pub fn draw_chop(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     }
 }
 
-priv const SLICE_MENU_HEIGHT: f64 = 6.0*29.0+6.0
+priv const SLICE_MENU_HEIGHT: f64 = 7.0*29.0+6.0
 
 priv fn slice_buttons(mut hits: Vec<Hit>,left: f64,top: f64,menu: bool,assigned: u64) needs { Desktop } {
     let titles = ["Save slice  ⌘ S","Add to kit","Send to arrangement","Export WAV","Export all"]
@@ -171,6 +172,10 @@ priv fn slice_buttons(mut hits: Vec<Hit>,left: f64,top: f64,menu: bool,assigned:
         button(mut hits,x,y,if menu { 164.0 } else { widths[i] },titles[i],actions[i],0,i == 0 || (i == 1 && assigned != 0))
         if menu {
             y += 29.0
+            if i == 0 {
+                button(mut hits,x,y,164.0,"★ Favorite slice","sliceFavorite",0,false)
+                y += 29.0
+            }
             if i == 1 {
                 button(mut hits,x,y,164.0,"Add all to Kit…","sliceKitAll",0,false)
                 y += 29.0

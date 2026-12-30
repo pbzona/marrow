@@ -3,13 +3,16 @@ namespace marrow
 // A recording belongs to the shared shelf by hash. IDs, stem references
 // and cue IDs belong to one document, never to the shared namespace.
 @derive(std.Json)
-priv struct Shelf { version: u64 = 1, items: Vec<Asset> = [], removed: Vec<str> = [] }
+priv struct Shelf {
+    version: u64 = 1, items: Vec<Asset> = [], removed: Vec<str> = []
+    favorites: Vec<str> = []
+}
 
 pub struct Library {
     priv path: str = "", priv shelf: Shelf = Shelf {}
     priv previous: Map<str,Asset> = Map.new()
     priv unsaved: bool = false
-    pub pending: bool = false
+    pub pending: bool = false, pub favorites_only: bool = false
 }
 
 priv fn Project.local_copy(mut p: Project,a: Asset,id: u64) -> Asset {
@@ -55,6 +58,7 @@ priv fn Shelf.valid(s: Shelf) -> bool {
         if !a.path.starts_with("/") || !seen.insert(a.hash.clone()) { return false }
         let _ = p.include_sample(a)
     }
+    for hash in s.favorites { if !seen.contains(hash) { return false } }
     p.valid()
 }
 
@@ -210,6 +214,24 @@ pub fn Editor.use_saved(mut e: Editor,index: u64) -> u64 needs { Device, Media, 
     id
 }
 
+priv fn set_favorite(mut e: Editor,hash: str,on: bool) -> bool needs { std.sys.Fs } {
+    if e.library.starred(hash) == on { return true }
+    // A slice can be starred before the editor loop publishes its first import.
+    if e.library.path == "" || e.library.shelf.removed.contains(hash) { return false }
+    if !(e.library.shelf.items.any { a => a.hash == hash && a.is_chop() }) {
+        if !e.library.sync(e.p) || !(e.library.shelf.items.any { a => a.hash == hash && a.is_chop() }) { return false }
+    }
+    let before = e.library.shelf.favorites.clone()
+    if on { e.library.shelf.favorites.push(hash.clone()) }
+    else { e.library.shelf.favorites.retain { h => h != hash } }
+    if !e.library.save() {
+        e.library.shelf.favorites = move before
+        return false
+    }
+    e.listing.stale = true
+    true
+}
+
 // Keep a hash exclusion so project sync and startup download recovery do
 // not undo removal. Publish atomically before changing the visible list.
 pub fn Editor.remove_recording(mut e: Editor,index: u64) -> bool needs { std.sys.Fs } {
@@ -217,6 +239,7 @@ pub fn Editor.remove_recording(mut e: Editor,index: u64) -> bool needs { std.sys
     let hash = e.listing.sources.assets[index].hash.clone()
     let previous = e.library.shelf.clone()
     e.library.shelf.items.retain { a => a.hash != hash }
+    e.library.shelf.favorites.retain { h => h != hash }
     e.library.shelf.removed.push(hash.clone())
     if !e.library.save() {
         e.library.shelf = move previous
@@ -246,7 +269,7 @@ pub fn Editor.reveal_import(mut e: Editor,id: u64) {
     let chops = e.p.assets.any { a => a.id == id && a.is_chop() }
     e.tab = if chops { 3 } else { 0 }
     e.collapsed = false
-    if chops { e.chop_query = "" } else { e.query = "" }
+    if chops { e.chop_query = ""; e.library.favorites_only = false } else { e.query = "" }
     e.listing.refresh(e.p,e.library,"",chops)
     e.skip = 0
     for i in 0..e.listing.rows.len() {

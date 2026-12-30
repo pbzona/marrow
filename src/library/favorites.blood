@@ -1,0 +1,37 @@
+namespace marrow
+
+// Stars belong to the shared audio, not a project ID or a particular kit.
+pub fn Library.starred(lib: Library,hash: str) -> bool { lib.shelf.favorites.contains(hash) }
+
+pub fn Library.visible(lib: Library,hash: str,favorites: bool) -> bool {
+    !lib.shelf.removed.contains(hash) && (!favorites || lib.starred(hash))
+}
+
+priv fn toggle_favorite(mut e: Editor,hash: str) needs { std.sys.Fs } {
+    let on = !e.library.starred(hash)
+    if !set_favorite(mut e,hash,on) { e.status = "Could not save favorite • check the shared library"; return }
+    e.status = if on { "★ Added to Favorites" } else { "Removed from Favorites • still in Chops" }
+}
+
+priv fn chop_star(mut e: Editor,index: u64) needs { std.sys.Fs } {
+    if !e.listing.rows.contains(index) { return }
+    let a = e.listing.sources.assets[index]
+    if !a.chopped { return }
+    let hash = a.hash.clone()
+    toggle_favorite(mut e,hash)
+}
+
+priv fn pad_chop_hash(e: Editor) -> str {
+    let id = e.p.kit.pads[e.beat.pad].asset
+    if id == 0 { return "" }
+    for a in e.p.assets {
+        if a.id == id && a.is_chop() && !e.library.shelf.removed.contains(a.hash) { return a.hash.clone() }
+    }
+    ""
+}
+
+priv fn favorite_button(mut hits: Vec<Hit>,x: f64,y: f64,action: str,id: u64,on: bool) needs { Desktop } {
+    Desktop.rect(x,y,27.0,25.0,if on { AMBER } else { BG },5.0)
+    Desktop.text(x+5.0,y+2.0,21.0,16.0,if on { BG } else { DIM },if on { "★" } else { "☆" })
+    hit(mut hits,x,y,27.0,25.0,action,id)
+}
