@@ -1,0 +1,63 @@
+namespace marrow
+
+priv fn thumb_height(height: f64,page: u64,n: u64) -> f64 {
+    std.num.max(24.0,height*page.to_f64()/n.to_f64())
+}
+
+priv fn draw_library_scroll(mut hits: Vec<Hit>,x: f64,y: f64,height: f64,top: u64,page: u64,n: u64) needs { Desktop } {
+    if n <= page { return }
+    let thumb = thumb_height(height,page,n)
+    let offset = (height-thumb)*top.to_f64()/(n-page).to_f64()
+    Desktop.rect(x+4.0,y,6.0,height,KEY,3.0)
+    Desktop.rect(x+4.0,y+offset,6.0,thumb,DIM,3.0)
+    hit(mut hits,x,y,14.0,height,"libraryScroll",page)
+}
+
+priv fn move_library_scroll(mut e: Editor,y: f64) {
+    let h = e.drag
+    let n = e.listing.rows.len()
+    if n <= h.id { return }
+    let travel = h.h-thumb_height(h.h,h.id,n)
+    let fraction = std.num.clamp((y-h.y-e.dy_scroll)/travel,0.0,1.0)
+    let top = std.f64.round(fraction*(n-h.id).to_f64()).to_u64()
+    if e.beat.picker.open { e.beat.picker.top = top } else { e.skip = top }
+}
+
+priv fn grab_library_scroll(mut e: Editor,h: Hit,y: f64) {
+    let n = e.listing.rows.len()
+    if n <= h.id { return }
+    let top = if e.beat.picker.open { e.beat.picker.top } else { e.skip }
+    let thumb = thumb_height(h.h,h.id,n)
+    let delta = y-h.y-(h.h-thumb)*top.to_f64()/(n-h.id).to_f64()
+    e.dy_scroll = if delta >= 0.0 && delta <= thumb { delta } else { thumb/2.0 }
+    e.drag = h.clone()
+    move_library_scroll(mut e,y)
+}
+
+priv fn library_event(mut e: Editor,parts: Vec<str>) -> bool needs { Device } {
+    let tags = e.listing.menu.open
+    if !tags && e.drag.action != "libraryScroll" { return false }
+    let phase = parts[0]
+    if phase == "blur" || phase == "close" || phase == "resize" || phase == "key" {
+        e.listing.menu = TagMenu {}
+        e.drag = Hit {}
+        return phase == "key"
+    }
+    if parts.len() < 4 { return true }
+    let y = std.num.parse_f64(parts[2]) ?? 0.0
+    if tags {
+        if phase == "down" || phase == "double" {
+            let x = std.num.parse_f64(parts[1]) ?? 0.0
+            let h = timeline_hit(e,x,y,0,false)
+            tag_click(mut e,h)
+        } else if phase == "scroll" && parts.len() == 6 {
+            let delta = std.num.parse_f64(parts[5]) ?? 0.0
+            if delta < 0.0 && e.listing.menu.top+tag_page(e) < e.listing.menu.names.len() { e.listing.menu.top += 1 }
+            if delta > 0.0 && e.listing.menu.top > 0 { e.listing.menu.top -= 1 }
+        }
+    } else if phase == "drag" || phase == "up" {
+        move_library_scroll(mut e,y)
+        if phase == "up" { e.drag = Hit {} }
+    }
+    true
+}

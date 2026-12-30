@@ -149,6 +149,7 @@ pub fn catalog(p: Project, query: str, reference: u64) -> Vec<u64> {
 // Order belongs to the shelf, not the current project's decode order or
 // the similarity score used by Swap. Row values still index combined().
 pub struct Listing {
+    pub menu: TagMenu = TagMenu {}
     pub sources: Project = Project {}
     pub rows: Vec<u64> = [], pub stale: bool = true
     priv query: str = "", priv chops: bool = false, priv favorites_only: bool = false
@@ -180,16 +181,4 @@ pub fn Listing.refresh(mut list: Listing,p: Project,lib: Library,query: str,chop
         let i = saved[saved.len()-1-j]
         if i < list.sources.assets.len() { list.rows.push(i) }
     }
-}
-
-pub fn Editor.library_page(e: Editor) -> u64 {
-    // Keep space for cue chips even before selection so clicking the last
-    // visible row cannot push it offscreen or shift the page.
-    let reserve: f64 = 32.0
-    std.num.max<u64>(1,(std.num.max<f64>(0.0,e.bottom()-122.0-38.0-reserve+1.0)/69.0).to_u64())
-}
-
-pub fn Editor.library_limit(e: Editor) -> u64 {
-    let n = e.listing.rows.len()
-    n-std.num.min(n,e.library_page())
 }

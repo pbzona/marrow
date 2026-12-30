@@ -125,44 +125,7 @@ priv fn library(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
     let bottom = e.bottom()
     let y: f64 = 122.0
     if e.tab == 0 || e.tab == 3 {
-        let chops = e.tab == 3
-        let query = if chops { e.chop_query.clone() } else { e.query.clone() }
-        button(mut hits,9.0,87.0,if chops { 115.0 } else { 156.0 },if query == "" { "Search / filter…" } else { query.clone() },"filter",0,false)
-        if chops {
-            button(mut hits,128.0,87.0,71.0,"★ Starred","favoritesOnly",0,e.library.favorites_only)
-            button(mut hits,203.0,87.0,42.0,"Kit","kit",0,false)
-        }
-        else { button(mut hits,169.0,87.0,76.0,"＋ Import","import",0,false) }
-        let selected = e.asset != 0 && (e.listing.rows.any { i => e.listing.sources.assets[i].id == e.asset })
-        if selected { cue_shelf(e,mut hits,bottom-38.0) }
-        let rows = e.listing.rows
-        if rows.is_empty() { label(14.0,132.0,230.0,DIM,if query != "" { "No matches • edit the filter" } else if chops && e.library.favorites_only { "No favorites yet • turn off ★ Starred" } else if chops { "Use Save slice in Chop to collect hits" } else { "Drop files or import a folder" }) }
-        for k in e.skip..std.num.min(rows.len(),e.skip+e.library_page()) {
-            let a = e.listing.sources.assets[rows[k]]
-            let saved = rows[k] >= e.p.assets.len()
-            let slot = find_sample(e.pool.bank,a.hash)
-            Desktop.rect(8.0,y,238.0,64.0,if a.id == e.asset { WINE } else { KEY },5.0)
-            label(if chops { 44.0 } else { 16.0 },y+4.0,if chops { 109.0 } else { 192.0 },FG,"${a.label}  ${a.artist}")
-            let pending = false
-            for j in e.pool.jobs { if j.asset == a.id && j.kind == 1 { pending = true } }
-            let state = if saved { "Saved • click to load" } else if slot == e.pool.bank.len() { "Missing" } else if pending { "Analyzing…" } else if a.analyzed || a.bpm > 0.0 { "≈${a.tempo()}  ${a.tonic()}" } else { "Not analyzed" }
-            let duration = if chops { "${a.frames*1000/a.rate} ms" } else { "${a.frames/a.rate}s" }
-            label(if chops { 44.0 } else { 16.0 },y+21.0,if chops { 109.0 } else { 192.0 },DIM,"$duration   $state   ${a.tags}")
-            if slot < e.pool.bank.len() { wave(e.pool.bank[slot],0,a.frames,16.0,y+40.0,219.0,18.0,16.0,236.0,WAVE_RED) }
-            if saved { hit(mut hits,8.0,y,238.0,64.0,"saved",rows[k]) }
-            else { hit(mut hits,8.0,y,238.0,64.0,"asset",a.id) }
-            if chops {
-                favorite_button(mut hits,12.0,y+3.0,"starChop",rows[k],e.library.starred(a.hash))
-                button(mut hits,156.0,y+7.0,52.0,"+ Kit","collect",rows[k],false)
-            }
-            button(mut hits,214.0,y+7.0,26.0,"×","removeRecording",rows[k],false)
-            y += 69.0
-        }
-        if selected {
-            button(mut hits,9.0,bottom-32.0,74.0,"▶ Preview","preview",0,false)
-            button(mut hits,87.0,bottom-32.0,86.0,"+ On loop","listen",0,false)
-            button(mut hits,177.0,bottom-32.0,68.0,"Stems","stems",0,false)
-        }
+        draw_recordings(e,mut hits)
     } else {
         if e.tab == 1 {
             button(mut hits,9.0,87.0,174.0,if e.term == "" { "Search YouTube…" } else { e.term.clone() },"search",0,false)
@@ -387,7 +350,11 @@ pub fn draw(mut e: Editor) needs { Desktop, Device } {
     let hits: Vec<Hit> = []
     Desktop.begin()
     box(0.0,0.0,e.w,e.h,BG)
-    if e.beat.picker.open { draw_picker(e,mut hits) }
+    if e.beat.picker.open {
+        let n = e.listing.rows.len()
+        e.beat.picker.top = std.num.min(e.beat.picker.top,n-std.num.min(n,picker_rows(e)))
+        draw_picker(e,mut hits)
+    }
     else if e.beat.active { draw_kit(e,mut hits) }
     else if e.swap.active { draw_swap(e,mut hits) }
     else if e.chop.active { draw_chop(e,mut hits) }
@@ -398,6 +365,7 @@ pub fn draw(mut e: Editor) needs { Desktop, Device } {
         inspector(e,mut hits)
         track_overlay(e,mut hits)
     }
+    if e.listing.menu.open { draw_tags(e,mut hits) }
     draw_feedback(e,hits)
     draw_value(e)
     Desktop.end()

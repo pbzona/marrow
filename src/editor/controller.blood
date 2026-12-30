@@ -118,6 +118,13 @@ priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64,double: bool) needs {
     e.dx = 0.0
     e.down_x = x
     e.down_y = y
+    if h.action == "tagMenu" { open_tags(mut e); return }
+    if h.action == "clearFilter" {
+        if e.tab == 3 { e.chop_query = "" } else { e.query = "" }
+        e.skip = 0
+        return
+    }
+    if h.action == "libraryScroll" { grab_library_scroll(mut e,h,y); return }
     if h.action == "removeRecording" {
         if h.id >= e.listing.sources.assets.len() { return }
         let name = e.listing.sources.assets[h.id].label.clone()
@@ -180,7 +187,16 @@ priv fn pointer_down(mut e: Editor,x: f64,y: f64,mods: u64,double: bool) needs {
             }
             e.drag = move h
         },
-        "asset" => { e.asset = h.id; e.selected.clear(); e.drag = move h },
+        "asset" => {
+            let pos = e.skip
+            for k in e.skip..std.num.min(e.listing.rows.len(),e.skip+e.library_page()) {
+                if e.listing.sources.assets[e.listing.rows[k]].id == h.id { pos = k; break }
+            }
+            e.asset = h.id
+            e.selected.clear()
+            e.drag = move h
+            if pos >= e.skip+e.library_page() { e.skip = pos+1-e.library_page() }
+        },
         "handle" => e.drag = move h,
         "seek" | "seekLine" | "seekCount" | "seekWarp" => begin_playhead(mut e,h,x,mods),
         _ => dispatch(mut e,h.action,h.id)
@@ -239,6 +255,7 @@ priv fn scroll(mut e: Editor,x: f64,y: f64,dx: f64,dy: f64,mods: u64) {
 pub fn event(mut e: Editor,text: str) -> bool needs { Desktop, Device, Discovery, Media, std.sys.Fs, std.sys.Clock } {
     let parts = text.split("\t")
     if parts.is_empty() { return true }
+    if library_event(mut e,parts) { return true }
     if track_event(mut e,parts) { return true }
     button_press(mut e,parts)
     if value_event(mut e,parts) { return true }

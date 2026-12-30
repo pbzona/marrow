@@ -14,6 +14,10 @@ Favorites are stored by audio hash in the shared index, not in project files. **
 
 ## Search
 
+In **Songs**, **Chops** or **Kit → Browse chops**, open **Tags ▾** to see the tags in that collection and how many recordings use each. Select one or more to require all of them. Click again to remove a tag. **Done** or Escape closes the menu and keeps the results. The **×** beside the search text (or **Clear** in Kit) removes the search and tag filters without changing **★ Starred**. Add tags to a selected recording with **Tags** in the inspector.
+
+The sidebar shows the visible range above the rows. Scroll or drag the scrollbar to browse. Each row shows duration and tags, with a waveform for loaded audio.
+
 Try `drums live bpm:90-120 key:Am tag:break source:tape`. Every whitespace-separated term must match. Matching is case-insensitive. A blank query shows the full selected collection.
 
 - Plain words match substrings in the label, artist, file path, tags, source or key. Different words can match different fields.

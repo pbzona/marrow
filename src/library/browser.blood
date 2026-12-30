@@ -1,0 +1,81 @@
+namespace marrow
+
+priv const LIST_TOP: f64 = 150.0
+
+priv fn shelf_footer(e: Editor) -> f64 {
+    if e.asset == 0 { return 0.0 }
+    for i in e.listing.rows {
+        let a = e.listing.sources.assets[i]
+        if a.id == e.asset { return if a.cues.is_empty() { 36.0 } else { 68.0 } }
+    }
+    0.0
+}
+
+priv fn list_height(e: Editor) -> f64 { std.num.max(54.0,e.bottom()-LIST_TOP-shelf_footer(e)) }
+
+pub fn Editor.library_page(e: Editor) -> u64 { (list_height(e)/54.0).to_u64() }
+
+pub fn Editor.library_limit(e: Editor) -> u64 {
+    let n = e.listing.rows.len()
+    n-std.num.min(n,e.library_page())
+}
+
+priv fn duration_text(a: Asset) -> str {
+    let seconds = a.frames/a.rate
+    if seconds < 10 { return "${a.frames*1000/a.rate} ms" }
+    let part = seconds%60
+    let pad = if part < 10 { "0" } else { "" }
+    "${seconds/60}:$pad$part"
+}
+
+priv fn draw_recordings(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
+    let chops = e.tab == 3
+    let query = if chops { e.chop_query.clone() } else { e.query.clone() }
+    let rows = e.listing.rows
+    let page = e.library_page()
+    let end = std.num.min(rows.len(),e.skip+page)
+    button(mut hits,8.0,87.0,if query == "" { 174.0 } else { 144.0 },if query == "" { "Search…     ⌘F" } else { query.clone() },"filter",0,false)
+    if query != "" { button(mut hits,156.0,87.0,26.0,"×","clearFilter",0,false) }
+    button(mut hits,186.0,87.0,60.0,"Tags ▾","tagMenu",0,e.listing.menu.open)
+    let count = if rows.len() > page { "${e.skip+1}–$end of ${rows.len()}" } else if chops { "${rows.len()} chops" } else { "${rows.len()} songs" }
+    label(10.0,122.0,108.0,DIM,count)
+    if chops {
+        button(mut hits,122.0,117.0,76.0,"★ Starred","favoritesOnly",0,e.library.favorites_only)
+        button(mut hits,202.0,117.0,44.0,"Kit","kit",0,false)
+    } else { button(mut hits,166.0,117.0,80.0,"＋ Import","import",0,false) }
+    if rows.is_empty() {
+        label(10.0,161.0,236.0,DIM,if query != "" { "No matches • clear or edit search" } else if chops && e.library.favorites_only { "No favorites yet • turn off ★ Starred" } else if chops { "Use Save slice in Chop to collect hits" } else { "Drop files or import a folder" })
+    }
+    let height = list_height(e)
+    let step = height/page.to_f64()
+    for k in e.skip..end {
+        let y = LIST_TOP+(k-e.skip).to_f64()*step
+        let i = rows[k]
+        let a = e.listing.sources.assets[i]
+        let saved = i >= e.p.assets.len()
+        let slot = find_sample(e.pool.bank,a.hash)
+        let missing = !saved && slot == e.pool.bank.len()
+        Desktop.rect(7.0,y,232.0,step-4.0,if a.id == e.asset { WINE } else { KEY },5.0)
+        let x = if chops { 41.0 } else { 14.0 }
+        label(x,y+4.0,if chops { 111.0 } else { 188.0 },FG,"${a.label}  ${a.artist}")
+        let tags = std.text.join(catalog_tags(a.tags),"  ·  ")
+        let info = if missing { "Missing  $tags" } else { tags.clone() }
+        label(x,y+26.0,54.0,DIM,duration_text(a))
+        label(x+57.0,y+26.0,176.0-x,if missing { AMBER } else { PLAYHEAD },info)
+        if slot < e.pool.bank.len() { wave(e.pool.bank[slot],0,a.frames,14.0,y+42.0,217.0,step-48.0,14.0,231.0,WAVE_RED) }
+        hit(mut hits,7.0,y,232.0,step-4.0,if saved { "saved" } else { "asset" },if saved { i } else { a.id })
+        if chops {
+            favorite_button(mut hits,10.0,y+4.0,"starChop",i,e.library.starred(a.hash))
+            button(mut hits,154.0,y+1.0,49.0,"+ Kit","collect",i,false)
+        }
+        button(mut hits,207.0,y+1.0,26.0,"×","removeRecording",i,false)
+    }
+    draw_library_scroll(mut hits,240.0,LIST_TOP,height-4.0,e.skip,page,rows.len())
+    if shelf_footer(e) > 0.0 {
+        let bottom = e.bottom()
+        cue_shelf(e,mut hits,bottom-38.0)
+        button(mut hits,9.0,bottom-32.0,74.0,"▶ Preview","preview",0,false)
+        button(mut hits,87.0,bottom-32.0,86.0,"+ On loop","listen",0,false)
+        button(mut hits,177.0,bottom-32.0,68.0,"Stems","stems",0,false)
+    }
+}

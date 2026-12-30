@@ -1,0 +1,87 @@
+namespace marrow
+
+pub struct TagMenu {
+    pub open: bool = false, pub top: u64 = 0
+    pub names: Vec<str> = [], pub counts: Map<str,u64> = Map.new()
+}
+
+// Count each recording once, independent of the current text and star filters.
+priv fn open_tags(mut e: Editor) {
+    let menu = TagMenu { open: true }
+    let chops = e.beat.picker.open || e.tab == 3
+    for a in e.listing.sources.assets {
+        if a.chopped != chops || e.library.shelf.removed.contains(a.hash) { continue }
+        let seen: Set<str> = Set.new()
+        for tag in catalog_tags(a.tags) {
+            if !seen.insert(tag.clone()) { continue }
+            let n = menu.counts.lookup(tag) ?? 0
+            if n == 0 { menu.names.push(tag.clone()) }
+            menu.counts.insert(tag.clone(),n+1)
+        }
+    }
+    menu.names.sort()
+    e.listing.menu = move menu
+}
+
+priv fn toggle_tag(query: str,tag: str) -> str {
+    let token = "tag:$tag"
+    let words = std.text.split_whitespace(query)
+    let n = words.len()
+    words.retain { w => std.text.lower(w) != token }
+    if words.len() == n { words.push(move token) }
+    std.text.join(words," ")
+}
+
+priv fn tag_page(e: Editor) -> u64 {
+    std.num.max(1,((std.num.max<f64>(0.0,e.bottom()-194.0))/27.0).to_u64())
+}
+
+priv fn draw_tags(e: Editor,mut hits: Vec<Hit>) needs { Desktop } {
+    hits.retain { h => h.action == "clearFilter" || h.action == "chopReset" }
+    let menu = e.listing.menu
+    let x = if e.beat.picker.open { e.w-678.0 } else { 5.0 }
+    let y = if e.beat.picker.open { 52.0 } else { 115.0 }
+    let n = menu.names.len()
+    let page = tag_page(e)
+    let end = std.num.min(n,menu.top+page)
+    let query = if e.beat.picker.open || e.tab == 3 { e.chop_query.clone() } else { e.query.clone() }
+    let words = std.text.split_whitespace(std.text.lower(query))
+    let height = 48.0+std.num.max<u64>(1,end-menu.top).to_f64()*27.0+if n > page { 30.0 } else { 0.0 }
+    Desktop.rect(x,y,246.0,height,DIM,7.0)
+    Desktop.rect(x+1.0,y+1.0,244.0,height-2.0,BG,6.0)
+    label(x+12.0,y+13.0,154.0,FG,"Tags   ·   ${e.listing.rows.len()} matches")
+    button(mut hits,x+181.0,y+7.0,57.0,"Done","tagDone",0,true)
+    if n == 0 { label(x+12.0,y+40.0,224.0,DIM,"No tags yet • add in the inspector") }
+    for i in menu.top..end {
+        let tag = menu.names[i]
+        let top = y+38.0+(i-menu.top).to_f64()*27.0
+        let on = words.contains("tag:$tag")
+        Desktop.rect(x+8.0,top,230.0,24.0,if on { WINE } else { PANEL },4.0)
+        label(x+14.0,top+4.0,18.0,SCARLET,if on { "✓" } else { "" })
+        label(x+34.0,top+4.0,154.0,FG,tag)
+        let count = menu.counts.lookup(tag) ?? 0
+        label(x+193.0,top+4.0,43.0,DIM,"$count")
+        hit(mut hits,x+8.0,top,230.0,24.0,"tagChoice",i)
+    }
+    if n > page {
+        label(x+12.0,y+height-28.0,150.0,DIM,"${menu.top+1}–$end of $n")
+        button(mut hits,x+166.0,y+height-33.0,34.0,"↑","tagPrev",0,false)
+        button(mut hits,x+204.0,y+height-33.0,34.0,"↓","tagNext",0,false)
+    }
+}
+
+priv fn tag_click(mut e: Editor,h: Hit) needs { Device } {
+    let menu = e.listing.menu
+    let n = menu.names.len()
+    let page = tag_page(e)
+    if h.action == "tagPrev" { e.listing.menu.top -= std.num.min(menu.top,page); return }
+    if h.action == "tagNext" { e.listing.menu.top = std.num.min(menu.top+page,n-std.num.min(n,page)); return }
+    let clear = h.action == "clearFilter" || h.action == "chopReset"
+    if !clear && (h.action != "tagChoice" || h.id >= n) { e.listing.menu = TagMenu {}; return }
+    let tag = if clear { "" } else { menu.names[h.id].clone() }
+    if e.beat.picker.open || e.tab == 3 { e.chop_query = if clear { "" } else { toggle_tag(e.chop_query,tag) } }
+    else { e.query = if clear { "" } else { toggle_tag(e.query,tag) } }
+    if clear { e.listing.menu = TagMenu {} }
+    e.skip = 0
+    if e.beat.picker.open { clear_audition(mut e); filter_picker(mut e) }
+}

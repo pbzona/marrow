@@ -79,7 +79,17 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     draw(mut e)
     assert !e.dirty && e.listing.rows.len() == 2 && e.pool.bank.is_empty()
     assert e.listing.sources.assets[e.listing.rows[1]].label == "Saved break"
-    assert event(mut e,"down\t100\t219\t0")
+    tap(mut e,"tagMenu",0)
+    tap(mut e,"tagChoice",0)
+    tap(mut e,"tagDone",0)
+    draw(mut e)
+    assert e.query == "tag:drum" && e.listing.rows.len() == 1 && e.p.assets.is_empty()
+    tap(mut e,"tagMenu",0)
+    tap(mut e,"clearFilter",0)
+    draw(mut e)
+    assert !e.listing.menu.open && e.query == "" && e.listing.rows.len() == 2
+    let row = control(e,"saved",e.listing.rows[1])
+    assert event(mut e,"down\t100\t${row.y+12.0}\t0")
     draw(mut e)
     assert e.listing.sources.assets[e.listing.rows[1]].id == e.asset && e.skip == 0
     assert event(mut e,"up\t420\t150\t0")
@@ -99,7 +109,8 @@ priv fn smoke_in(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clo
     assert e.p.assets[0].cues[0].first == 8000 && e.p.valid()
     draw(mut e)
     let saved = e.listing.rows[1]
-    assert timeline_hit(e,224.0,208.0,0,false).action == "removeRecording"
+    let remove = control(e,"removeRecording",saved)
+    assert timeline_hit(e,remove.x+10.0,remove.y+10.0,0,false).action == "removeRecording"
     assert e.remove_recording(saved)
     e.replace(fresh(),"")
     e.open_library(root)

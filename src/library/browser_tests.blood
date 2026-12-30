@@ -1,0 +1,53 @@
+namespace marrow
+
+test "tag menu counts distinct visible recordings in the tab before filtering" {
+    let e = favorite_fixture()
+    e.tab = 3
+    e.p.assets[0].tags = "Kick, drum; KICK"
+    e.p.assets[1].tags = "Drum hat"
+    let song = catalog_asset(8,100.0,"Am","song")
+    let _ = e.p.include_sample(song)
+    e.library.favorites_only = true
+    e.listing.refresh(e.p,e.library,"no matches",true)
+    open_tags(mut e)
+    assert e.listing.rows.is_empty() && e.listing.menu.names == ["drum","hat","kick"]
+    assert e.listing.menu.counts.lookup("kick") == .Some(1) && e.listing.menu.counts.lookup("drum") == .Some(2)
+    e.library.shelf.removed.push(e.p.assets[0].hash.clone())
+    open_tags(mut e)
+    assert e.listing.menu.names == ["drum","hat"]
+    e.tab = 0
+    open_tags(mut e)
+    assert e.listing.menu.names == ["song"]
+}
+
+test "choosing a tag preserves free text, other tags and typed filters" {
+    let query = "Loop bpm:80-120 tag:drum"
+    assert toggle_tag(query,"kick") == "$query tag:kick"
+    assert toggle_tag("$query TAG:Kick tag:kick","kick") == query
+    assert toggle_tag("tag:drums","drum") == "tag:drums tag:drum"
+}
+
+test "sidebar reserves space only for visible controls and scrollbar reaches both ends" {
+    let e = editor()
+    e.h = 1016.0
+    for i in 0..35 {
+        let a = catalog_asset(10+i,120.0,"Am","")
+        a.hash = "h$i"
+        let _ = e.p.include_sample(a)
+    }
+    e.listing.refresh(e.p,e.library,"",false)
+    assert e.library_page() == 12 && e.library_limit() == 23
+    let bar = Hit { action: "libraryScroll",y: 150.0,h: 646.0,id: 12 }
+    grab_library_scroll(mut e,bar,795.0)
+    assert e.skip == 23
+    move_library_scroll(mut e,0.0)
+    assert e.skip == 0
+    e.asset = e.p.assets[0].id
+    assert e.library_page() == 11
+    let _ = e.p.add_cue(e.asset,10,50,"start")
+    e.listing.stale = true
+    e.listing.refresh(e.p,e.library,"",false)
+    assert e.library_page() == 10
+    e.listing.refresh(e.p,e.library,"no matches",false)
+    assert e.library_page() == 12 && e.library_limit() == 0
+}
